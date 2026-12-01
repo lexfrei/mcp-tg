@@ -2,9 +2,9 @@ package tools
 
 import (
 	"context"
-	"errors"
 	"testing"
 
+	"github.com/cockroachdb/errors"
 	"github.com/lexfrei/mcp-tg/internal/telegram"
 )
 
@@ -266,5 +266,54 @@ func TestMessagesListHandler_TypeFilterBoundsPerRPCToOnePage(t *testing.T) {
 
 	if got := mock.getHistoryOpts[0].Limit; got != telegram.DefaultLimit {
 		t.Errorf("per-RPC Limit = %d, want %d (one server page)", got, telegram.DefaultLimit)
+	}
+}
+
+// A negative topicId must fail, not fall through to the history of the
+// whole chat.
+func TestMessagesListHandler_RejectsANegativeTopic(t *testing.T) {
+	mock := &mockClient{
+		peer: telegram.InputPeer{Type: telegram.PeerChannel, ID: 10, AccessHash: 1},
+	}
+
+	topic := -3
+
+	_, _, err := NewMessagesListHandler(mock)(context.Background(), nil,
+		MessagesListParams{Peer: "@team", TopicID: &topic})
+	if !errors.Is(err, ErrNegativeTopicID) || !errors.Is(err, ErrValidation) {
+		t.Errorf("err = %v, want ErrNegativeTopicID as a validation error", err)
+	}
+
+	if mock.getHistoryCalls != 0 {
+		t.Errorf("getHistoryCalls = %d, want 0 (rejected before any RPC)", mock.getHistoryCalls)
+	}
+}
+
+// A positive topicId is a thread root, not only a forum topic:
+// messages.getReplies also reads the comments under a broadcast channel
+// post and a thread in a group without forums. So a chat that is not a
+// forum must still reach GetTopicMessages, with no forum check on the way.
+func TestMessagesListHandler_ThreadInANonForumChannel(t *testing.T) {
+	mock := &mockClient{
+		peer:     telegram.InputPeer{Type: telegram.PeerChannel, ID: 10, AccessHash: 1},
+		group:    &telegram.GroupInfo{IsForum: false},
+		messages: []telegram.Message{{ID: 43}},
+		total:    1,
+	}
+
+	topic := 42
+
+	_, res, err := NewMessagesListHandler(mock)(context.Background(), nil,
+		MessagesListParams{Peer: "@news", TopicID: &topic})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if mock.lastTopicID != 42 || res.Count != 1 {
+		t.Errorf("lastTopicID = %d, Count = %d; want the thread of 42 read", mock.lastTopicID, res.Count)
+	}
+
+	if mock.groupInfoCalls != 0 {
+		t.Errorf("groupInfoCalls = %d, want 0 (no forum check on a read)", mock.groupInfoCalls)
 	}
 }

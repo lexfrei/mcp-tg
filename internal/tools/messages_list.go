@@ -11,7 +11,7 @@ import (
 // MessagesListParams defines the parameters for the tg_messages_list tool.
 type MessagesListParams struct {
 	Peer           string `json:"peer"                     jsonschema:"@username, t.me/ link, or numeric ID"`
-	TopicID        *int   `json:"topicId,omitempty"        jsonschema:"Forum topic ID to filter messages"`
+	TopicID        *int   `json:"topicId,omitempty"        jsonschema:"Forum topic or thread root (e.g. a channel post) to read"`
 	Limit          *int   `json:"limit,omitempty"          jsonschema:"Max messages; pages internally beyond 100, max 1000 (default 100)"`
 	OffsetID       *int   `json:"offsetId,omitempty"       jsonschema:"Message ID to start from"`
 	FromDate       *int   `json:"fromDate,omitempty"       jsonschema:"Only messages at or after this unix timestamp; still capped at limit"`
@@ -49,7 +49,7 @@ func NewMessagesListHandler(client telegram.Client) mcp.ToolHandlerFor[MessagesL
 				telegramErr("failed to resolve peer", err)
 		}
 
-		paramsErr := validateMessagesListParams(ctx, client, peer, &params)
+		paramsErr := validateMessagesListParams(&params)
 		if paramsErr != nil {
 			return &mcp.CallToolResult{IsError: true}, MessagesListResult{}, validationErr(paramsErr)
 		}
@@ -72,10 +72,11 @@ func NewMessagesListHandler(client telegram.Client) mcp.ToolHandlerFor[MessagesL
 
 // validateMessagesListParams checks the filters before any history is read.
 // A negative topicId is refused here rather than falling through to the
-// history of the whole chat.
-func validateMessagesListParams(
-	ctx context.Context, client telegram.Client, peer telegram.InputPeer, params *MessagesListParams,
-) error {
+// history of the whole chat. A positive one is not checked against the chat:
+// messages.getReplies reads any reply thread, not only a forum topic, so the
+// comments under a channel post and a thread in a group without forums are
+// valid too.
+func validateMessagesListParams(params *MessagesListParams) error {
 	err := validateMessagesListLimit(deref(params.Limit))
 	if err != nil {
 		return err
@@ -90,7 +91,11 @@ func validateMessagesListParams(
 		return ErrUnknownMessageType
 	}
 
-	return validateTopicID(ctx, client, peer, deref(params.TopicID))
+	if deref(params.TopicID) < 0 {
+		return ErrNegativeTopicID
+	}
+
+	return nil
 }
 
 func fetchMessages(

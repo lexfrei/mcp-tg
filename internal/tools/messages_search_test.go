@@ -97,6 +97,23 @@ func TestMessagesSearchHandler_EmptyQueryWithoutFilterRejected(t *testing.T) {
 	}
 }
 
+// A negative topicId must fail: the wrapper sets top_msg_id only for a
+// positive id, so it would otherwise search the whole chat.
+func TestMessagesSearchHandler_RejectsANegativeTopic(t *testing.T) {
+	mock := &mockClient{}
+	topic := -3
+
+	_, _, err := NewMessagesSearchHandler(mock)(context.Background(), searchRequest(),
+		MessagesSearchParams{Peer: testChatPeer, Query: "q", TopicID: &topic})
+	if !errors.Is(err, ErrNegativeTopicID) || !errors.Is(err, ErrValidation) {
+		t.Errorf("err = %v, want ErrNegativeTopicID as a validation error", err)
+	}
+
+	if mock.lastQuery != "" {
+		t.Errorf("searched for %q, want no search", mock.lastQuery)
+	}
+}
+
 // TestMessagesSearchHandler_FromOnlyAllowed pins that a bare sender
 // filter is a valid search — "all messages from this member" is what
 // official clients send as q="" + from_id — so the empty-criteria

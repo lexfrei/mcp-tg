@@ -219,7 +219,7 @@ Level routing: FLOOD_WAIT retries → WARN (`flood_wait.go`), 500-class server-e
 
 ### Forum topics
 
-Tools that send messages (`messages_send`, `messages_send_file`, `media_send_album`, `messages_send_contact`, `media_send_voice`) accept `topicId` to target a specific forum topic. `messages_list` accepts `topicId` to filter messages by topic (uses `MessagesGetReplies` API instead of `MessagesGetHistory`). Message output includes `topicId` extracted from `MessageReplyHeader.ReplyToTopID`.
+Tools that send messages (`messages_send`, `messages_send_file`, `media_send_album`, `messages_send_contact`, `media_send_voice`) accept `topicId` to target a specific forum topic. `messages_list` accepts `topicId` to read one thread (uses `MessagesGetReplies` API instead of `MessagesGetHistory`). `messages.getReplies` reads any reply thread, not only a forum topic: the comments under a broadcast channel post and a thread in a discussion group without forums are valid roots too, so the read tools refuse only a negative `topicId` (`messages_list` and `messages_search`, where the wrapper would otherwise drop it and read or search the whole chat) and keep the forum check (`validateTopicID`) to the tools that send or unpin, where `top_msg_id` means nothing outside a forum. Message output includes `topicId` extracted from `MessageReplyHeader.ReplyToTopID`.
 
 ### History pagination
 

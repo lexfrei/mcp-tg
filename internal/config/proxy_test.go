@@ -119,6 +119,8 @@ func TestLoad_InvalidProxyFails(t *testing.T) {
 		"socks5://alice:12345/x@host:1080",
 		"socks5://host:1080/path",
 		"socks5://host:1080?x=1",
+		// A bare "?" leaves RawQuery empty and sets only ForceQuery.
+		"socks5://host:1080?",
 		"socks5://host:1080#x",
 		// A password without a user would be dropped at dial time.
 		"socks5://:pw@host:1080",

@@ -310,6 +310,9 @@ type statefulFolderInvoker struct {
 	deleting       bool
 	listedInDelete bool
 	deleteStarted  chan struct{}
+	// listStarted, when set, is closed once the first list has been read,
+	// before its window: a write started then lands inside that read-then-write.
+	listStarted chan struct{}
 }
 
 func (s *statefulFolderInvoker) Invoke(_ context.Context, input bin.Encoder, output bin.Decoder) error {
@@ -373,6 +376,11 @@ func (s *statefulFolderInvoker) list(output bin.Decoder) error {
 	s.open++
 	s.maxOpen = max(s.maxOpen, s.open)
 	s.listedInDelete = s.listedInDelete || s.deleting
+
+	if s.listStarted != nil {
+		close(s.listStarted)
+		s.listStarted = nil
+	}
 
 	reply := &tg.MessagesDialogFilters{Filters: []tg.DialogFilterClass{&tg.DialogFilterDefault{}}}
 	for _, filter := range s.filters {
@@ -532,5 +540,75 @@ func TestDeleteFolder_CreateWaitsForTheResentDelete(t *testing.T) {
 
 	if _, ok := store.filters[created.ID]; !ok {
 		t.Errorf("create reported folder %d, but the store has %d folder(s) and not that one", created.ID, len(store.filters))
+	}
+}
+
+// An edit writes back the folder it read. A delete landing between that read
+// and the write would be undone by it, and the deleted folder would come
+// back, so the delete has to wait for the edit to finish. The edit's read is
+// held open for a window, and the delete is sent inside it.
+func TestEditFolder_DeleteWaitsForTheEdit(t *testing.T) {
+	store := newFolderStore(firstFolderID)
+	store.window = 100 * time.Millisecond
+	store.listStarted = make(chan struct{})
+	listStarted := store.listStarted
+
+	wrap := newWrapperWithInvoker(store)
+
+	var (
+		group     sync.WaitGroup
+		editErr   error
+		deleteErr error
+	)
+
+	group.Go(func() { editErr = wrap.EditFolder(t.Context(), firstFolderID, "Renamed", nil) })
+
+	<-listStarted
+
+	group.Go(func() { deleteErr = wrap.DeleteFolder(t.Context(), firstFolderID) })
+	group.Wait()
+
+	if editErr != nil || deleteErr != nil {
+		t.Fatalf("edit: %v, delete: %v", editErr, deleteErr)
+	}
+
+	if _, ok := store.filters[firstFolderID]; ok {
+		t.Error("the edit wrote back a folder the delete had removed")
+	}
+}
+
+// An edit that arrives while a delete is being resent must find the folder
+// gone and write nothing, rather than bring it back.
+func TestEditFolder_AfterAResentDeleteFindsNoFolder(t *testing.T) {
+	store := newFolderStore(firstFolderID)
+	store.window = 100 * time.Millisecond
+	store.resendDelete = true
+	store.deleteStarted = make(chan struct{})
+
+	wrap := newWrapperWithInvoker(store)
+
+	var (
+		group     sync.WaitGroup
+		deleteErr error
+		editErr   error
+	)
+
+	group.Go(func() { deleteErr = wrap.DeleteFolder(t.Context(), firstFolderID) })
+
+	<-store.deleteStarted
+
+	group.Go(func() { editErr = wrap.EditFolder(t.Context(), firstFolderID, "Renamed", nil) })
+	group.Wait()
+
+	if deleteErr != nil {
+		t.Fatalf("delete: %v", deleteErr)
+	}
+
+	if !errors.Is(editErr, ErrFolderNotFound) {
+		t.Errorf("edit err = %v, want ErrFolderNotFound", editErr)
+	}
+
+	if _, ok := store.filters[firstFolderID]; ok {
+		t.Error("the deleted folder is back in the store")
 	}
 }

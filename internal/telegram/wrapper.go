@@ -55,9 +55,11 @@ type Wrapper struct {
 	warmSF         singleflight.Group
 	cfg            atomic.Pointer[cachedServerConfig]
 	cfgSF          singleflight.Group
-	// folderMu serializes the folder read-then-write sequences: a create
-	// picks a free id from the list it read, and updateDialogFilter on an id
-	// another create took meanwhile is an edit, not an error.
+	// folderMu serializes the folder writes. A create picks a free id from
+	// the list it read, and updateDialogFilter on an id another create took
+	// meanwhile is an edit, not an error. An edit writes back the filter it
+	// read, which would undo a delete landing in between. A delete resent
+	// after a lost answer would remove a folder a create took the freed id for.
 	folderMu sync.Mutex
 }
 
@@ -1690,8 +1692,9 @@ func (w *Wrapper) CreateFolder(ctx context.Context, title string, peers []InputP
 // kind — is sent unchanged; a request built from the title and peers
 // alone would silently wipe it.
 func (w *Wrapper) EditFolder(ctx context.Context, folderID int, title string, peers []InputPeer) error {
-	// The edit is a read-back-then-write too; serialized with creates so
-	// neither writes from a list the other has already changed.
+	// The edit writes back the filter it read, so a delete landing between
+	// the read and the write would be undone by it and the deleted folder
+	// would come back. Serialized with deletes and with other edits.
 	w.folderMu.Lock()
 	defer w.folderMu.Unlock()
 

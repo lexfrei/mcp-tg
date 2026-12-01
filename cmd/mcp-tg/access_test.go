@@ -87,13 +87,30 @@ func TestToolsAllowlist_ListsOnlyTheNamedTools(t *testing.T) {
 	}
 }
 
+// The account-wide tools, and the ones that reach a chat by an invite link
+// or a phone number, are hidden; the filtered listings stay.
 func TestAllowedPeers_HideAccountWideTools(t *testing.T) {
 	listed := listToolsUnder(t, &config.Access{AllowedPeers: []string{"@friend"}})
 
+	names := make(map[string]bool, len(listed))
 	for _, tool := range listed {
-		switch tool.Name {
-		case "tg_messages_search_global", "tg_messages_clear_all_drafts", "tg_folders_list":
-			t.Errorf("allowlisted server lists account-wide %s", tool.Name)
+		names[tool.Name] = true
+	}
+
+	for _, name := range []string{
+		"tg_messages_search_global", "tg_messages_clear_all_drafts", "tg_drafts_list",
+		"tg_folders_list", "tg_folders_create", "tg_folders_edit", "tg_folders_delete", "tg_folders_reorder",
+		"tg_groups_invite_check", "tg_groups_join_invite", "tg_contacts_import",
+		"tg_privacy_get", "tg_privacy_set",
+	} {
+		if names[name] {
+			t.Errorf("allowlisted server lists account-wide %s", name)
+		}
+	}
+
+	for _, name := range []string{"tg_dialogs_list", "tg_contacts_list", "tg_chats_search_public"} {
+		if !names[name] {
+			t.Errorf("allowlisted server hides %s, which it filters", name)
 		}
 	}
 }

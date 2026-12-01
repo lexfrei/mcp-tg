@@ -144,9 +144,11 @@ func startServer(
 	transcriptionBroker *tgclient.TranscriptionBroker, subscriptionBroker *tgclient.SubscriptionBroker,
 	cfg *config.Config, health *mcpmw.SessionHealth, logger *slog.Logger,
 ) error {
-	var client tgclient.Client = tgclient.NewWrapperWithTranscriptionBroker(tgClient.API(), transcriptionBroker)
+	wrapper := tgclient.NewWrapperWithTranscriptionBroker(tgClient.API(), transcriptionBroker)
+
+	var client tgclient.Client = wrapper
 	if len(cfg.Access.AllowedPeers) > 0 {
-		client = tgclient.NewPeerAllowlist(client, cfg.Access.AllowedPeers)
+		client = tgclient.NewPeerAllowlist(wrapper, cfg.Access.AllowedPeers)
 	}
 
 	if cfg.HTTPOnly {

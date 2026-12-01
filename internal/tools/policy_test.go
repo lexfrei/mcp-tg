@@ -50,7 +50,11 @@ func TestToolPolicy_OnlyAndDisabled(t *testing.T) {
 func TestToolPolicy_PeerScopedHidesAccountWideTools(t *testing.T) {
 	policy := NewToolPolicy(false, nil, nil, true)
 
-	for _, tool := range []*mcp.Tool{MessagesSearchGlobalTool(), MessagesClearAllDraftsTool(), FoldersListTool()} {
+	for _, tool := range []*mcp.Tool{
+		MessagesSearchGlobalTool(), MessagesClearAllDraftsTool(), FoldersListTool(), FoldersReorderTool(),
+		DraftsListTool(), GroupsInviteCheckTool(), GroupsJoinInviteTool(), ContactsImportTool(),
+		PrivacyGetTool(), PrivacySetTool(),
+	} {
 		if policy.Admits(tool) {
 			t.Errorf("peer-scoped policy admitted account-wide %s", tool.Name)
 		}

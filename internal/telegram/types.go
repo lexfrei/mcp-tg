@@ -474,6 +474,13 @@ type DialogOpts struct {
 	Archived   bool
 }
 
+// DialogPage is one server page of the dialog list. Next is the request
+// for the page after it, cursor included, and nil once the list ended.
+type DialogPage struct {
+	Dialogs []Dialog
+	Next    *DialogOpts
+}
+
 // TopicOpts configures forum topic listing.
 type TopicOpts struct {
 	Limit    int

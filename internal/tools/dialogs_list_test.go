@@ -112,14 +112,15 @@ func TestDialogsListHandler_PassesArchived(t *testing.T) {
 }
 
 // pagingDialogsClient serves a long dialog list a page at a time, after the
-// cursor's dialog, the way the wrapper does.
+// cursor's dialog, with the cursor of the next page while one is left, the
+// way the wrapper does.
 type pagingDialogsClient struct {
 	*mockClient
 
 	all []telegram.Dialog
 }
 
-func (p *pagingDialogsClient) GetDialogs(_ context.Context, opts telegram.DialogOpts) ([]telegram.Dialog, error) {
+func (p *pagingDialogsClient) GetDialogsPage(_ context.Context, opts telegram.DialogOpts) (telegram.DialogPage, error) {
 	start := 0
 
 	if opts.OffsetPeer != nil {
@@ -130,7 +131,17 @@ func (p *pagingDialogsClient) GetDialogs(_ context.Context, opts telegram.Dialog
 		}
 	}
 
-	return p.all[start:min(start+min(opts.Limit, 100), len(p.all))], nil
+	end := min(start+min(opts.Limit, 100), len(p.all))
+	page := telegram.DialogPage{Dialogs: p.all[start:end]}
+
+	if end < len(p.all) {
+		last := p.all[end-1]
+		next := opts
+		next.OffsetDate, next.OffsetID, next.OffsetPeer = last.LastMessageDate, last.TopMessageID, &last.Peer
+		page.Next = &next
+	}
+
+	return page, nil
 }
 
 // With TELEGRAM_ALLOWED_PEERS set, an allowed chat beyond the first source

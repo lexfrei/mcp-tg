@@ -204,41 +204,22 @@ func (w *Wrapper) GetDialogs(ctx context.Context, opts DialogOpts) ([]Dialog, er
 	var (
 		dialogs = make([]Dialog, 0, min(limit, warmDialogsPageLimit))
 		seen    = make(map[InputPeer]bool, min(limit, warmDialogsPageLimit))
-		cursor  = dialogOffset{date: opts.OffsetDate, peer: &tg.InputPeerEmpty{}}
+		cursor  = dialogOffset{date: opts.OffsetDate, id: opts.OffsetID, peer: w.dialogsOffsetPeer(opts.OffsetPeer)}
 	)
 
-	// warmDialogsMaxPages is a safety bound only: the cursor checks below
-	// end every walk that behaves.
+	// warmDialogsMaxPages is a safety bound only: the cursor checks in
+	// readDialogsPage end every walk that behaves.
 	for pages := 0; len(dialogs) < limit && pages < warmDialogsMaxPages; pages++ {
 		pageSize := archivePageSize(opts.Archived, limit-len(dialogs))
-		req := dialogsRequest(cursor, pageSize, opts.Archived)
 
-		result, err := w.api.MessagesGetDialogs(ctx, req)
+		page, next, more, err := w.readDialogsPage(ctx, cursor, pageSize, opts.Archived)
 		if err != nil {
-			return nil, errors.Wrap(err, "getting dialogs")
-		}
-
-		page := extractDialogs(result)
-		w.cacheDialogPeers(page)
-
-		if opts.Archived {
-			page = archivedOnly(page)
+			return nil, err
 		}
 
 		appendNewDialogs(&dialogs, seen, page, limit)
 
-		// The walk ends on the RAW page, never on what survived the filter:
-		// an archive page can hold only the main list's pinned dialogs and
-		// filter to nothing while archived ones follow. A page shorter than
-		// asked for is the end of the list, and a cursor that did not move
-		// would fetch the same page again.
-		slice, ok := result.(*tg.MessagesDialogsSlice)
-		if !ok || len(slice.Dialogs) < pageSize {
-			break
-		}
-
-		next, ok := w.nextDialogOffset(slice)
-		if !ok || sameDialogOffset(next, cursor) {
+		if !more {
 			break
 		}
 
@@ -246,6 +227,36 @@ func (w *Wrapper) GetDialogs(ctx context.Context, opts DialogOpts) ([]Dialog, er
 	}
 
 	return dialogs, nil
+}
+
+// GetDialogsPage reads one server page of the dialog list from the cursor
+// in opts (at most 100 dialogs, however large opts.Limit is) and returns
+// the request for the page after it, or a nil Next once the list ended.
+// The end is decided on the server's reply, the way GetDialogs decides it,
+// never on how many dialogs survived the conversion: buildDialogs drops
+// entries that are not a plain dialog (the archive's folder row) or have
+// no peer, so a full page can convert to fewer dialogs than were asked for.
+func (w *Wrapper) GetDialogsPage(ctx context.Context, opts DialogOpts) (DialogPage, error) {
+	limit := opts.Limit
+	if limit <= 0 {
+		limit = defaultLimit
+	}
+
+	cursor := dialogOffset{date: opts.OffsetDate, id: opts.OffsetID, peer: w.dialogsOffsetPeer(opts.OffsetPeer)}
+
+	page, next, more, err := w.readDialogsPage(ctx, cursor, archivePageSize(opts.Archived, limit), opts.Archived)
+	if err != nil {
+		return DialogPage{}, err
+	}
+
+	if !more {
+		return DialogPage{Dialogs: page}, nil
+	}
+
+	nextOpts := opts
+	nextOpts.OffsetDate, nextOpts.OffsetID, nextOpts.OffsetPeer = next.date, next.id, &next.ref
+
+	return DialogPage{Dialogs: page, Next: &nextOpts}, nil
 }
 
 // archivePageSize is how many dialogs to ask for when want are still
@@ -2065,6 +2076,65 @@ func (w *Wrapper) ClearAllDrafts(ctx context.Context) error {
 	return errors.Wrap(err, "clearing all drafts")
 }
 
+// readDialogsPage sends one messages.getDialogs from cursor and returns the
+// converted dialogs (only the archived ones when archived is set), the
+// cursor of the page after it, and whether there is one.
+//
+// The walk ends on the RAW page, never on what survived the conversion or
+// the archive filter: an archive page can hold only the main list's pinned
+// dialogs and filter to nothing while archived ones follow. A reply that is
+// not a slice, or a slice shorter than asked for, is the end of the list. A
+// last dialog without a date (its top message missing from the reply) gives
+// no usable cursor, since a zero offset_date starts the list over, and a
+// cursor that did not move would fetch the same page again.
+func (w *Wrapper) readDialogsPage(
+	ctx context.Context, cursor dialogOffset, pageSize int, archived bool,
+) ([]Dialog, dialogOffset, bool, error) {
+	result, err := w.api.MessagesGetDialogs(ctx, dialogsRequest(cursor, pageSize, archived))
+	if err != nil {
+		return nil, dialogOffset{}, false, errors.Wrap(err, "getting dialogs")
+	}
+
+	page := extractDialogs(result)
+	w.cacheDialogPeers(page)
+
+	if archived {
+		page = archivedOnly(page)
+	}
+
+	slice, ok := result.(*tg.MessagesDialogsSlice)
+	if !ok || len(slice.Dialogs) < pageSize {
+		return page, dialogOffset{}, false, nil
+	}
+
+	next, ok := w.nextDialogOffset(slice)
+	if !ok || next.date == 0 || sameDialogOffset(next, cursor) {
+		return page, dialogOffset{}, false, nil
+	}
+
+	return page, next, true, nil
+}
+
+// dialogsOffsetPeer turns the cursor peer into the request's offset_peer,
+// taking a missing access hash from the cache, the way nextDialogOffset
+// builds it: a user or channel with no hash anywhere is InputPeerEmpty. No
+// peer is InputPeerEmpty too, the first page.
+func (w *Wrapper) dialogsOffsetPeer(peer *InputPeer) tg.InputPeerClass {
+	if peer == nil {
+		return &tg.InputPeerEmpty{}
+	}
+
+	if peer.AccessHash == 0 && peer.Type != PeerChat {
+		if cached, hit := w.cache.Lookup(peer.Type, peer.ID); hit {
+			return InputPeerToTG(cached)
+		}
+
+		return &tg.InputPeerEmpty{}
+	}
+
+	return InputPeerToTG(*peer)
+}
+
 // finalizeAlbumMedia uploads one album item and finalizes it through
 // messages.uploadMedia, returning referenced InputMedia usable inside
 // messages.sendMultiMedia. Freshly-uploaded media passed straight to
@@ -2472,6 +2542,9 @@ type dialogOffset struct {
 	date int
 	id   int
 	peer tg.InputPeerClass
+	// ref is the same peer as a domain InputPeer, with the cached access
+	// hash when there is one, for a cursor handed back to the caller.
+	ref InputPeer
 }
 
 func (w *Wrapper) nextDialogOffset(slice *tg.MessagesDialogsSlice) (dialogOffset, bool) {
@@ -2489,10 +2562,14 @@ func (w *Wrapper) nextDialogOffset(slice *tg.MessagesDialogsSlice) (dialogOffset
 		return dialogOffset{}, false
 	}
 
-	var inputPeer tg.InputPeerClass = &tg.InputPeerEmpty{}
+	var (
+		inputPeer tg.InputPeerClass = &tg.InputPeerEmpty{}
+		ref                         = InputPeer{Type: peerType, ID: peerID}
+	)
 
 	if cached, hit := w.cache.Lookup(peerType, peerID); hit {
 		inputPeer = InputPeerToTG(cached)
+		ref = cached
 	} else if peerType == PeerChat {
 		inputPeer = &tg.InputPeerChat{ChatID: peerID}
 	}
@@ -2501,6 +2578,7 @@ func (w *Wrapper) nextDialogOffset(slice *tg.MessagesDialogsSlice) (dialogOffset
 		id:   last.TopMessage,
 		date: findMessageDate(slice.Messages, last.Peer, last.TopMessage),
 		peer: inputPeer,
+		ref:  ref,
 	}, true
 }
 

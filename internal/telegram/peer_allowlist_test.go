@@ -1,0 +1,275 @@
+package telegram
+
+import (
+	"context"
+	"strconv"
+	"testing"
+
+	"github.com/cockroachdb/errors"
+)
+
+// allowlistFake is the Client a PeerAllowlist wraps. Only the methods the
+// allowlist forwards are implemented; anything else panics on the nil
+// embedded interface, which is the point — the test would notice a method
+// the allowlist was not expected to reach.
+type allowlistFake struct {
+	Client
+
+	usernames    map[string]InputPeer
+	resolved     []string
+	dialogs      []Dialog
+	failOnce     map[string]bool
+	sendAs       []SendAsOption
+	contactUsers []User
+	statuses     []ContactStatus
+	publicChats  []PeerInfo
+}
+
+var errFakeUnknownUsername = errors.New("USERNAME_NOT_OCCUPIED")
+
+func (fake *allowlistFake) ResolvePeer(_ context.Context, identifier string) (InputPeer, error) {
+	fake.resolved = append(fake.resolved, identifier)
+
+	if fake.failOnce[identifier] {
+		delete(fake.failOnce, identifier)
+
+		return InputPeer{}, errFakeUnknownUsername
+	}
+
+	if peer, ok := fake.usernames[identifier]; ok {
+		return peer, nil
+	}
+
+	numID, err := strconv.ParseInt(identifier, 10, 64)
+	if err != nil {
+		return InputPeer{}, errFakeUnknownUsername
+	}
+
+	return resolveByID(numID), nil
+}
+
+func (fake *allowlistFake) GetDialogsPage(context.Context, DialogOpts) (DialogPage, error) {
+	return DialogPage{Dialogs: fake.dialogs}, nil
+}
+
+func (fake *allowlistFake) ListContacts(context.Context) ([]User, error) {
+	return fake.contactUsers, nil
+}
+
+func (fake *allowlistFake) SearchPublic(context.Context, string, int) ([]PeerInfo, error) {
+	return fake.publicChats, nil
+}
+
+func (fake *allowlistFake) GetSendAs(context.Context, InputPeer) ([]SendAsOption, error) {
+	return fake.sendAs, nil
+}
+
+func (fake *allowlistFake) SearchContacts(context.Context, string, int) ([]User, error) {
+	return fake.contactUsers, nil
+}
+
+func (fake *allowlistFake) GetBlockedContacts(context.Context, int) ([]User, error) {
+	return fake.contactUsers, nil
+}
+
+func (fake *allowlistFake) GetContactStatuses(context.Context) ([]ContactStatus, error) {
+	return fake.statuses, nil
+}
+
+func (fake *allowlistFake) GetCommonChats(context.Context, InputPeer) ([]PeerInfo, error) {
+	return []PeerInfo{
+		{Peer: InputPeer{Type: PeerChannel, ID: 42}},
+		{Peer: InputPeer{Type: PeerChat, ID: 7}},
+	}, nil
+}
+
+func newAllowlistFake() *allowlistFake {
+	return &allowlistFake{
+		usernames: map[string]InputPeer{
+			"@friend": {Type: PeerUser, ID: 100, AccessHash: 1},
+			"@team":   {Type: PeerChannel, ID: 42, AccessHash: 2},
+			"@other":  {Type: PeerUser, ID: 999, AccessHash: 3},
+		},
+		failOnce: map[string]bool{},
+	}
+}
+
+func TestPeerAllowlist_AdmitsListedPeers(t *testing.T) {
+	list := NewPeerAllowlist(newAllowlistFake(), []string{"@friend", "-1000000000042"})
+
+	for _, identifier := range []string{"@friend", "@team", "100", "-1000000000042"} {
+		peer, err := list.ResolvePeer(context.Background(), identifier)
+		if err != nil {
+			t.Errorf("ResolvePeer(%q) = %v, want admitted", identifier, err)
+
+			continue
+		}
+
+		if peer.ID == 0 {
+			t.Errorf("ResolvePeer(%q) returned an empty peer", identifier)
+		}
+	}
+}
+
+func TestPeerAllowlist_RefusesOtherPeers(t *testing.T) {
+	list := NewPeerAllowlist(newAllowlistFake(), []string{"@friend"})
+
+	for _, identifier := range []string{"@other", "999", "-1000000000042", "-7"} {
+		_, err := list.ResolvePeer(context.Background(), identifier)
+		if !errors.Is(err, ErrPeerNotAllowed) {
+			t.Errorf("ResolvePeer(%q) = %v, want ErrPeerNotAllowed", identifier, err)
+		}
+	}
+}
+
+// A refused numeric ID must not reach the wrapped client: resolving a user
+// ID there can cost a full dialog scan, which a refusal has no use for.
+func TestPeerAllowlist_RefusesNumericIDWithoutResolving(t *testing.T) {
+	fake := newAllowlistFake()
+	list := NewPeerAllowlist(fake, []string{"100"})
+
+	_, err := list.ResolvePeer(context.Background(), "999")
+	if !errors.Is(err, ErrPeerNotAllowed) {
+		t.Fatalf("err = %v, want ErrPeerNotAllowed", err)
+	}
+
+	if len(fake.resolved) != 0 {
+		t.Errorf("wrapped client resolved %q, want no calls", fake.resolved)
+	}
+}
+
+// An entry that cannot be resolved fails the check instead of being
+// dropped, and is retried on the next call.
+func TestPeerAllowlist_UnresolvableEntryFailsClosedThenRetries(t *testing.T) {
+	fake := newAllowlistFake()
+	fake.failOnce["@friend"] = true
+	list := NewPeerAllowlist(fake, []string{"@friend"})
+
+	_, err := list.ResolvePeer(context.Background(), "100")
+	if err == nil || errors.Is(err, ErrPeerNotAllowed) {
+		t.Fatalf("first call err = %v, want the entry's resolution error", err)
+	}
+
+	_, err = list.ResolvePeer(context.Background(), "100")
+	if err != nil {
+		t.Fatalf("second call err = %v, want admitted after the entry resolved", err)
+	}
+}
+
+func TestPeerAllowlist_FiltersListings(t *testing.T) {
+	fake := newAllowlistFake()
+	fake.dialogs = []Dialog{
+		{Peer: InputPeer{Type: PeerUser, ID: 100}, Title: "friend"},
+		{Peer: InputPeer{Type: PeerUser, ID: 999}, Title: "other"},
+		{Peer: InputPeer{Type: PeerChannel, ID: 42}, Title: "team"},
+	}
+	list := NewPeerAllowlist(fake, []string{"@friend", "@team"})
+
+	dialogs, err := list.GetDialogs(context.Background(), DialogOpts{})
+	if err != nil {
+		t.Fatalf("GetDialogs: %v", err)
+	}
+
+	if len(dialogs) != 2 || dialogs[0].Title != "friend" || dialogs[1].Title != "team" {
+		t.Errorf("GetDialogs = %+v, want friend and team", dialogs)
+	}
+
+	chats, err := list.GetCommonChats(context.Background(), InputPeer{Type: PeerUser, ID: 100})
+	if err != nil {
+		t.Fatalf("GetCommonChats: %v", err)
+	}
+
+	if len(chats) != 1 || chats[0].Peer.ID != 42 {
+		t.Errorf("GetCommonChats = %+v, want only the team channel", chats)
+	}
+
+	fake.sendAs = []SendAsOption{
+		{Peer: InputPeer{Type: PeerUser, ID: 555}, Name: "me"},
+		{Peer: InputPeer{Type: PeerChannel, ID: 42}, Name: "team"},
+		{Peer: InputPeer{Type: PeerChannel, ID: 77}, Name: "hidden"},
+	}
+
+	options, err := list.GetSendAs(context.Background(), InputPeer{Type: PeerChannel, ID: 42})
+	if err != nil {
+		t.Fatalf("GetSendAs: %v", err)
+	}
+
+	if len(options) != 1 || options[0].Peer.ID != 42 {
+		t.Errorf("GetSendAs = %+v, want only the team channel", options)
+	}
+}
+
+func TestPeerAllowlist_RefusesAccountWideOperations(t *testing.T) {
+	list := NewPeerAllowlist(newAllowlistFake(), []string{"@friend"})
+	ctx := context.Background()
+
+	_, searchErr := list.SearchGlobal(ctx, "x", &SearchGlobalOpts{})
+	_, foldersErr := list.GetFolders(ctx)
+	_, createErr := list.CreateFolder(ctx, "x", nil)
+	_, draftsErr := list.GetAllDrafts(ctx)
+	_, checkErr := list.CheckInvite(ctx, "https://t.me/+abc")
+	_, joinErr := list.JoinByInvite(ctx, "https://t.me/+abc")
+	_, importErr := list.ImportContacts(ctx, []PhoneContact{{Phone: "+10000000000"}})
+	_, privacyErr := list.GetPrivacy(ctx, "phone")
+
+	for name, err := range map[string]error{
+		"SearchGlobal":   searchErr,
+		"ClearAllDrafts": list.ClearAllDrafts(ctx),
+		"GetAllDrafts":   draftsErr,
+		"GetFolders":     foldersErr,
+		"CreateFolder":   createErr,
+		"EditFolder":     list.EditFolder(ctx, 1, "x", nil),
+		"DeleteFolder":   list.DeleteFolder(ctx, 1),
+		"ReorderFolders": list.ReorderFolders(ctx, []int{1, 2}),
+		"CheckInvite":    checkErr,
+		"JoinByInvite":   joinErr,
+		"ImportContacts": importErr,
+		"GetPrivacy":     privacyErr,
+		"SetPrivacy":     list.SetPrivacy(ctx, &PrivacyUpdate{Key: "phone", Value: "nobody"}),
+	} {
+		if !errors.Is(err, ErrAccountWideDisabled) {
+			t.Errorf("%s = %v, want ErrAccountWideDisabled", name, err)
+		}
+	}
+}
+
+// The contact tools return users the caller never named, so they are
+// filtered like the dialog listings.
+func TestPeerAllowlist_FiltersContactListings(t *testing.T) {
+	fake := newAllowlistFake()
+	fake.contactUsers = []User{{ID: 100, FirstName: "friend"}, {ID: 999, FirstName: "other"}}
+	fake.statuses = []ContactStatus{{UserID: 100}, {UserID: 999}}
+	list := NewPeerAllowlist(fake, []string{"@friend"})
+
+	for name, call := range map[string]func() ([]User, error){
+		"SearchContacts":     func() ([]User, error) { return list.SearchContacts(context.Background(), "x", 10) },
+		"ListContacts":       func() ([]User, error) { return list.ListContacts(context.Background()) },
+		"GetBlockedContacts": func() ([]User, error) { return list.GetBlockedContacts(context.Background(), 10) },
+	} {
+		users, err := call()
+		if err != nil || len(users) != 1 || users[0].ID != 100 {
+			t.Errorf("%s = %+v, %v; want only user 100", name, users, err)
+		}
+	}
+
+	statuses, err := list.GetContactStatuses(context.Background())
+	if err != nil || len(statuses) != 1 || statuses[0].UserID != 100 {
+		t.Errorf("GetContactStatuses = %+v, %v; want only user 100", statuses, err)
+	}
+}
+
+// A public search returns chats and users the caller never named.
+func TestPeerAllowlist_FiltersPublicSearch(t *testing.T) {
+	fake := newAllowlistFake()
+	fake.publicChats = []PeerInfo{
+		{Peer: InputPeer{Type: PeerChannel, ID: 42}},
+		{Peer: InputPeer{Type: PeerChannel, ID: 77}},
+		{Peer: InputPeer{Type: PeerUser, ID: 999}},
+	}
+	list := NewPeerAllowlist(fake, []string{"@team"})
+
+	chats, err := list.SearchPublic(context.Background(), "x", 10)
+	if err != nil || len(chats) != 1 || chats[0].Peer.ID != 42 {
+		t.Errorf("SearchPublic = %+v, %v; want only the team channel", chats, err)
+	}
+}

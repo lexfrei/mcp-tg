@@ -6,7 +6,7 @@ require (
 	github.com/cockroachdb/errors v1.14.0
 	github.com/google/jsonschema-go v0.4.3
 	github.com/gotd/log/logzap v0.1.1
-	github.com/gotd/td v0.167.0
+	github.com/gotd/td v0.167.3
 	github.com/lexfrei/keychain v1.2.0
 	github.com/modelcontextprotocol/go-sdk v1.9.0
 	go.uber.org/zap v1.28.0

@@ -59,8 +59,8 @@ github.com/gotd/log/logzap v0.1.1 h1:O6l7d8HUbODe+UMcrM47eXYDwdJ6RNmpQejLjrlcEIQ
 github.com/gotd/log/logzap v0.1.1/go.mod h1:5ObZkITbfhbsBOLzBkzmMk9QxXc0eNQpimau7zRL+Y8=
 github.com/gotd/neo v0.1.5 h1:oj0iQfMbGClP8xI59x7fE/uHoTJD7NZH9oV1WNuPukQ=
 github.com/gotd/neo v0.1.5/go.mod h1:9A2a4bn9zL6FADufBdt7tZt+WMhvZoc5gWXihOPoiBQ=
-github.com/gotd/td v0.168.0 h1:nUwGAcSBD8ixEORtm8qL5mPn+lQI0vtB1bJ+V6hKuRE=
-github.com/gotd/td v0.168.0/go.mod h1:6TGwaNH/9R2aDgGSUVwLPq1Q7yzJ+eiynKA9JVhDV6I=
+github.com/gotd/td v0.173.0 h1:iQl359YLxwKKn1T7KXmM5mQ0H7iN7TAq9JgL+D+WUDk=
+github.com/gotd/td v0.173.0/go.mod h1:ERmg03ZQ3+jnhTiU0gDyVFvSM8+yTYU6gs2MaJXFa84=
 github.com/kisielk/errcheck v1.5.0/go.mod h1:pFxgyoBC7bSaBwPgfKdkLd5X25qrDl4LWUI2bnpBCr8=
 github.com/kisielk/gotool v1.0.0/go.mod h1:XhKaO+MFFWcvkIS/tQcRk01m1F5IRFswLeQ+oQHNcck=
 github.com/klauspost/compress v1.20.2 h1:v5tiZvm1KGLyg5d5oXdXe3lsSPrbEUiKoXGia//I7Qo=

@@ -7,6 +7,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -668,7 +669,7 @@ func (w *Wrapper) GetMessages(ctx context.Context, peer InputPeer, ids []int) ([
 
 	msgs, _ := extractMessages(result, peer)
 
-	return msgs, nil
+	return slices.DeleteFunc(msgs, func(msg Message) bool { return !isPeer(msg.PeerID, peer) }), nil
 }
 
 // SearchMessages searches for messages in a chat. The returned int is
@@ -838,7 +839,12 @@ func (w *Wrapper) DeleteMessages(ctx context.Context, peer InputPeer, ids []int,
 		return errors.Wrap(err, "deleting channel messages")
 	}
 
-	_, err := w.api.MessagesDeleteMessages(ctx, &tg.MessagesDeleteMessagesRequest{
+	ids, err := w.idsInChat(ctx, peer, ids)
+	if err != nil || len(ids) == 0 {
+		return err
+	}
+
+	_, err = w.api.MessagesDeleteMessages(ctx, &tg.MessagesDeleteMessagesRequest{
 		ID:     ids,
 		Revoke: revoke,
 	})
@@ -863,10 +869,25 @@ func (w *Wrapper) DeleteScheduledMessages(ctx context.Context, peer InputPeer, i
 	return deletedScheduledCount(result, peer), nil
 }
 
-// ForwardMessages forwards messages from one chat to another.
+// ForwardMessages forwards messages from one chat to another. Outside a
+// channel the IDs are account-wide and nothing verified binds them to
+// from_peer, so they are read first: one ID of another chat refuses the whole
+// call, IDs that name no message are left out, and the rest keep their order.
 func (w *Wrapper) ForwardMessages(
 	ctx context.Context, from, dest InputPeer, ids []int, sendAs *InputPeer,
 ) ([]Message, error) {
+	if from.Type != PeerChannel {
+		kept, err := w.idsInChat(ctx, from, ids)
+		if err != nil {
+			return nil, err
+		}
+
+		ids = slices.DeleteFunc(slices.Clone(ids), func(id int) bool { return !slices.Contains(kept, id) })
+		if len(ids) == 0 {
+			return nil, nil
+		}
+	}
+
 	randIDs, err := cryptoRandIDs(len(ids))
 	if err != nil {
 		return nil, err
@@ -2750,5 +2771,38 @@ func (w *Wrapper) getRawMessage(ctx context.Context, peer InputPeer, msgID int) 
 		return nil, errors.Wrap(err, "fetching message")
 	}
 
-	return firstRawMessage(result)
+	return firstRawMessage(result, peer)
+}
+
+// idsInChat returns the IDs that name a message of peer, service messages
+// included, leaving out those that name no message at all, and refuses the
+// lot with ErrMessageNotInChat if one names a message of another chat.
+// Checking before deleting does not race: a message never changes chats.
+func (w *Wrapper) idsInChat(ctx context.Context, peer InputPeer, ids []int) ([]int, error) {
+	inputIDs := make([]tg.InputMessageClass, len(ids))
+	for idx, msgID := range ids {
+		inputIDs[idx] = &tg.InputMessageID{ID: msgID}
+	}
+
+	result, err := w.api.MessagesGetMessages(ctx, inputIDs)
+	if err != nil {
+		return nil, errors.Wrap(err, "reading the messages by ID")
+	}
+
+	kept := make([]int, 0, len(ids))
+
+	for _, raw := range rawHistoryMessages(result) {
+		msg, ok := raw.AsNotEmpty()
+		if !ok {
+			continue
+		}
+
+		if !isPeer(extractPeerID(msg.GetPeerID()), peer) {
+			return nil, errors.Wrapf(ErrMessageNotInChat, "message %d", msg.GetID())
+		}
+
+		kept = append(kept, msg.GetID())
+	}
+
+	return kept, nil
 }

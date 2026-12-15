@@ -11,7 +11,11 @@ import (
 )
 
 const (
-	viaResolvePeer = "every peer it takes comes from ResolvePeer, which refuses an unlisted one"
+	viaResolvePeer  = "its peers come from ResolvePeer, which refuses an unlisted one, and its request names them"
+	scopedByWrapper = "its peers come from ResolvePeer; it reads the message with a request that names no peer, " +
+		"and the wrapper drops or refuses a message of any other chat"
+	forwardScoped = "its peers come from ResolvePeer; outside a channel its IDs are account-wide and nothing " +
+		"verified binds them to from_peer, so the wrapper reads them first and refuses an ID of any other chat"
 	ownAccount     = "acts on the account's own profile or presence and names no chat"
 	stickerCatalog = "reads the public sticker catalogue and names no chat"
 )
@@ -19,19 +23,19 @@ const (
 // allowlistPassThrough is every Client method PeerAllowlist leaves to the
 // embedded client, with the reason that is safe.
 var allowlistPassThrough = map[string]string{
-	"GetMessages":             viaResolvePeer,
+	"GetMessages":             scopedByWrapper,
 	"GetHistory":              viaResolvePeer,
 	"GetTopicMessages":        viaResolvePeer,
 	"SearchMessages":          viaResolvePeer,
 	"GetScheduledMessages":    viaResolvePeer,
 	"GetReactions":            viaResolvePeer,
-	"TranscribeAudio":         viaResolvePeer,
+	"TranscribeAudio":         scopedByWrapper,
 	"SendMessage":             viaResolvePeer,
 	"EditMessage":             viaResolvePeer,
-	"DeleteMessages":          viaResolvePeer,
+	"DeleteMessages":          scopedByWrapper,
 	"DeleteScheduledMessages": viaResolvePeer,
 	"DeleteHistory":           viaResolvePeer,
-	"ForwardMessages":         viaResolvePeer,
+	"ForwardMessages":         forwardScoped,
 	"PinMessage":              viaResolvePeer,
 	"SendReaction":            viaResolvePeer,
 	"MarkRead":                viaResolvePeer,
@@ -41,11 +45,11 @@ var allowlistPassThrough = map[string]string{
 	"SendContact":             viaResolvePeer,
 	"SendFile":                viaResolvePeer,
 	"SendAlbum":               viaResolvePeer,
-	"DownloadMedia":           viaResolvePeer,
+	"DownloadMedia":           scopedByWrapper,
 	"UploadFile":              "uploads a local file to the account's own storage and sends it to no chat",
 	"SendVoice":               viaResolvePeer,
-	"GetMediaInfo":            viaResolvePeer,
-	"ViewMedia":               viaResolvePeer,
+	"GetMediaInfo":            scopedByWrapper,
+	"ViewMedia":               scopedByWrapper,
 	"InlineQuery":             viaResolvePeer,
 	"SendInlineResult":        viaResolvePeer,
 	"GetPeerInfo":             viaResolvePeer,
@@ -100,12 +104,12 @@ var allowlistPassThrough = map[string]string{
 	"SendTyping":              viaResolvePeer,
 	"SetOnlineStatus":         ownAccount,
 	"SetDefaultSendAs":        viaResolvePeer,
-	"GetMessageButtons":       viaResolvePeer,
-	"PressButton":             viaResolvePeer,
+	"GetMessageButtons":       scopedByWrapper,
+	"PressButton":             scopedByWrapper,
 	"GetBotInfo":              viaResolvePeer,
 	"SendPoll":                viaResolvePeer,
-	"GetPoll":                 viaResolvePeer,
-	"VotePoll":                viaResolvePeer,
+	"GetPoll":                 scopedByWrapper,
+	"VotePoll":                scopedByWrapper,
 }
 
 // PeerAllowlist embeds Client, so a method added to Client later reaches the

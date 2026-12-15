@@ -152,16 +152,23 @@ func startServer(
 ) error {
 	wrapper := tgclient.NewWrapperWithTranscriptionBroker(tgClient.API(), transcriptionBroker)
 
-	var client tgclient.Client = wrapper
-	if len(cfg.Access.AllowedPeers) > 0 {
-		client = tgclient.NewPeerAllowlist(wrapper, cfg.Access.AllowedPeers)
-	}
+	client := accessClient(wrapper, &cfg.Access)
 
 	if cfg.HTTPOnly {
 		return startHeadless(ctx, tgClient, client, subscriptionBroker, cfg, health, logger)
 	}
 
 	return startStdio(ctx, cancel, tgClient, client, subscriptionBroker, cfg, health, logger)
+}
+
+// accessClient puts the peer allowlist in front of wrapper when the access
+// settings name peers.
+func accessClient(wrapper *tgclient.Wrapper, access *config.Access) tgclient.Client {
+	if len(access.AllowedPeers) == 0 {
+		return wrapper
+	}
+
+	return tgclient.NewPeerAllowlist(wrapper, access.AllowedPeers)
 }
 
 // toolPolicy builds the tool policy from the access settings.

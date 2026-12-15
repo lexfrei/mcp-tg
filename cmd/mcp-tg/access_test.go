@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/cockroachdb/errors"
+	"github.com/gotd/td/tg"
 
 	"github.com/lexfrei/mcp-tg/internal/config"
 	"github.com/lexfrei/mcp-tg/internal/middleware"
@@ -135,3 +136,24 @@ func TestUnknownToolName_FailsStartup(t *testing.T) {
 		t.Errorf("err = %q, want %q", err.Error(), want)
 	}
 }
+
+// With TELEGRAM_ALLOWED_PEERS set the server talks to Telegram through the
+// allowlist: an unlisted numeric peer is refused before any request.
+func TestAccessClient_PutsTheAllowlistInFront(t *testing.T) {
+	invoker := &recordingInvoker{errs: []error{errOffline, errOffline, errOffline}}
+	wrapper := tgclient.NewWrapper(tg.NewClient(invoker))
+
+	if client := accessClient(wrapper, &config.Access{}); client != tgclient.Client(wrapper) {
+		t.Errorf("without allowed peers the client is %T, want the wrapper itself", client)
+	}
+
+	client := accessClient(wrapper, &config.Access{AllowedPeers: []string{"100"}})
+
+	_, err := client.ResolvePeer(context.Background(), "999")
+	if !errors.Is(err, tgclient.ErrPeerNotAllowed) || len(invoker.inputs) != 0 {
+		t.Errorf("ResolvePeer(999) = %v after %d request(s), want ErrPeerNotAllowed before any",
+			err, len(invoker.inputs))
+	}
+}
+
+var errOffline = errors.New("offline")

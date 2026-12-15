@@ -317,7 +317,7 @@ jobs:
           } > release-notes.md
 
       - name: Create GitHub Release
-        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
+        uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
         with:
           body_path: release-notes.md
           draft: false
@@ -351,7 +351,7 @@ jobs:
       - name: Run GoReleaser
         uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
         with:
-          version: "v2.20.3"
+          version: "v2.20.6"
           # One build at a time: the runner OOM-kills parallel links of this
           # dependency tree, and a killed process leaves no error to read.
           args: release --clean --parallelism 1

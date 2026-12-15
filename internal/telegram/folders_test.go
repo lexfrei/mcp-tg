@@ -3,7 +3,9 @@ package telegram
 import (
 	"context"
 	"slices"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/cockroachdb/errors"
 	"github.com/gotd/td/bin"
@@ -246,5 +248,367 @@ func TestEditFolder_WritesTheReadBackFilter(t *testing.T) {
 	if len(filter.PinnedPeers) != 1 || len(filter.IncludePeers) != 2 || len(filter.ExcludePeers) != 1 {
 		t.Errorf("peer lists on the wire: pinned %d include %d exclude %d, want 1 2 1",
 			len(filter.PinnedPeers), len(filter.IncludePeers), len(filter.ExcludePeers))
+	}
+}
+
+func TestFreeFolderID_TakesTheSmallestUnusedFromTwo(t *testing.T) {
+	filters := []tg.DialogFilterClass{
+		&tg.DialogFilterDefault{},
+		&tg.DialogFilter{ID: 2},
+		&tg.DialogFilterChatlist{ID: 3},
+		&tg.DialogFilter{ID: 72},
+	}
+
+	got, err := freeFolderID(filters)
+	if err != nil || got != 4 {
+		t.Errorf("freeFolderID = %d, %v; want 4 (2 and 3 are taken, chatlists included)", got, err)
+	}
+}
+
+func TestFreeFolderID_NeverHandsOutAReservedID(t *testing.T) {
+	got, err := freeFolderID(nil)
+	if err != nil || got != firstFolderID {
+		t.Errorf("freeFolderID on an empty account = %d, %v; want %d (0 and 1 are reserved)", got, err, firstFolderID)
+	}
+}
+
+func TestFreeFolderID_FullAccount(t *testing.T) {
+	filters := make([]tg.DialogFilterClass, 0, lastFolderID)
+	for folderID := firstFolderID; folderID <= lastFolderID; folderID++ {
+		filters = append(filters, &tg.DialogFilter{ID: folderID})
+	}
+
+	_, err := freeFolderID(filters)
+	if !errors.Is(err, ErrNoFreeFolderID) {
+		t.Errorf("err = %v, want ErrNoFreeFolderID", err)
+	}
+}
+
+// statefulFolderInvoker keeps a folder list that updateDialogFilter writes
+// to, the way the server does: an update on a taken id replaces that folder,
+// and an update with no filter deletes it.
+type statefulFolderInvoker struct {
+	mu        sync.Mutex
+	filters   map[int]tg.DialogFilterClass
+	listErr   error
+	updateErr error
+	updates   []*tg.MessagesUpdateDialogFilterRequest
+
+	// window, when set, holds every list and every delete that long, so
+	// an unguarded overlap with another folder write has time to happen.
+	window time.Duration
+	// open counts the read-then-write sequences under way: a list opens
+	// one, the update with a filter that follows closes it. maxOpen is the
+	// most seen at once.
+	open    int
+	maxOpen int
+	// resendDelete applies each delete a second time after the window, the
+	// way a delete whose answer was lost is resent within the same call.
+	// deleting is set between the two copies, and listedInDelete records a
+	// list that ran while it was.
+	resendDelete   bool
+	deleting       bool
+	listedInDelete bool
+	deleteStarted  chan struct{}
+	// listStarted, when set, is closed once the first list has been read,
+	// before its window: a write started then lands inside that read-then-write.
+	listStarted chan struct{}
+}
+
+func (s *statefulFolderInvoker) Invoke(_ context.Context, input bin.Encoder, output bin.Decoder) error {
+	switch req := input.(type) {
+	case *tg.MessagesGetDialogFiltersRequest:
+		return s.list(output)
+	case *tg.MessagesUpdateDialogFilterRequest:
+		if req.Filter == nil {
+			return s.remove(req, output)
+		}
+
+		s.mu.Lock()
+		defer s.mu.Unlock()
+
+		s.updates = append(s.updates, req)
+		s.open--
+
+		if s.updateErr != nil {
+			return s.updateErr
+		}
+
+		s.filters[req.ID] = req.Filter
+
+		return encodeAndDecode(&tg.BoolTrue{}, output)
+	default:
+		return errors.Wrapf(errUnexpectedRequest, "%T", input)
+	}
+}
+
+func (s *statefulFolderInvoker) remove(req *tg.MessagesUpdateDialogFilterRequest, output bin.Decoder) error {
+	s.mu.Lock()
+	s.updates = append(s.updates, req)
+	delete(s.filters, req.ID)
+	s.deleting = s.resendDelete
+	s.mu.Unlock()
+
+	if s.resendDelete {
+		if s.deleteStarted != nil {
+			close(s.deleteStarted)
+		}
+
+		time.Sleep(s.window)
+
+		s.mu.Lock()
+		delete(s.filters, req.ID)
+		s.deleting = false
+		s.mu.Unlock()
+	}
+
+	return encodeAndDecode(&tg.BoolTrue{}, output)
+}
+
+func (s *statefulFolderInvoker) list(output bin.Decoder) error {
+	s.mu.Lock()
+	if s.listErr != nil {
+		s.mu.Unlock()
+
+		return s.listErr
+	}
+
+	s.open++
+	s.maxOpen = max(s.maxOpen, s.open)
+	s.listedInDelete = s.listedInDelete || s.deleting
+
+	if s.listStarted != nil {
+		close(s.listStarted)
+		s.listStarted = nil
+	}
+
+	reply := &tg.MessagesDialogFilters{Filters: []tg.DialogFilterClass{&tg.DialogFilterDefault{}}}
+	for _, filter := range s.filters {
+		reply.Filters = append(reply.Filters, filter)
+	}
+	s.mu.Unlock()
+
+	time.Sleep(s.window)
+
+	return encodeAndDecode(reply, output)
+}
+
+func newFolderStore(ids ...int) *statefulFolderInvoker {
+	store := &statefulFolderInvoker{filters: map[int]tg.DialogFilterClass{}}
+	for _, id := range ids {
+		store.filters[id] = &tg.DialogFilter{ID: id, Title: tg.TextWithEntities{Text: "taken"}}
+	}
+
+	return store
+}
+
+// The fix is the wiring: the free id must go out in the request and in the
+// filter alike, and come back in the result.
+func TestCreateFolder_SendsAndReturnsTheFreeID(t *testing.T) {
+	store := newFolderStore(2, 3)
+
+	folder, err := newWrapperWithInvoker(store).CreateFolder(t.Context(), "Work",
+		[]InputPeer{{Type: PeerUser, ID: 20, AccessHash: 200}})
+	if err != nil {
+		t.Fatalf("CreateFolder: %v", err)
+	}
+
+	if len(store.updates) != 1 {
+		t.Fatalf("sent %d update(s), want 1", len(store.updates))
+	}
+
+	req := store.updates[0]
+
+	filter, ok := req.Filter.(*tg.DialogFilter)
+	if !ok || req.ID != 4 || filter.ID != 4 || filter.Title.Text != "Work" || len(filter.IncludePeers) != 1 {
+		t.Errorf("request = id %d filter %+v, want id 4 in both, the title and the one chat", req.ID, req.Filter)
+	}
+
+	if folder.ID != 4 {
+		t.Errorf("result id = %d, want 4", folder.ID)
+	}
+}
+
+func TestCreateFolder_StopsBeforeTheUpdate(t *testing.T) {
+	listFailed := newFolderStore()
+	listFailed.listErr = errors.New("list failed")
+
+	full := newFolderStore()
+	for id := firstFolderID; id <= lastFolderID; id++ {
+		full.filters[id] = &tg.DialogFilter{ID: id}
+	}
+
+	for name, tc := range map[string]struct {
+		store *statefulFolderInvoker
+		want  error
+	}{
+		"list error": {listFailed, listFailed.listErr},
+		"no free id": {full, ErrNoFreeFolderID},
+	} {
+		_, err := newWrapperWithInvoker(tc.store).CreateFolder(t.Context(), "Work", nil)
+		if !errors.Is(err, tc.want) {
+			t.Errorf("%s: err = %v, want %v", name, err, tc.want)
+		}
+
+		if len(tc.store.updates) != 0 {
+			t.Errorf("%s: sent %d update(s), want none", name, len(tc.store.updates))
+		}
+	}
+}
+
+func TestCreateFolder_PassesTheUpdateErrorThrough(t *testing.T) {
+	store := newFolderStore()
+	store.updateErr = errors.New("DIALOG_FILTERS_TOO_MUCH")
+
+	_, err := newWrapperWithInvoker(store).CreateFolder(t.Context(), "Work", nil)
+	if !errors.Is(err, store.updateErr) {
+		t.Errorf("err = %v, want the update error", err)
+	}
+}
+
+// Two creates in one process must not pick the same id: updateDialogFilter
+// on a taken id is an edit, so the second would silently replace the first.
+// Each list is held open for a window long enough for an unguarded second
+// create to read the same list, so the overlap is counted, not raced for.
+func TestCreateFolder_ConcurrentCreatesGetDistinctIDs(t *testing.T) {
+	store := newFolderStore()
+	store.window = 100 * time.Millisecond
+
+	wrap := newWrapperWithInvoker(store)
+
+	var group sync.WaitGroup
+
+	results := make([]*Folder, 2)
+	errs := make([]error, 2)
+
+	for idx := range 2 {
+		group.Go(func() {
+			results[idx], errs[idx] = wrap.CreateFolder(t.Context(), "Folder", nil)
+		})
+	}
+
+	group.Wait()
+
+	for idx, err := range errs {
+		if err != nil {
+			t.Fatalf("create %d: %v", idx, err)
+		}
+	}
+
+	if store.maxOpen != 1 {
+		t.Errorf("%d creates read the list at once, want 1", store.maxOpen)
+	}
+
+	if results[0].ID == results[1].ID || len(store.filters) != 2 {
+		t.Errorf("ids %d and %d, store holds %d folder(s); want two distinct folders",
+			results[0].ID, results[1].ID, len(store.filters))
+	}
+}
+
+// A delete whose answer is lost is resent within the same call. A create
+// that read the list between the two copies would take the freed id, report
+// it, and lose its folder to the resent delete.
+func TestDeleteFolder_CreateWaitsForTheResentDelete(t *testing.T) {
+	store := newFolderStore(firstFolderID)
+	store.window = 100 * time.Millisecond
+	store.resendDelete = true
+	store.deleteStarted = make(chan struct{})
+
+	wrap := newWrapperWithInvoker(store)
+
+	var (
+		group     sync.WaitGroup
+		deleteErr error
+		created   *Folder
+		createErr error
+	)
+
+	group.Go(func() { deleteErr = wrap.DeleteFolder(t.Context(), firstFolderID) })
+
+	<-store.deleteStarted
+
+	group.Go(func() { created, createErr = wrap.CreateFolder(t.Context(), "New", nil) })
+	group.Wait()
+
+	if deleteErr != nil || createErr != nil {
+		t.Fatalf("delete: %v, create: %v", deleteErr, createErr)
+	}
+
+	if store.listedInDelete {
+		t.Error("the create read the list while the delete was still being resent")
+	}
+
+	if _, ok := store.filters[created.ID]; !ok {
+		t.Errorf("create reported folder %d, but the store has %d folder(s) and not that one", created.ID, len(store.filters))
+	}
+}
+
+// An edit writes back the folder it read. A delete landing between that read
+// and the write would be undone by it, and the deleted folder would come
+// back, so the delete has to wait for the edit to finish. The edit's read is
+// held open for a window, and the delete is sent inside it.
+func TestEditFolder_DeleteWaitsForTheEdit(t *testing.T) {
+	store := newFolderStore(firstFolderID)
+	store.window = 100 * time.Millisecond
+	store.listStarted = make(chan struct{})
+	listStarted := store.listStarted
+
+	wrap := newWrapperWithInvoker(store)
+
+	var (
+		group     sync.WaitGroup
+		editErr   error
+		deleteErr error
+	)
+
+	group.Go(func() { editErr = wrap.EditFolder(t.Context(), firstFolderID, "Renamed", nil) })
+
+	<-listStarted
+
+	group.Go(func() { deleteErr = wrap.DeleteFolder(t.Context(), firstFolderID) })
+	group.Wait()
+
+	if editErr != nil || deleteErr != nil {
+		t.Fatalf("edit: %v, delete: %v", editErr, deleteErr)
+	}
+
+	if _, ok := store.filters[firstFolderID]; ok {
+		t.Error("the edit wrote back a folder the delete had removed")
+	}
+}
+
+// An edit that arrives while a delete is being resent must find the folder
+// gone and write nothing, rather than bring it back.
+func TestEditFolder_AfterAResentDeleteFindsNoFolder(t *testing.T) {
+	store := newFolderStore(firstFolderID)
+	store.window = 100 * time.Millisecond
+	store.resendDelete = true
+	store.deleteStarted = make(chan struct{})
+
+	wrap := newWrapperWithInvoker(store)
+
+	var (
+		group     sync.WaitGroup
+		deleteErr error
+		editErr   error
+	)
+
+	group.Go(func() { deleteErr = wrap.DeleteFolder(t.Context(), firstFolderID) })
+
+	<-store.deleteStarted
+
+	group.Go(func() { editErr = wrap.EditFolder(t.Context(), firstFolderID, "Renamed", nil) })
+	group.Wait()
+
+	if deleteErr != nil {
+		t.Fatalf("delete: %v", deleteErr)
+	}
+
+	if !errors.Is(editErr, ErrFolderNotFound) {
+		t.Errorf("edit err = %v, want ErrFolderNotFound", editErr)
+	}
+
+	if _, ok := store.filters[firstFolderID]; ok {
+		t.Error("the deleted folder is back in the store")
 	}
 }

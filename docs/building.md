@@ -2,7 +2,7 @@
 
 ## Requirements
 
-- Go 1.27.4+
+- Go 1.27.5+
 - Telegram API credentials from [my.telegram.org](https://my.telegram.org)
 
 ## Building

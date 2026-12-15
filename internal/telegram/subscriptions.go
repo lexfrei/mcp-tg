@@ -52,11 +52,12 @@ type subscriptionKey struct {
 // subscribes again on a new session, so it adds one more entry per timeout.
 // Delivery stays correct — the SDK's registry is authoritative, so a dead
 // session receives nothing — but two costs accrue over the daemon's lifetime,
-// and neither is bounded by the set of distinct chats: the retained (URI, session) entries grow with cumulative
-// reconnect churn, since each reconnect mints a fresh *ServerSession; and
-// because a lingering dead session keeps subscribers[uri] non-empty, that URI's
-// owner/peerURIs are never cleaned, so every later message in the chat costs a
-// peer lookup and one subscriber_count=0 log line. There is no clean fix:
+// and neither is bounded by the set of distinct chats: the retained (URI,
+// session) entries grow with cumulative reconnect churn, since each reconnect
+// mints a fresh *ServerSession; and because a lingering dead session keeps
+// subscribers[uri] non-empty, that URI's owner/peerURIs are never cleaned, so
+// every later message in the chat costs a peer lookup and one
+// subscriber_count=0 log line. There is no clean fix:
 // ServerOptions exposes no session-closed callback, the headless path never
 // holds the per-session handle, and a prune-on-zero-live-subscribers scheme
 // would race Watch (which runs before the SDK registers the subscription).

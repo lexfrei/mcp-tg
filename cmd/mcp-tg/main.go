@@ -712,10 +712,11 @@ func registerTools(
 // newHTTPHandler builds the HTTP handler chain for the MCP server with
 // explicit cross-origin protection.
 //
-// MCP SDK v1.6 stopped enabling cross-origin protection by default when
-// StreamableHTTPOptions is nil. Wrap the handler explicitly so a browser
-// page on the same host cannot drive the HTTP transport via CSRF. DNS
-// rebinding protection stays on by default in the SDK itself.
+// The SDK applies no cross-origin protection when
+// StreamableHTTPOptions.CrossOriginProtection is nil. Wrap the handler
+// explicitly so a browser page on the same host cannot drive the HTTP
+// transport via CSRF. DNS rebinding protection stays on by default in the SDK
+// itself.
 func newHTTPHandler(server *mcp.Server) http.Handler {
 	handler := mcp.NewStreamableHTTPHandler(
 		func(_ *http.Request) *mcp.Server {

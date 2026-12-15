@@ -2171,8 +2171,9 @@ type dialogPageRead struct {
 // dialogs and filter to nothing while archived ones follow. A reply that is
 // not a slice, or a slice shorter than asked for, is the end of the list. A
 // last dialog without a date (its top message missing from the reply) gives
-// no usable cursor, since a zero offset_date starts the list over, and a
-// cursor that did not move would fetch the same page again. Both stop the
+// no usable cursor, since a zero offset_date is what the first page is
+// requested with (whether the server then starts over is not verified), and
+// a cursor that did not move would fetch the same page again. Both stop the
 // walk as stalled, not as the end of the list.
 func (w *Wrapper) readDialogsPage(
 	ctx context.Context, cursor dialogOffset, pageSize int, archived bool,

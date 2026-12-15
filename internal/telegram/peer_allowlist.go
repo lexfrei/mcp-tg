@@ -426,8 +426,9 @@ func (list *PeerAllowlist) appendAllowedDialogs(ctx context.Context, walk *dialo
 
 // resolveEntries resolves every entry not resolved yet. The lock is not held
 // across the network call, so one slow or failing username does not queue
-// every other check behind it; two checks racing on one entry may both
-// resolve it.
+// every other check behind it. Two checks racing on one entry may both
+// resolve it, so only the first stored result counts: a username reassigned
+// between the two must not admit both peers.
 func (list *PeerAllowlist) resolveEntries(ctx context.Context) error {
 	for idx, entry := range list.entries {
 		list.mut.Lock()
@@ -444,8 +445,10 @@ func (list *PeerAllowlist) resolveEntries(ctx context.Context) error {
 		}
 
 		list.mut.Lock()
-		list.allowed[peerKey{typ: peer.Type, id: peer.ID}] = struct{}{}
-		list.resolved[idx] = true
+		if !list.resolved[idx] {
+			list.allowed[peerKey{typ: peer.Type, id: peer.ID}] = struct{}{}
+			list.resolved[idx] = true
+		}
 		list.mut.Unlock()
 	}
 

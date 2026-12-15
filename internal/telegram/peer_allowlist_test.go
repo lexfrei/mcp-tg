@@ -3,6 +3,7 @@ package telegram
 import (
 	"context"
 	"strconv"
+	"sync"
 	"testing"
 
 	"github.com/cockroachdb/errors"
@@ -23,12 +24,17 @@ type allowlistFake struct {
 	contactUsers []User
 	statuses     []ContactStatus
 	publicChats  []PeerInfo
+	onResolve    func()
 }
 
 var errFakeUnknownUsername = errors.New("USERNAME_NOT_OCCUPIED")
 
 func (fake *allowlistFake) ResolvePeer(_ context.Context, identifier string) (InputPeer, error) {
 	fake.resolved = append(fake.resolved, identifier)
+
+	if fake.onResolve != nil {
+		fake.onResolve()
+	}
 
 	if fake.failOnce[identifier] {
 		delete(fake.failOnce, identifier)
@@ -154,6 +160,102 @@ func TestPeerAllowlist_UnresolvableEntryFailsClosedThenRetries(t *testing.T) {
 	if err != nil {
 		t.Fatalf("second call err = %v, want admitted after the entry resolved", err)
 	}
+}
+
+// Resolving an entry is a network call. Holding the list's lock over it
+// would queue every check on a shared daemon behind one slow or failing
+// username.
+func TestPeerAllowlist_ResolvesEntriesWithoutTheLock(t *testing.T) {
+	fake := newAllowlistFake()
+	list := NewPeerAllowlist(fake, []string{"@friend", "@team"})
+
+	fake.onResolve = func() {
+		if !list.mut.TryLock() {
+			t.Error("the wrapped ResolvePeer ran with the list locked")
+
+			return
+		}
+
+		list.mut.Unlock()
+	}
+
+	allowed, err := list.Allows(context.Background(), InputPeer{Type: PeerChannel, ID: 42})
+	if err != nil || !allowed {
+		t.Fatalf("Allows = %v, %v; want the listed channel admitted", allowed, err)
+	}
+}
+
+// Two first-time resolutions of one entry can race. If the username is
+// reassigned between them, only the first stored peer may be admitted:
+// storing both would silently grow one entry into two identities.
+func TestPeerAllowlist_RacingResolutionsAdmitOnlyTheFirstPeer(t *testing.T) {
+	fake := newAllowlistFake()
+	list := NewPeerAllowlist(fake, []string{"@friend"})
+	first := InputPeer{Type: PeerUser, ID: 100, AccessHash: 1}
+	reassigned := InputPeer{Type: PeerUser, ID: 777, AccessHash: 7}
+	nested := false
+
+	fake.onResolve = func() {
+		if nested {
+			return
+		}
+
+		nested = true
+		fake.usernames["@friend"] = reassigned
+		_, _ = list.Allows(context.Background(), reassigned)
+		fake.usernames["@friend"] = first
+	}
+
+	_, _ = list.Allows(context.Background(), first)
+
+	var admitted []int64
+
+	for _, peer := range []InputPeer{first, reassigned} {
+		allowed, err := list.Allows(context.Background(), peer)
+		if err != nil {
+			t.Fatalf("Allows(%d): %v", peer.ID, err)
+		}
+
+		if allowed {
+			admitted = append(admitted, peer.ID)
+		}
+	}
+
+	if len(admitted) != 1 {
+		t.Errorf("admitted %v, want exactly one identity for the one entry", admitted)
+	}
+}
+
+// Checks racing on unresolved entries all see the complete list.
+func TestPeerAllowlist_ConcurrentChecksResolveTheList(t *testing.T) {
+	list := NewPeerAllowlist(lengthResolver{}, []string{"@a", "@bb", "@ccc"})
+
+	var group sync.WaitGroup
+
+	for range 8 {
+		group.Go(func() {
+			allowed, err := list.Allows(context.Background(), InputPeer{Type: PeerUser, ID: int64(len("@ccc"))})
+			if err != nil || !allowed {
+				t.Errorf("Allows = %v, %v; want @ccc admitted", allowed, err)
+			}
+		})
+	}
+
+	group.Wait()
+}
+
+// lengthResolver resolves an identifier to the user whose ID is its length,
+// with no state to race on.
+type lengthResolver struct {
+	Client
+}
+
+func (lengthResolver) ResolvePeer(_ context.Context, identifier string) (InputPeer, error) {
+	return InputPeer{Type: PeerUser, ID: int64(len(identifier))}, nil
+}
+
+func (lengthResolver) GetDialogsPage(context.Context, DialogOpts) (DialogPage, error) {
+	return DialogPage{}, nil
 }
 
 func TestPeerAllowlist_FiltersListings(t *testing.T) {

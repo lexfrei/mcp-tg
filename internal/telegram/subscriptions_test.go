@@ -489,7 +489,7 @@ func TestSubscriptionBroker_DispatchAttemptsAllURIsAndReturnsError(t *testing.T)
 }
 
 // TestSubscriptionBroker_AbandonedSessionLingers pins the documented drift: a
-// session that is never Unwatched (the abnormal-disconnect edge, since the SDK
+// session that is never Unwatched (a session that ends without unsubscribing, since the SDK
 // does not call UnsubscribeHandler on disconnect) keeps its entry — the URI is
 // never pruned and keeps firing, and owner/peerURIs stay populated. This is the
 // leak the docs warn about; it is cleared only by a process restart.

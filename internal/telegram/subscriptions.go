@@ -45,15 +45,14 @@ type subscriptionKey struct {
 // Subscription drift is a known limitation, cleared only by a process restart:
 // the MCP SDK removes a disconnected session from its OWN subscription registry
 // but does not call the UnsubscribeHandler, so the broker's session set is not
-// pruned when a session ends without unsubscribing. On stdio that is the
-// process going away. Over HTTP it is any session the HTTP session timeout
-// (httpSessionTimeout) closes: a client that left without a DELETE, and also a
-// live client that only listens and sent no request for that long, which then
-// subscribes again on a new session and so adds one more entry per timeout.
-// The broker entry outlives the closed session. Delivery stays correct — the
-// SDK's registry is authoritative, so a dead session receives nothing — but two
-// costs accrue over the daemon's lifetime, and neither is bounded by the set of
-// distinct chats: the retained (URI, session) entries grow with cumulative
+// pruned when a session closes while still subscribed, however it closed: a
+// crash, an HTTP DELETE, the HTTP session timeout (httpSessionTimeout), or a
+// stdio session ending while HTTP keeps the process alive. A live client that
+// only listens and sends no request for the timeout is closed too, then
+// subscribes again on a new session, so it adds one more entry per timeout.
+// Delivery stays correct — the SDK's registry is authoritative, so a dead
+// session receives nothing — but two costs accrue over the daemon's lifetime,
+// and neither is bounded by the set of distinct chats: the retained (URI, session) entries grow with cumulative
 // reconnect churn, since each reconnect mints a fresh *ServerSession; and
 // because a lingering dead session keeps subscribers[uri] non-empty, that URI's
 // owner/peerURIs are never cleaned, so every later message in the chat costs a

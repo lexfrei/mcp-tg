@@ -249,6 +249,29 @@ func (list *PeerAllowlist) GetCommonChats(ctx context.Context, peer InputPeer) (
 	return filterAllowed(ctx, list, chats, func(info *PeerInfo) InputPeer { return info.Peer })
 }
 
+// SetDefaultSendAs refuses a reset to the account itself (a nil sendAs)
+// unless the account's own ID is on the list, the rule GetSendAs applies to
+// that identity. A non-nil sendAs already came through ResolvePeer.
+func (list *PeerAllowlist) SetDefaultSendAs(ctx context.Context, peer InputPeer, sendAs *InputPeer) error {
+	if sendAs == nil {
+		self, err := list.GetSelf(ctx)
+		if err != nil {
+			return errors.Wrap(err, "getting the account's own ID")
+		}
+
+		allowed, err := list.Allows(ctx, InputPeer{Type: PeerUser, ID: self.ID})
+		if err != nil {
+			return err
+		}
+
+		if !allowed {
+			return errors.Wrap(ErrPeerNotAllowed, "send-as reset to the account itself")
+		}
+	}
+
+	return errors.Wrap(list.Client.SetDefaultSendAs(ctx, peer, sendAs), "setting the default send-as identity")
+}
+
 // GetSendAs returns only the send-as identities on the list: the account
 // may post as channels the caller never named, and their names, IDs and
 // usernames would leak through the listing.
@@ -259,6 +282,30 @@ func (list *PeerAllowlist) GetSendAs(ctx context.Context, peer InputPeer) ([]Sen
 	}
 
 	return filterAllowed(ctx, list, options, func(option *SendAsOption) InputPeer { return option.Peer })
+}
+
+// GetGroupInfo hides the chat's default send-as identity unless it is on
+// the list, for the reason GetSendAs filters.
+func (list *PeerAllowlist) GetGroupInfo(ctx context.Context, peer InputPeer) (*GroupInfo, error) {
+	info, err := list.Client.GetGroupInfo(ctx, peer)
+	if err != nil {
+		return nil, errors.Wrap(err, "getting group info")
+	}
+
+	if info.DefaultSendAs == nil {
+		return info, nil
+	}
+
+	allowed, err := list.Allows(ctx, info.DefaultSendAs.Peer)
+	if err != nil {
+		return nil, err
+	}
+
+	if !allowed {
+		info.DefaultSendAs = nil
+	}
+
+	return info, nil
 }
 
 // SearchGlobal is refused: its results and cursor span every chat.

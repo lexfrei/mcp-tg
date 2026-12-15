@@ -16,15 +16,18 @@ import (
 type allowlistFake struct {
 	Client
 
-	usernames    map[string]InputPeer
-	resolved     []string
-	dialogs      []Dialog
-	failOnce     map[string]bool
-	sendAs       []SendAsOption
-	contactUsers []User
-	statuses     []ContactStatus
-	publicChats  []PeerInfo
-	onResolve    func()
+	usernames      map[string]InputPeer
+	resolved       []string
+	dialogs        []Dialog
+	failOnce       map[string]bool
+	sendAs         []SendAsOption
+	contactUsers   []User
+	statuses       []ContactStatus
+	publicChats    []PeerInfo
+	group          GroupInfo
+	onResolve      func()
+	selfID         int64
+	setSendAsCalls int
 }
 
 var errFakeUnknownUsername = errors.New("USERNAME_NOT_OCCUPIED")
@@ -70,6 +73,16 @@ func (fake *allowlistFake) GetSendAs(context.Context, InputPeer) ([]SendAsOption
 	return fake.sendAs, nil
 }
 
+func (fake *allowlistFake) GetSelf(context.Context) (*User, error) {
+	return &User{ID: fake.selfID}, nil
+}
+
+func (fake *allowlistFake) SetDefaultSendAs(context.Context, InputPeer, *InputPeer) error {
+	fake.setSendAsCalls++
+
+	return nil
+}
+
 func (fake *allowlistFake) SearchContacts(context.Context, string, int) ([]User, error) {
 	return fake.contactUsers, nil
 }
@@ -87,6 +100,16 @@ func (fake *allowlistFake) GetCommonChats(context.Context, InputPeer) ([]PeerInf
 		{Peer: InputPeer{Type: PeerChannel, ID: 42}},
 		{Peer: InputPeer{Type: PeerChat, ID: 7}},
 	}, nil
+}
+
+func (fake *allowlistFake) SearchDialogs(context.Context, string) ([]Dialog, error) {
+	return fake.dialogs, nil
+}
+
+func (fake *allowlistFake) GetGroupInfo(context.Context, InputPeer) (*GroupInfo, error) {
+	info := fake.group
+
+	return &info, nil
 }
 
 func newAllowlistFake() *allowlistFake {
@@ -298,6 +321,76 @@ func TestPeerAllowlist_FiltersListings(t *testing.T) {
 
 	if len(options) != 1 || options[0].Peer.ID != 42 {
 		t.Errorf("GetSendAs = %+v, want only the team channel", options)
+	}
+}
+
+func TestPeerAllowlist_FiltersDialogSearch(t *testing.T) {
+	fake := newAllowlistFake()
+	fake.dialogs = []Dialog{
+		{Peer: InputPeer{Type: PeerUser, ID: 999}, Title: "other"},
+		{Peer: InputPeer{Type: PeerChannel, ID: 42}, Title: "team"},
+	}
+	list := NewPeerAllowlist(fake, []string{"@team"})
+
+	dialogs, err := list.SearchDialogs(context.Background(), "t")
+	if err != nil || len(dialogs) != 1 || dialogs[0].Title != "team" {
+		t.Errorf("SearchDialogs = %+v, %v; want only the team channel", dialogs, err)
+	}
+}
+
+// A group's default send-as identity names a channel the caller may never
+// have listed, the way GetSendAs does.
+func TestPeerAllowlist_HidesAnUnlistedDefaultSendAs(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		identity InputPeer
+		want     bool
+	}{
+		{name: "listed", identity: InputPeer{Type: PeerChannel, ID: 42}, want: true},
+		{name: "unlisted", identity: InputPeer{Type: PeerChannel, ID: 77}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fake := newAllowlistFake()
+			fake.group = GroupInfo{Title: "group", DefaultSendAs: &SendAsOption{Peer: tc.identity, Name: "identity"}}
+			list := NewPeerAllowlist(fake, []string{"@team"})
+
+			info, err := list.GetGroupInfo(context.Background(), InputPeer{Type: PeerChannel, ID: 42})
+			if err != nil {
+				t.Fatalf("GetGroupInfo: %v", err)
+			}
+
+			if (info.DefaultSendAs != nil) != tc.want || info.Title != "group" {
+				t.Errorf("GetGroupInfo = %+v, want the default send-as shown: %v", info, tc.want)
+			}
+		})
+	}
+}
+
+// Resetting a chat's default send-as identity (a nil sendAs) makes the
+// account itself the identity, which GetSendAs hides unless the account's
+// own ID is listed; the reset must follow the same rule.
+func TestPeerAllowlist_SendAsResetToSelfNeedsTheSelfIDListed(t *testing.T) {
+	channel := InputPeer{Type: PeerChannel, ID: 42}
+
+	for name, tc := range map[string]struct {
+		entries []string
+		allowed bool
+	}{
+		"self unlisted": {entries: []string{"@team"}},
+		"self listed":   {entries: []string{"@team", "555"}, allowed: true},
+	} {
+		fake := newAllowlistFake()
+		fake.selfID = 555
+		list := NewPeerAllowlist(fake, tc.entries)
+
+		err := list.SetDefaultSendAs(context.Background(), channel, nil)
+		if tc.allowed && (err != nil || fake.setSendAsCalls != 1) {
+			t.Errorf("%s: err = %v after %d call(s), want the reset to reach the client", name, err, fake.setSendAsCalls)
+		}
+
+		if !tc.allowed && (!errors.Is(err, ErrPeerNotAllowed) || fake.setSendAsCalls != 0) {
+			t.Errorf("%s: err = %v after %d call(s), want ErrPeerNotAllowed and no call", name, err, fake.setSendAsCalls)
+		}
 	}
 }
 

@@ -97,6 +97,12 @@ func validateSearchParams(params *MessagesSearchParams) error {
 		return ErrUnknownMessageFilter
 	}
 
+	// The wrapper sets top_msg_id only for a positive id, so a negative one
+	// would search the whole chat instead of failing.
+	if deref(params.TopicID) < 0 {
+		return ErrNegativeTopicID
+	}
+
 	return validateDateRange(deref(params.MinDate), deref(params.MaxDate))
 }
 

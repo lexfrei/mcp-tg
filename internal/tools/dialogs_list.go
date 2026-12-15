@@ -45,7 +45,7 @@ func NewDialogsListHandler(client telegram.Client) mcp.ToolHandlerFor[DialogsLis
 			Archived:   deref(params.Archived),
 		}
 
-		dialogs, err := client.GetDialogs(ctx, opts)
+		dialogs, hasMore, err := getDialogs(ctx, client, opts)
 		if err != nil {
 			return &mcp.CallToolResult{IsError: true}, DialogsListResult{},
 				telegramErr("failed to list dialogs", err)
@@ -62,7 +62,7 @@ func NewDialogsListHandler(client telegram.Client) mcp.ToolHandlerFor[DialogsLis
 
 		return nil, DialogsListResult{
 			Count:   len(dialogs),
-			HasMore: hasMorePage(len(dialogs), limit),
+			HasMore: hasMore,
 			Dialogs: items,
 			Output:  buf.String(),
 		}, nil

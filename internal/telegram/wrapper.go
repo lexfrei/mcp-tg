@@ -197,9 +197,21 @@ func (w *Wrapper) GetSelf(ctx context.Context) (*User, error) {
 
 // GetDialogs returns a list of dialogs. The server caps one page at 100
 // dialogs, so a larger Limit is fetched page by page, following the same
-// date/id/peer cursor as the cache warm, until Limit is reached or the
-// list ends. A dialog seen on an earlier page is not repeated.
+// date/id/peer cursor as the cache warm, until Limit is reached, the list
+// ends, or the cursor stalls. A dialog seen on an earlier page is not
+// repeated.
 func (w *Wrapper) GetDialogs(ctx context.Context, opts DialogOpts) ([]Dialog, error) {
+	result, err := w.GetDialogsResult(ctx, opts)
+
+	return result.Dialogs, err
+}
+
+// GetDialogsResult is GetDialogs with its paging signal: HasMore is true when
+// Limit was reached or the cursor stalled on a full page. It is false when the
+// list ended, and also when warmDialogsMaxPages stopped the walk short of
+// Limit, which pages that yield few new dialogs can reach. A count against
+// Limit alone would read a stall as the end.
+func (w *Wrapper) GetDialogsResult(ctx context.Context, opts DialogOpts) (DialogResult, error) {
 	limit := opts.Limit
 	if limit <= 0 {
 		limit = defaultLimit
@@ -216,24 +228,28 @@ func (w *Wrapper) GetDialogs(ctx context.Context, opts DialogOpts) ([]Dialog, er
 
 	// warmDialogsMaxPages is a safety bound only: the cursor checks in
 	// readDialogsPage end every walk that behaves.
+	stalled := false
+
 	for pages := 0; len(dialogs) < limit && pages < warmDialogsMaxPages; pages++ {
 		pageSize := archivePageSize(opts.Archived, limit-len(dialogs))
 
-		page, next, more, err := w.readDialogsPage(ctx, cursor, pageSize, opts.Archived)
+		read, err := w.readDialogsPage(ctx, cursor, pageSize, opts.Archived)
 		if err != nil {
-			return nil, err
+			return DialogResult{}, err
 		}
 
-		appendNewDialogs(&dialogs, seen, page, limit)
+		appendNewDialogs(&dialogs, seen, read.dialogs, limit)
 
-		if !more {
+		if !read.more {
+			stalled = read.stalled
+
 			break
 		}
 
-		cursor = next
+		cursor = read.next
 	}
 
-	return dialogs, nil
+	return DialogResult{Dialogs: dialogs, HasMore: len(dialogs) >= limit || stalled}, nil
 }
 
 // GetDialogsPage reads one server page of the dialog list from the cursor
@@ -251,19 +267,19 @@ func (w *Wrapper) GetDialogsPage(ctx context.Context, opts DialogOpts) (DialogPa
 
 	cursor := dialogOffset{date: opts.OffsetDate, id: opts.OffsetID, peer: w.dialogsOffsetPeer(opts.OffsetPeer)}
 
-	page, next, more, err := w.readDialogsPage(ctx, cursor, archivePageSize(opts.Archived, limit), opts.Archived)
+	read, err := w.readDialogsPage(ctx, cursor, archivePageSize(opts.Archived, limit), opts.Archived)
 	if err != nil {
 		return DialogPage{}, err
 	}
 
-	if !more {
-		return DialogPage{Dialogs: page}, nil
+	if !read.more {
+		return DialogPage{Dialogs: read.dialogs, Incomplete: read.stalled}, nil
 	}
 
 	nextOpts := opts
-	nextOpts.OffsetDate, nextOpts.OffsetID, nextOpts.OffsetPeer = next.date, next.id, &next.ref
+	nextOpts.OffsetDate, nextOpts.OffsetID, nextOpts.OffsetPeer = read.next.date, read.next.id, &read.next.ref
 
-	return DialogPage{Dialogs: page, Next: &nextOpts}, nil
+	return DialogPage{Dialogs: read.dialogs, Next: &nextOpts}, nil
 }
 
 // archivePageSize is how many dialogs to ask for when want are still
@@ -2115,9 +2131,19 @@ func (w *Wrapper) ClearAllDrafts(ctx context.Context) error {
 	return errors.Wrap(err, "clearing all drafts")
 }
 
+// dialogPageRead is one raw page of the dialog list: more says a page
+// follows from next; stalled says the page was full but gave no cursor that
+// advances, so the walk stops without having reached the end.
+type dialogPageRead struct {
+	dialogs []Dialog
+	next    dialogOffset
+	more    bool
+	stalled bool
+}
+
 // readDialogsPage sends one messages.getDialogs from cursor and returns the
-// converted dialogs (only the archived ones when archived is set), the
-// cursor of the page after it, and whether there is one.
+// converted dialogs (only the archived ones when archived is set) and where
+// the list goes from there.
 //
 // The walk ends on the RAW page, never on what survived the conversion or
 // the archive filter: an archive page can hold only the main list's pinned
@@ -2125,13 +2151,14 @@ func (w *Wrapper) ClearAllDrafts(ctx context.Context) error {
 // not a slice, or a slice shorter than asked for, is the end of the list. A
 // last dialog without a date (its top message missing from the reply) gives
 // no usable cursor, since a zero offset_date starts the list over, and a
-// cursor that did not move would fetch the same page again.
+// cursor that did not move would fetch the same page again. Both stop the
+// walk as stalled, not as the end of the list.
 func (w *Wrapper) readDialogsPage(
 	ctx context.Context, cursor dialogOffset, pageSize int, archived bool,
-) ([]Dialog, dialogOffset, bool, error) {
+) (dialogPageRead, error) {
 	result, err := w.api.MessagesGetDialogs(ctx, dialogsRequest(cursor, pageSize, archived))
 	if err != nil {
-		return nil, dialogOffset{}, false, errors.Wrap(err, "getting dialogs")
+		return dialogPageRead{}, errors.Wrap(err, "getting dialogs")
 	}
 
 	page := extractDialogs(result)
@@ -2143,15 +2170,15 @@ func (w *Wrapper) readDialogsPage(
 
 	slice, ok := result.(*tg.MessagesDialogsSlice)
 	if !ok || len(slice.Dialogs) < pageSize {
-		return page, dialogOffset{}, false, nil
+		return dialogPageRead{dialogs: page}, nil
 	}
 
 	next, ok := w.nextDialogOffset(slice)
 	if !ok || next.date == 0 || sameDialogOffset(next, cursor) {
-		return page, dialogOffset{}, false, nil
+		return dialogPageRead{dialogs: page, stalled: true}, nil
 	}
 
-	return page, next, true, nil
+	return dialogPageRead{dialogs: page, next: next, more: true}, nil
 }
 
 // dialogsOffsetPeer turns the cursor peer into the request's offset_peer,

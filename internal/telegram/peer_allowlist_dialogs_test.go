@@ -3,7 +3,6 @@ package telegram
 import (
 	"context"
 	"testing"
-	"time"
 
 	"github.com/gotd/td/bin"
 	"github.com/gotd/td/tg"
@@ -214,19 +213,33 @@ func TestPeerAllowlist_DialogsStopAtTheLimit(t *testing.T) {
 	}
 }
 
+func TestPeerAllowlist_DialogsReportsOverflowAtSourceEnd(t *testing.T) {
+	server := &dialogServer{total: 2}
+	list := allowlistOverServer(server, "1000", "1001")
+
+	result, err := list.GetDialogsResult(context.Background(), DialogOpts{Limit: 1})
+	if err != nil {
+		t.Fatalf("GetDialogsResult: %v", err)
+	}
+	if len(result.Dialogs) != 1 || !result.HasMore {
+		t.Errorf("dialogs = %v, hasMore = %v; want one dialog with another allowed one left",
+			dialogIDs(result.Dialogs), result.HasMore)
+	}
+}
+
 // An entry that never turns up costs a bounded walk: 50 pages, 5000 dialogs.
 func TestPeerAllowlist_DialogsStopAtThePageCap(t *testing.T) {
 	server := &dialogServer{endless: true}
 	list := allowlistOverServer(server, "1")
 
-	dialogs, err := list.GetDialogs(context.Background(), DialogOpts{Limit: 100})
+	result, err := list.GetDialogsResult(context.Background(), DialogOpts{Limit: 100})
 	if err != nil {
-		t.Fatalf("GetDialogs: %v", err)
+		t.Fatalf("GetDialogsResult: %v", err)
 	}
 
-	if len(dialogs) != 0 || len(server.requests) != allowlistDialogsMaxPages {
-		t.Errorf("dialogs = %v over %d request(s), want none over %d",
-			dialogIDs(dialogs), len(server.requests), allowlistDialogsMaxPages)
+	if len(result.Dialogs) != 0 || !result.HasMore || len(server.requests) != allowlistDialogsMaxPages {
+		t.Errorf("dialogs = %v, hasMore = %v over %d request(s), want none, true over %d",
+			dialogIDs(result.Dialogs), result.HasMore, len(server.requests), allowlistDialogsMaxPages)
 	}
 }
 
@@ -280,8 +293,41 @@ func TestPeerAllowlist_DialogsEndOnAShortPage(t *testing.T) {
 	}
 }
 
-// A last dialog without a date gives no cursor: a zero offset_date would
-// start the list over, so the walk stops there.
+// A full page whose cursor cannot advance (stuck, or a last dialog without a
+// date) stops the walk without reaching the end of the list, so it must not
+// read as "no more": later listed chats may exist past it.
+func TestPeerAllowlist_DialogsStalledCursorKeepsHasMore(t *testing.T) {
+	for name, server := range map[string]*dialogServer{
+		"stuck":   {total: 250, stuck: true},
+		"undated": {total: 250, undated: map[int]bool{99: true}},
+	} {
+		result, err := allowlistOverServer(server, "1").GetDialogsResult(context.Background(), DialogOpts{Limit: 100})
+		if err != nil || !result.HasMore {
+			t.Errorf("%s: hasMore = %v, err = %v; want true after a stalled cursor", name, result.HasMore, err)
+		}
+	}
+}
+
+// Without the allowlist the same stall must not read as the end either.
+func TestWrapper_DialogsStalledCursorKeepsHasMore(t *testing.T) {
+	for name, tc := range map[string]struct {
+		server *dialogServer
+		want   bool
+	}{
+		"stuck":   {server: &dialogServer{total: 250, stuck: true}, want: true},
+		"undated": {server: &dialogServer{total: 250, undated: map[int]bool{99: true}}, want: true},
+		"ended":   {server: &dialogServer{total: 150}, want: false},
+	} {
+		result, err := newWrapperWithInvoker(tc.server).GetDialogsResult(context.Background(), DialogOpts{Limit: 300})
+		if err != nil || result.HasMore != tc.want {
+			t.Errorf("%s: %d dialogs, hasMore = %v, err = %v; want hasMore %v",
+				name, len(result.Dialogs), result.HasMore, err, tc.want)
+		}
+	}
+}
+
+// A last dialog without a date gives no usable cursor: a zero offset_date
+// is what the first page is requested with, so the walk stops there.
 func TestPeerAllowlist_DialogsStopOnAnUndatedLastDialog(t *testing.T) {
 	server := &dialogServer{total: 250, undated: map[int]bool{99: true}}
 	list := allowlistOverServer(server, "1")
@@ -342,9 +388,8 @@ func TestWrapper_GetDialogsPageEndsOnTheRawReply(t *testing.T) {
 	}
 }
 
-// An entry missing from the dialog list sends the first walk to the end;
-// the walks after it, within the window, do not repeat that.
-func TestPeerAllowlist_DialogsRememberAMissingEntry(t *testing.T) {
+// No missing-entry result is remembered: every call pays for a fresh scan.
+func TestPeerAllowlist_DialogsMissingEntryScansEveryCall(t *testing.T) {
 	server := &dialogServer{total: 150}
 	list := allowlistOverServer(server, "1")
 
@@ -355,70 +400,112 @@ func TestPeerAllowlist_DialogsRememberAMissingEntry(t *testing.T) {
 		}
 	}
 
-	if len(server.requests) != 2 {
-		t.Errorf("requests = %d, want the first walk's 2 and none from the second call", len(server.requests))
-	}
-}
-
-// With one entry in the list and one missing, a walk within the window
-// stops past the oldest allowed chat the full walk found.
-func TestPeerAllowlist_DialogsStopPastTheRememberedFloor(t *testing.T) {
-	server := &dialogServer{total: 250}
-	list := allowlistOverServer(server, "1005", "1")
-
-	for call := range 2 {
-		dialogs, err := list.GetDialogs(context.Background(), DialogOpts{Limit: 100})
-		if ids := dialogIDs(dialogs); err != nil || len(ids) != 1 || ids[0] != 1005 {
-			t.Fatalf("call %d: dialogs = %v, err = %v; want 1005", call, ids, err)
-		}
-	}
-
 	if len(server.requests) != 4 {
-		t.Errorf("requests = %d, want the first walk's 3 and 1 from the second call", len(server.requests))
+		t.Errorf("requests = %d, want two full walks of 2", len(server.requests))
 	}
 }
 
-// The memory lasts allowlistWalkMemory; after it the list is read in full.
-func TestPeerAllowlist_DialogsForgetTheWalkAfterTheWindow(t *testing.T) {
-	server := &dialogServer{total: 150}
-	list := allowlistOverServer(server, "1")
-	now := time.Now()
-	list.now = func() time.Time { return now }
+// A cursor walk cannot count entries above its cursor as passed, so it reads
+// to the end but still returns only allowed dialogs below the cursor.
+func TestPeerAllowlist_DialogsCursorWalkReadsToEnd(t *testing.T) {
+	server := &dialogServer{total: 300}
+	list := allowlistOverServer(server, "1000", "1001", "1002")
+
+	first, err := list.GetDialogs(context.Background(), DialogOpts{Limit: 2})
+	if ids := dialogIDs(first); err != nil || len(ids) != 2 || len(server.requests) != 1 {
+		t.Fatalf("first page = %v over %d request(s), err = %v; want 2 dialogs from one", ids, len(server.requests), err)
+	}
+
+	second, err := list.GetDialogs(context.Background(), DialogOpts{Limit: 2, OffsetDate: first[1].LastMessageDate})
+	if err != nil {
+		t.Fatalf("second page: %v", err)
+	}
+
+	if ids := dialogIDs(second); len(ids) != 1 || ids[0] != 1002 || len(server.requests) != 4 {
+		t.Errorf("second page = %v over %d total request(s), want 1002 from 4", ids, len(server.requests))
+	}
+}
+
+// A dialog sharing the cursor's second is still listed when the server
+// returns it; entries above the cursor are not remembered as passed.
+func TestPeerAllowlist_DialogsCursorWalkKeepsAnEntryAtTheCursorDate(t *testing.T) {
+	server := &dialogServer{total: 250, perDate: 2}
+	list := allowlistOverServer(server, "1002", "1003")
 
 	_, err := list.GetDialogs(context.Background(), DialogOpts{Limit: 100})
 	if err != nil {
 		t.Fatalf("first call: %v", err)
 	}
 
-	now = now.Add(allowlistWalkMemory)
+	cursor := &InputPeer{Type: PeerUser, ID: dialogUserID(2), AccessHash: dialogUserID(2) * 7}
 
-	_, err = list.GetDialogs(context.Background(), DialogOpts{Limit: 100})
-	if err != nil {
-		t.Fatalf("second call: %v", err)
-	}
-
-	if len(server.requests) != 4 {
-		t.Errorf("requests = %d, want two full walks of 2", len(server.requests))
-	}
-}
-
-// Only a walk from the top of the list says where the allowed chats are; a
-// page further down that reads to the end is not remembered.
-func TestPeerAllowlist_DialogsDoNotRememberAWalkFromACursor(t *testing.T) {
-	server := &dialogServer{total: 150}
-	list := allowlistOverServer(server, "1")
-
-	_, err := list.GetDialogs(context.Background(), DialogOpts{Limit: 100, OffsetDate: server.date(10)})
+	dialogs, err := list.GetDialogs(context.Background(), DialogOpts{
+		Limit: 100, OffsetDate: server.date(2), OffsetID: 3, OffsetPeer: cursor,
+	})
 	if err != nil {
 		t.Fatalf("paged call: %v", err)
 	}
 
-	_, err = list.GetDialogs(context.Background(), DialogOpts{Limit: 100})
-	if err != nil {
-		t.Fatalf("top call: %v", err)
+	if ids := dialogIDs(dialogs); len(ids) != 1 || ids[0] != 1003 || len(server.requests) != 4 {
+		t.Errorf("dialogs = %v over %d total request(s), want 1003 from 4", ids, len(server.requests))
+	}
+}
+
+// A full cursor orders by peer within a shared timestamp too. An allowed
+// dialog after the cursor can sit beyond the first same-date source page.
+func TestPeerAllowlist_DialogsFullCursorFindsAPeerBeyondTheSameDatePage(t *testing.T) {
+	server := &dialogServer{total: 300, perDate: 300}
+	list := allowlistOverServer(server, "1000", "1250")
+
+	cursor := &InputPeer{Type: PeerUser, ID: 1000, AccessHash: 7000}
+	dialogs, err := list.GetDialogs(context.Background(), DialogOpts{
+		Limit: 100, OffsetDate: server.date(0), OffsetID: 1, OffsetPeer: cursor,
+	})
+	if ids := dialogIDs(dialogs); err != nil || len(ids) != 1 || ids[0] != 1250 {
+		t.Errorf("dialogs = %v, err = %v; want 1250 after the cursor", ids, err)
+	}
+}
+
+// A listed chat that moved below the cursor is found by reading on, without
+// any sighting from an earlier call marking it as passed.
+func TestPeerAllowlist_DialogsCursorWalkFindsAChatThatMovedDown(t *testing.T) {
+	server := &dialogServer{total: 5000}
+	list := allowlistOverServer(server, "1000", "1001", "1200")
+
+	first, err := list.GetDialogs(context.Background(), DialogOpts{Limit: 2})
+	if err != nil || len(first) != 2 {
+		t.Fatalf("first page = %v, err = %v; want 2 dialogs", dialogIDs(first), err)
 	}
 
-	if len(server.requests) != 4 {
-		t.Errorf("requests = %d, want the paged walk's 2 and a full walk of 2", len(server.requests))
+	second, err := list.GetDialogs(context.Background(), DialogOpts{Limit: 2, OffsetDate: first[1].LastMessageDate})
+	if ids := dialogIDs(second); err != nil || len(ids) != 1 || ids[0] != 1200 {
+		t.Errorf("second page = %v, err = %v; want 1200, which now sits below the cursor", ids, err)
+	}
+}
+
+// A walk from the top lists every allowed entry again on every call.
+func TestPeerAllowlist_DialogsTopWalkListsEntriesSeenBefore(t *testing.T) {
+	server := &dialogServer{total: 250}
+	list := allowlistOverServer(server, "1005", "1150")
+
+	for call := range 2 {
+		dialogs, err := list.GetDialogs(context.Background(), DialogOpts{Limit: 100})
+		if ids := dialogIDs(dialogs); err != nil || len(ids) != 2 || ids[0] != 1005 || ids[1] != 1150 {
+			t.Fatalf("call %d: dialogs = %v, err = %v; want 1005 and 1150", call, ids, err)
+		}
+	}
+}
+
+// An undated allowed dialog is reached on every call, without a remembered
+// floor or a cursor sighting deciding where it belongs.
+func TestPeerAllowlist_DialogsUndatedEntryIsListedOnEveryWalk(t *testing.T) {
+	server := &dialogServer{total: 250, undated: map[int]bool{150: true}}
+	list := allowlistOverServer(server, "1005", "1150", "1")
+
+	for call := range 2 {
+		dialogs, err := list.GetDialogs(context.Background(), DialogOpts{Limit: 100})
+		if ids := dialogIDs(dialogs); err != nil || len(ids) != 2 || ids[0] != 1005 || ids[1] != 1150 {
+			t.Fatalf("call %d: dialogs = %v, err = %v; want 1005 and 1150", call, ids, err)
+		}
 	}
 }

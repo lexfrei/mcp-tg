@@ -5,7 +5,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"time"
 
 	"github.com/cockroachdb/errors"
 )
@@ -38,12 +37,10 @@ type PeerAllowlist struct {
 
 	pager   DialogPager
 	entries []string
-	now     func() time.Time
 
 	mut      sync.Mutex
 	allowed  map[peerKey]struct{}
 	resolved []bool
-	walks    map[bool]dialogWalkMemo
 }
 
 // DialogPager reads the dialog list one server page at a time and says
@@ -67,10 +64,8 @@ func NewPeerAllowlist(client PagedClient, entries []string) *PeerAllowlist {
 		Client:   client,
 		pager:    client,
 		entries:  entries,
-		now:      time.Now,
 		allowed:  make(map[peerKey]struct{}, len(entries)),
 		resolved: make([]bool, len(entries)),
-		walks:    make(map[bool]dialogWalkMemo, 2),
 	}
 }
 
@@ -109,13 +104,13 @@ func (list *PeerAllowlist) ResolvePeer(ctx context.Context, identifier string) (
 // Allows reports whether peer is on the list, resolving any entries not yet
 // resolved.
 func (list *PeerAllowlist) Allows(ctx context.Context, peer InputPeer) (bool, error) {
-	list.mut.Lock()
-	defer list.mut.Unlock()
-
-	err := list.resolveEntriesLocked(ctx)
+	err := list.resolveEntries(ctx)
 	if err != nil {
 		return false, err
 	}
+
+	list.mut.Lock()
+	defer list.mut.Unlock()
 
 	_, ok := list.allowed[peerKey{typ: peer.Type, id: peer.ID}]
 
@@ -131,55 +126,34 @@ const allowlistDialogsPage = 100
 // at all, costs a bounded scan: the walk stops after 5000 dialogs.
 const allowlistDialogsMaxPages = 50
 
-// allowlistWalkMemory is how long a walk that read the whole dialog list is
-// trusted about where the allowed chats are, the same window the wrapper's
-// dialog warm is throttled by.
-const allowlistWalkMemory = warmDialogsThrottle
-
-// dialogWalkMemo is what the last walk over a whole folder (the main list or
-// the archive) learnt: whether any entry was in it, and the date of the
-// oldest one, below which the list holds no allowed chat. An entry missing
-// from the list (an archived chat in the main list, a user the account has
-// no dialog with, a channel it has not joined) would otherwise send every
-// listing to the end of the list.
-type dialogWalkMemo struct {
-	at    time.Time
-	found bool
-	// floor is 0 when some entry found has no date, which gives no bound.
-	floor int
-}
-
 // dialogWalk is one GetDialogs call in progress.
 type dialogWalk struct {
-	limit int
-	kept  []Dialog
-	seen  map[peerKey]bool
-	// floor is the oldest LastMessageDate among the allowed dialogs seen,
-	// and undated whether one of them had none.
-	floor   int
-	undated bool
+	limit    int
+	kept     []Dialog
+	seen     map[peerKey]bool
+	overflow bool
 }
 
 // GetDialogs returns only the dialogs on the list, read on page after page
-// until it holds opts.Limit of them, every entry of the list has turned up,
-// the dialog list ends, or allowlistDialogsMaxPages pages were read.
-// Filtering one source page would hand the caller a short page: the tools
-// read that as the end of the list, and an allowed chat past the first page
-// would look absent. Stopping once every entry has turned up keeps a short
-// list from scanning the whole account on every call.
+// until it holds opts.Limit of them, every entry of the list has turned up in
+// this call, the dialog list ends, or allowlistDialogsMaxPages pages were
+// read. Filtering one source page would hand the caller a short page, which
+// the tools read as the end of the list.
 //
-// An entry that is not in the list at all never turns up, so a walk from
-// the top of the list that read all of it is remembered for
-// allowlistWalkMemory: within that window a walk stops once it is past the
-// oldest allowed chat the full walk found, and when it found none, the
-// list is answered without a request. A chat that joins the list inside
-// the window shows up only after it.
+// No result is remembered between calls. An entry missing from the dialog
+// list therefore costs a scan to its end or to the page cap on every call;
+// a cursor walk likewise cannot count entries above its cursor as passed.
 func (list *PeerAllowlist) GetDialogs(ctx context.Context, opts DialogOpts) ([]Dialog, error) {
-	memo, known := list.recentWalk(opts.Archived)
-	if known && !memo.found {
-		return []Dialog{}, nil
+	result, err := list.GetDialogsResult(ctx, opts)
+	if err != nil {
+		return nil, err
 	}
 
+	return result.Dialogs, nil
+}
+
+// GetDialogsResult returns the filtered dialogs and whether more may remain.
+func (list *PeerAllowlist) GetDialogsResult(ctx context.Context, opts DialogOpts) (DialogResult, error) {
 	limit := opts.Limit
 	if limit <= 0 {
 		limit = defaultLimit
@@ -191,17 +165,12 @@ func (list *PeerAllowlist) GetDialogs(ctx context.Context, opts DialogOpts) ([]D
 		seen:  make(map[peerKey]bool),
 	}
 
-	whole, err := list.walkDialogs(ctx, opts, walk, memo.floor)
+	more, err := list.walkDialogs(ctx, opts, walk)
 	if err != nil {
-		return nil, err
+		return DialogResult{}, err
 	}
 
-	fromTop := opts.OffsetDate == 0 && opts.OffsetID == 0 && opts.OffsetPeer == nil
-	if whole && fromTop {
-		list.rememberWalk(opts.Archived, walk)
-	}
-
-	return walk.kept, nil
+	return DialogResult{Dialogs: walk.kept, HasMore: more}, nil
 }
 
 // SearchContacts returns only the matching contacts on the list.
@@ -363,11 +332,11 @@ func (*PeerAllowlist) SetPrivacy(context.Context, *PrivacyUpdate) error {
 	return ErrAccountWideDisabled
 }
 
-// walkDialogs reads source pages into walk and reports whether it read the
-// whole list: to its end, or to the page cap. A walk that stops early, on
-// the limit, on every entry seen, or past floor (the remembered date below
-// which no allowed chat sits; 0 for none), did not.
-func (list *PeerAllowlist) walkDialogs(ctx context.Context, opts DialogOpts, walk *dialogWalk, floor int) (bool, error) {
+// walkDialogs reads source pages into walk until the requested page fills,
+// every allowed entry has turned up in this call, or the source ends. The
+// result reports whether more allowed dialogs may remain, including at the
+// page cap and after a source page whose cursor stalled.
+func (list *PeerAllowlist) walkDialogs(ctx context.Context, opts DialogOpts, walk *dialogWalk) (bool, error) {
 	page := opts
 	page.Limit = allowlistDialogsPage
 
@@ -382,16 +351,20 @@ func (list *PeerAllowlist) walkDialogs(ctx context.Context, opts DialogOpts, wal
 			return false, err
 		}
 
-		if len(walk.kept) >= walk.limit || list.allSeen(walk.seen) {
-			return false, nil
-		}
-
-		if result.Next == nil {
+		if walk.overflow {
 			return true, nil
 		}
 
-		if floor > 0 && result.Next.OffsetDate < floor {
+		if list.allSeen(walk) {
 			return false, nil
+		}
+
+		if len(walk.kept) >= walk.limit {
+			return result.Next != nil || result.Incomplete, nil
+		}
+
+		if result.Next == nil {
+			return result.Incomplete, nil
 		}
 
 		page = *result.Next
@@ -400,45 +373,10 @@ func (list *PeerAllowlist) walkDialogs(ctx context.Context, opts DialogOpts, wal
 	return true, nil
 }
 
-// recentWalk returns the memo of the last whole walk over the folder, and
-// whether it is recent enough to trust.
-func (list *PeerAllowlist) recentWalk(archived bool) (dialogWalkMemo, bool) {
-	list.mut.Lock()
-	defer list.mut.Unlock()
-
-	memo, ok := list.walks[archived]
-	if !ok || list.now().Sub(memo.at) >= allowlistWalkMemory {
-		return dialogWalkMemo{}, false
-	}
-
-	return memo, true
-}
-
-// rememberWalk records what a whole walk over the folder found. Only a walk
-// with every entry resolved knows which entries are missing, so one that
-// read an empty list, and resolved nothing, is not recorded.
-func (list *PeerAllowlist) rememberWalk(archived bool, walk *dialogWalk) {
-	list.mut.Lock()
-	defer list.mut.Unlock()
-
-	for _, resolved := range list.resolved {
-		if !resolved {
-			return
-		}
-	}
-
-	memo := dialogWalkMemo{at: list.now(), found: len(walk.seen) > 0}
-	if !walk.undated {
-		memo.floor = walk.floor
-	}
-
-	list.walks[archived] = memo
-}
-
-// allSeen reports whether every entry of the list has turned up in the walk.
-// It is only meaningful once the entries are resolved, which the filtering of
+// allSeen reports whether every entry of the list has turned up in this
+// call. It is only meaningful once the entries are resolved, which filtering
 // a non-empty page does first.
-func (list *PeerAllowlist) allSeen(seen map[peerKey]bool) bool {
+func (list *PeerAllowlist) allSeen(walk *dialogWalk) bool {
 	list.mut.Lock()
 	defer list.mut.Unlock()
 
@@ -449,7 +387,7 @@ func (list *PeerAllowlist) allSeen(seen map[peerKey]bool) bool {
 	}
 
 	for key := range list.allowed {
-		if !seen[key] {
+		if !walk.seen[key] {
 			return false
 		}
 	}
@@ -461,7 +399,7 @@ func (list *PeerAllowlist) allSeen(seen map[peerKey]bool) bool {
 // on an earlier one (a server that treats the cursor as inclusive would
 // repeat the boundary dialog), up to the walk's limit. Every allowed dialog
 // is marked seen, kept or not, so the walk knows when the whole list has
-// turned up, and lowers the walk's floor.
+// turned up.
 func (list *PeerAllowlist) appendAllowedDialogs(ctx context.Context, walk *dialogWalk, dialogs []Dialog) error {
 	allowed, err := filterAllowed(ctx, list, dialogs, func(dialog *Dialog) InputPeer { return dialog.Peer })
 	if err != nil {
@@ -476,24 +414,27 @@ func (list *PeerAllowlist) appendAllowedDialogs(ctx context.Context, walk *dialo
 
 		walk.seen[key] = true
 
-		switch {
-		case dialog.LastMessageDate == 0:
-			walk.undated = true
-		case walk.floor == 0 || dialog.LastMessageDate < walk.floor:
-			walk.floor = dialog.LastMessageDate
-		}
-
 		if len(walk.kept) < walk.limit {
 			walk.kept = append(walk.kept, dialog)
+		} else {
+			walk.overflow = true
 		}
 	}
 
 	return nil
 }
 
-func (list *PeerAllowlist) resolveEntriesLocked(ctx context.Context) error {
+// resolveEntries resolves every entry not resolved yet. The lock is not held
+// across the network call, so one slow or failing username does not queue
+// every other check behind it; two checks racing on one entry may both
+// resolve it.
+func (list *PeerAllowlist) resolveEntries(ctx context.Context) error {
 	for idx, entry := range list.entries {
-		if list.resolved[idx] {
+		list.mut.Lock()
+		done := list.resolved[idx]
+		list.mut.Unlock()
+
+		if done {
 			continue
 		}
 
@@ -502,8 +443,10 @@ func (list *PeerAllowlist) resolveEntriesLocked(ctx context.Context) error {
 			return errors.Wrapf(err, "resolving TELEGRAM_ALLOWED_PEERS entry %q", entry)
 		}
 
+		list.mut.Lock()
 		list.allowed[peerKey{typ: peer.Type, id: peer.ID}] = struct{}{}
 		list.resolved[idx] = true
+		list.mut.Unlock()
 	}
 
 	return nil

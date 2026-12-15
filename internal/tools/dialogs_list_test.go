@@ -146,6 +146,36 @@ func (p *pagingDialogsClient) GetDialogsPage(_ context.Context, opts telegram.Di
 
 // With TELEGRAM_ALLOWED_PEERS set, an allowed chat beyond the first source
 // page is listed, and hasMore does not claim the list ended before it.
+func TestDialogListingHandlers_AllowlistCapKeepsHasMore(t *testing.T) {
+	all := make([]telegram.Dialog, 5001)
+	for idx := range all {
+		all[idx] = telegram.Dialog{
+			Peer:            telegram.InputPeer{Type: telegram.PeerUser, ID: int64(1000 + idx)},
+			Title:           "chat",
+			LastMessageDate: 100000 - idx,
+			TopMessageID:    idx + 1,
+		}
+	}
+
+	client := telegram.NewPeerAllowlist(&pagingDialogsClient{mockClient: &mockClient{}, all: all}, []string{"1"})
+
+	_, structured, err := NewDialogsListHandler(client)(context.Background(), nil, DialogsListParams{})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if structured.Count != 0 || !structured.HasMore {
+		t.Errorf("count = %d, hasMore = %v; want 0, true at the scan cap", structured.Count, structured.HasMore)
+	}
+
+	_, groups, err := NewGroupsListHandler(client)(context.Background(), nil, GroupsListParams{})
+	if err != nil {
+		t.Fatalf("groups list: %v", err)
+	}
+	if groups.Count != 0 || !groups.HasMore {
+		t.Errorf("groups count = %d, hasMore = %v; want 0, true at the scan cap", groups.Count, groups.HasMore)
+	}
+}
+
 func TestDialogsListHandler_AllowlistReachesPastTheFirstPage(t *testing.T) {
 	all := make([]telegram.Dialog, 150)
 	for idx := range all {

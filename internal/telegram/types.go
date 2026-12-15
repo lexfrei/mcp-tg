@@ -474,11 +474,23 @@ type DialogOpts struct {
 	Archived   bool
 }
 
-// DialogPage is one server page of the dialog list. Next is the request
-// for the page after it, cursor included, and nil once the list ended.
-type DialogPage struct {
+// DialogResult is a dialog listing. HasMore reports whether more dialogs may
+// remain, including when a bounded scan or a stalled cursor stopped it; the
+// unfiltered Wrapper.GetDialogsResult is the exception, leaving it false when
+// its page bound, a safety net, stops the walk short of Limit.
+type DialogResult struct {
 	Dialogs []Dialog
-	Next    *DialogOpts
+	HasMore bool
+}
+
+// DialogPage is one server page of the dialog list. Next is the request
+// for the page after it, cursor included, and nil once no page can follow.
+// Incomplete means Next is nil because the page was full but gave no cursor
+// that advances, not because the list ended: later dialogs may exist.
+type DialogPage struct {
+	Dialogs    []Dialog
+	Next       *DialogOpts
+	Incomplete bool
 }
 
 // TopicOpts configures forum topic listing.

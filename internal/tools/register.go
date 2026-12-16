@@ -2,6 +2,7 @@ package tools
 
 import (
 	"context"
+	"encoding/json"
 	"reflect"
 	"strings"
 
@@ -33,6 +34,24 @@ func inputSchemaWithEnum[P any](property string, values []any) *jsonschema.Schem
 	}
 
 	prop.Enum = values
+
+	return schema
+}
+
+// withDefault sets one property's schema default. It panics on a bad
+// property name, like inputSchemaWithEnum.
+func withDefault(schema *jsonschema.Schema, property string, value any) *jsonschema.Schema {
+	prop, ok := schema.Properties[property]
+	if !ok {
+		panic("withDefault: no property " + property)
+	}
+
+	raw, err := json.Marshal(value)
+	if err != nil {
+		panic(err)
+	}
+
+	prop.Default = raw
 
 	return schema
 }

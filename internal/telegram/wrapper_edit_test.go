@@ -26,7 +26,7 @@ func TestEditMessage_NotModifiedReportsTheSubmittedEntities(t *testing.T) {
 	wrap := NewWrapper(tg.NewClient(refusingInvoker{err: tgerr.New(400, "MESSAGE_NOT_MODIFIED")}))
 	peer := InputPeer{Type: PeerUser, ID: 1, AccessHash: 2}
 
-	msg, err := wrap.EditMessage(context.Background(), peer, 42, "**bold** text", ParseModeCommonMark)
+	msg, err := wrap.EditMessage(context.Background(), peer, 42, "**bold** text", ParseModeCommonMark, true)
 	if err != nil {
 		t.Fatalf("EditMessage: %v, want success", err)
 	}
@@ -46,8 +46,46 @@ func TestEditMessage_OtherRefusalStillFails(t *testing.T) {
 	wrap := NewWrapper(tg.NewClient(refusingInvoker{err: tgerr.New(400, "MESSAGE_ID_INVALID")}))
 	peer := InputPeer{Type: PeerUser, ID: 1, AccessHash: 2}
 
-	_, err := wrap.EditMessage(context.Background(), peer, 42, "text", ParseModePlain)
+	_, err := wrap.EditMessage(context.Background(), peer, 42, "text", ParseModePlain, true)
 	if !tgerr.Is(err, "MESSAGE_ID_INVALID") {
 		t.Fatalf("err = %v, want MESSAGE_ID_INVALID", err)
+	}
+}
+
+type editCaptureInvoker struct {
+	req *tg.MessagesEditMessageRequest
+}
+
+func (e *editCaptureInvoker) Invoke(_ context.Context, input bin.Encoder, output bin.Decoder) error {
+	req, ok := input.(*tg.MessagesEditMessageRequest)
+	if !ok {
+		return errUnexpectedRequest
+	}
+
+	e.req = req
+
+	return encodeResp(&tg.Updates{}, output)
+}
+
+func TestEditMessage_SendsNoWebpage(t *testing.T) {
+	t.Parallel()
+
+	for _, want := range []bool{true, false} {
+		inv := &editCaptureInvoker{}
+		wrap := NewWrapper(tg.NewClient(inv))
+		peer := InputPeer{Type: PeerUser, ID: 1, AccessHash: 2}
+
+		_, err := wrap.EditMessage(context.Background(), peer, 42, "see https://example.com", ParseModePlain, want)
+		if err != nil {
+			t.Fatalf("EditMessage: %v", err)
+		}
+
+		if inv.req == nil {
+			t.Fatal("messages.editMessage was never invoked")
+		}
+
+		if inv.req.NoWebpage != want {
+			t.Errorf("no_webpage = %v, want %v", inv.req.NoWebpage, want)
+		}
 	}
 }

@@ -48,11 +48,19 @@ func (fake *allowlistFake) ResolvePeer(_ context.Context, identifier string) (In
 		return InputPeer{}, errFakeUnknownUsername
 	}
 
-	if peer, ok := fake.usernames[identifier]; ok {
-		return peer, nil
+	normalized := canonicalPeerIdentifier(identifier)
+	for _, key := range []string{identifier, normalized, "@" + normalized, "https://t.me/" + normalized, "t.me/" + normalized} {
+		if peer, ok := fake.usernames[key]; ok {
+			return peer, nil
+		}
 	}
 
-	numID, err := strconv.ParseInt(identifier, 10, 64)
+	// Resolve's order: an invite link is never read as an ID.
+	if extractInviteHash(normalized) != "" {
+		return InputPeer{}, errFakeUnknownUsername
+	}
+
+	numID, err := strconv.ParseInt(normalized, 10, 64)
 	if err != nil {
 		return InputPeer{}, errFakeUnknownUsername
 	}
@@ -169,16 +177,64 @@ func TestPeerAllowlist_RefusesOtherPeers(t *testing.T) {
 // A refused numeric ID must not reach the wrapped client: resolving a user
 // ID there can cost a full dialog scan, which a refusal has no use for.
 func TestPeerAllowlist_RefusesNumericIDWithoutResolving(t *testing.T) {
-	fake := newAllowlistFake()
-	list := NewPeerAllowlist(fake, []string{"100"})
+	for _, identifier := range []string{"999", "@999", "t.me/999"} {
+		fake := newAllowlistFake()
+		list := NewPeerAllowlist(fake, []string{"100"})
 
-	_, err := list.ResolvePeer(context.Background(), "999")
-	if !errors.Is(err, ErrPeerNotAllowed) {
-		t.Fatalf("err = %v, want ErrPeerNotAllowed", err)
+		_, err := list.ResolvePeer(context.Background(), identifier)
+		if !errors.Is(err, ErrPeerNotAllowed) {
+			t.Errorf("ResolvePeer(%q) error = %v, want ErrPeerNotAllowed", identifier, err)
+			continue
+		}
+
+		if len(fake.resolved) != 0 {
+			t.Errorf("ResolvePeer(%q) called the wrapped resolver %v, want no calls", identifier, fake.resolved)
+		}
+	}
+}
+
+// An entry is classified the way Resolve classifies an argument: invite
+// first, then a numeric ID, then a username. strconv accepts a leading "+",
+// so "+15550100" (an invite form, or a phone number typed by mistake) must
+// not become user 15550100 and admit a stranger.
+func TestPeerAllowlist_PlusEntryIsAnInviteNotAUserID(t *testing.T) {
+	fake := newAllowlistFake()
+	list := NewPeerAllowlist(fake, []string{"+15550100"})
+
+	allowed, err := list.Allows(context.Background(), InputPeer{Type: PeerUser, ID: 15550100})
+	if err == nil && allowed {
+		t.Error("entry +15550100 admitted user 15550100")
 	}
 
-	if len(fake.resolved) != 0 {
-		t.Errorf("wrapped client resolved %q, want no calls", fake.resolved)
+	if len(fake.resolved) != 1 || fake.resolved[0] != "+15550100" {
+		t.Errorf("wrapped resolver saw %v, want the invite entry resolved there", fake.resolved)
+	}
+}
+
+// A numeric ID written with a prefix is still an ID: checked locally, with
+// no request to the wrapped resolver.
+func TestPeerAllowlist_PrefixedNumericEntryResolvesLocally(t *testing.T) {
+	for _, entry := range []string{"@100", "t.me/100"} {
+		fake := newAllowlistFake()
+		list := NewPeerAllowlist(fake, []string{entry})
+
+		allowed, err := list.Allows(context.Background(), InputPeer{Type: PeerUser, ID: 100})
+		if err != nil || !allowed || len(fake.resolved) != 0 {
+			t.Errorf("entry %q: allowed = %v, err = %v, resolved %v; want user 100 with no request",
+				entry, allowed, err, fake.resolved)
+		}
+	}
+}
+
+// A listed invite whose hash is all digits is an invite, not user ID 123.
+func TestPeerAllowlist_ListedDigitInviteIsNotCheckedAsAUserID(t *testing.T) {
+	fake := newAllowlistFake()
+	fake.usernames["t.me/+123"] = InputPeer{Type: PeerChannel, ID: 42, AccessHash: 2}
+	list := NewPeerAllowlist(fake, []string{"t.me/+123"})
+
+	peer, err := list.ResolvePeer(context.Background(), "https://t.me/+123")
+	if err != nil || peer.ID != 42 {
+		t.Errorf("peer = %+v, err = %v; want the invite's channel 42", peer, err)
 	}
 }
 
@@ -382,7 +438,7 @@ func TestPeerAllowlist_HidesAnUnlistedDefaultSendAs(t *testing.T) {
 }
 
 func TestPeerAllowlist_ResolvePeerRejectsAnUnlistedInviteBeforeResolving(t *testing.T) {
-	for _, identifier := range []string{"https://t.me/+secret", "https://t.me/joinchat/secret"} {
+	for _, identifier := range []string{"https://t.me/+secret", "https://t.me/joinchat/secret", "https://t.me/ +secret"} {
 		fake := newAllowlistFake()
 		fake.usernames[identifier] = InputPeer{Type: PeerUser, ID: 999, AccessHash: 3}
 		list := NewPeerAllowlist(fake, []string{"@friend"})
@@ -393,6 +449,32 @@ func TestPeerAllowlist_ResolvePeerRejectsAnUnlistedInviteBeforeResolving(t *test
 		}
 		if len(fake.resolved) != 0 {
 			t.Errorf("ResolvePeer(%q) called the wrapped resolver %v, want no invite check", identifier, fake.resolved)
+		}
+	}
+}
+
+// The prechecks and the wrapped resolver must judge the same string: a
+// second canonicalization downstream would strip a prefix the prechecks
+// left in place and turn it into an unchecked invite or numeric ID.
+func TestPeerAllowlist_WrappedResolverSeesOnlyCheckedIdentifiers(t *testing.T) {
+	for _, identifier := range []string{
+		"@t.me/ +secret", "t.me/@ +secret", "@t.me/ joinchat/secret", "t.me/t.me/999", "@@999",
+	} {
+		fake := newAllowlistFake()
+		list := NewPeerAllowlist(fake, []string{"100"})
+
+		_, _ = list.ResolvePeer(context.Background(), identifier)
+
+		for _, seen := range fake.resolved {
+			canonical := canonicalPeerIdentifier(seen)
+			if extractInviteHash(canonical) != "" {
+				t.Errorf("ResolvePeer(%q) handed the wrapped resolver %q, an unchecked invite", identifier, seen)
+			}
+
+			_, parseErr := strconv.ParseInt(canonical, 10, 64)
+			if parseErr == nil {
+				t.Errorf("ResolvePeer(%q) handed the wrapped resolver %q, an unchecked numeric ID", identifier, seen)
+			}
 		}
 	}
 }

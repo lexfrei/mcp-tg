@@ -3,7 +3,6 @@ package telegram
 import (
 	"context"
 	"strconv"
-	"strings"
 	"sync"
 
 	"github.com/cockroachdb/errors"
@@ -71,15 +70,17 @@ func NewPeerAllowlist(client PagedClient, entries []string) *PeerAllowlist {
 }
 
 // ResolvePeer resolves identifier and refuses it unless it is on the list.
-// A numeric identifier is checked before any network call.
+// A numeric identifier and an invite link are checked before the wrapped
+// resolver. The wrapped resolver gets the original identifier: it
+// canonicalizes once itself, so passing an already-canonical string would
+// strip a second prefix and reach an invite or ID these checks never saw.
 func (list *PeerAllowlist) ResolvePeer(ctx context.Context, identifier string) (InputPeer, error) {
-	identifier = strings.TrimSpace(identifier)
-	if hash := extractInviteHash(normalizePeerIdentifier(identifier)); hash != "" && !list.inviteListed(hash) {
+	canonical := canonicalPeerIdentifier(identifier)
+	if hash := extractInviteHash(canonical); hash != "" && !list.inviteListed(hash) {
 		return InputPeer{}, errors.Wrapf(ErrPeerNotAllowed, "peer %q", identifier)
 	}
 
-	numID, parseErr := strconv.ParseInt(identifier, 10, 64)
-	if parseErr == nil {
+	if numID, ok := numericID(canonical); ok {
 		allowed, err := list.Allows(ctx, resolveByID(numID))
 		if err != nil {
 			return InputPeer{}, err
@@ -434,7 +435,7 @@ func (*PeerAllowlist) SetPrivacy(context.Context, *PrivacyUpdate) error {
 // whether the account already joined the chat.
 func (list *PeerAllowlist) inviteListed(hash string) bool {
 	for _, entry := range list.entries {
-		if extractInviteHash(normalizePeerIdentifier(strings.TrimSpace(entry))) == hash {
+		if extractInviteHash(canonicalPeerIdentifier(entry)) == hash {
 			return true
 		}
 	}
@@ -566,10 +567,11 @@ func (list *PeerAllowlist) resolveEntries(ctx context.Context) error {
 }
 
 // resolveEntry builds a numeric entry locally — its type and ID are all the
-// list compares — and asks the wrapped client for anything else.
+// list compares — and asks the wrapped client for anything else. The entry is
+// classified the way Resolve classifies an argument, so a prefixed ID stays
+// local and a "+" entry stays an invite.
 func (list *PeerAllowlist) resolveEntry(ctx context.Context, entry string) (InputPeer, error) {
-	numID, parseErr := strconv.ParseInt(entry, 10, 64)
-	if parseErr == nil {
+	if numID, ok := numericID(canonicalPeerIdentifier(entry)); ok {
 		return resolveByID(numID), nil
 	}
 
@@ -579,6 +581,18 @@ func (list *PeerAllowlist) resolveEntry(ctx context.Context, entry string) (Inpu
 	}
 
 	return peer, nil
+}
+
+// numericID reads a canonical identifier as a numeric peer ID, in Resolve's
+// order: an invite link is never an ID, though strconv accepts "+123".
+func numericID(canonical string) (int64, bool) {
+	if extractInviteHash(canonical) != "" {
+		return 0, false
+	}
+
+	id, err := strconv.ParseInt(canonical, 10, 64)
+
+	return id, err == nil
 }
 
 func filterAllowed[T any](ctx context.Context, list *PeerAllowlist, items []T, peerOf func(*T) InputPeer) ([]T, error) {

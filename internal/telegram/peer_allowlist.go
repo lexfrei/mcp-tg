@@ -12,9 +12,10 @@ import (
 // ErrPeerNotAllowed is returned when a peer is outside TELEGRAM_ALLOWED_PEERS.
 var ErrPeerNotAllowed = errors.New("peer is not in TELEGRAM_ALLOWED_PEERS")
 
-// ErrAccountWideDisabled is returned by operations that span every chat of
-// the account, which an allowlist cannot scope.
-var ErrAccountWideDisabled = errors.New("this operation spans every chat and is disabled by TELEGRAM_ALLOWED_PEERS")
+// ErrAccountWideDisabled is returned by operations the allowlist cannot
+// scope: they span every chat of the account, or reach or create a chat
+// without naming a listed peer.
+var ErrAccountWideDisabled = errors.New("this operation reaches chats TELEGRAM_ALLOWED_PEERS cannot check, so the allowlist disables it")
 
 // PeerAllowlist is a Client that only addresses the peers it was given.
 //
@@ -349,6 +350,12 @@ func (list *PeerAllowlist) GetGroupInfo(ctx context.Context, peer InputPeer) (*G
 	}
 
 	return info, nil
+}
+
+// CreateChat is refused: the new chat is not on the allowlist, and a channel
+// can be created without naming any member to check.
+func (*PeerAllowlist) CreateChat(context.Context, string, []InputPeer, bool) (*PeerInfo, error) {
+	return nil, ErrAccountWideDisabled
 }
 
 // SearchGlobal is refused: its results and cursor span every chat.

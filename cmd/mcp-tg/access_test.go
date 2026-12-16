@@ -102,7 +102,7 @@ func TestAllowedPeers_HideAccountWideTools(t *testing.T) {
 		"tg_messages_search_global", "tg_messages_clear_all_drafts", "tg_drafts_list",
 		"tg_folders_list", "tg_folders_create", "tg_folders_edit", "tg_folders_delete", "tg_folders_reorder",
 		"tg_groups_invite_check", "tg_groups_join_invite", "tg_contacts_import",
-		"tg_privacy_get", "tg_privacy_set",
+		"tg_privacy_get", "tg_privacy_set", "tg_chats_create",
 	} {
 		if names[name] {
 			t.Errorf("allowlisted server lists account-wide %s", name)

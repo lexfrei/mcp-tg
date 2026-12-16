@@ -86,6 +86,10 @@ func (fake *allowlistFake) SetDefaultSendAs(context.Context, InputPeer, *InputPe
 	return nil
 }
 
+func (fake *allowlistFake) CreateChat(context.Context, string, []InputPeer, bool) (*PeerInfo, error) {
+	return &PeerInfo{}, nil
+}
+
 func (fake *allowlistFake) SearchContacts(context.Context, string, int) (ContactPage, error) {
 	return ContactPage{Users: fake.contactUsers, HasMore: fake.contactHasMore}, nil
 }
@@ -443,6 +447,8 @@ func TestPeerAllowlist_RefusesAccountWideOperations(t *testing.T) {
 	_, draftsErr := list.GetAllDrafts(ctx)
 	_, checkErr := list.CheckInvite(ctx, "https://t.me/+abc")
 	_, joinErr := list.JoinByInvite(ctx, "https://t.me/+abc")
+	_, createChatErr := list.CreateChat(ctx, "x", nil, false)
+	_, createChannelErr := list.CreateChat(ctx, "x", nil, true)
 	_, importErr := list.ImportContacts(ctx, []PhoneContact{{Phone: "+10000000000"}})
 	_, privacyErr := list.GetPrivacy(ctx, "phone")
 
@@ -457,6 +463,8 @@ func TestPeerAllowlist_RefusesAccountWideOperations(t *testing.T) {
 		"ReorderFolders": list.ReorderFolders(ctx, []int{1, 2}),
 		"CheckInvite":    checkErr,
 		"JoinByInvite":   joinErr,
+		"CreateChat":     createChatErr,
+		"CreateChannel":  createChannelErr,
 		"ImportContacts": importErr,
 		"GetPrivacy":     privacyErr,
 		"SetPrivacy":     list.SetPrivacy(ctx, &PrivacyUpdate{Key: "phone", Value: "nobody"}),

@@ -74,7 +74,6 @@ var allowlistPassThrough = map[string]string{
 	"UpgradeToSupergroup":     viaResolvePeer,
 	"SetForum":                viaResolvePeer,
 	"GetAdminLog":             viaResolvePeer,
-	"CreateChat":              "its members come from ResolvePeer; the chat it creates is not on the list",
 	"ArchiveChat":             viaResolvePeer,
 	"MuteChat":                viaResolvePeer,
 	"DeleteChat":              viaResolvePeer,

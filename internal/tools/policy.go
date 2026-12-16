@@ -24,6 +24,7 @@ func accountWideTools() []*mcp.Tool {
 		FoldersDeleteTool(),
 		FoldersReorderTool(),
 		DraftsListTool(),
+		ChatsCreateTool(),
 		GroupsInviteCheckTool(),
 		GroupsJoinInviteTool(),
 		ContactsImportTool(),

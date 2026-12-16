@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -15,57 +16,105 @@ func noWebpageTools() []string {
 	return []string{"tg_messages_send", "tg_messages_edit"}
 }
 
-// The default lives in two places, the schema an MCP client reads and the
-// handler a direct call reaches, so the wire is pinned on its own.
-func TestNoWebpageSchema_DefaultsToTrueOnTheWire(t *testing.T) {
-	found := 0
+type noWebpageSchema struct {
+	Required   []string `json:"required"`
+	Properties map[string]struct {
+		Default     json.RawMessage `json:"default"`
+		Description string          `json:"description"`
+	} `json:"properties"`
+}
+
+// noWebpageSchemas returns, as an MCP client receives it, the input
+// schema of every registered tool that takes noWebpage.
+func noWebpageSchemas(t *testing.T) map[string]noWebpageSchema {
+	t.Helper()
+
+	schemas := make(map[string]noWebpageSchema)
 
 	for _, tool := range listRegisteredTools(t) {
-		if !slices.Contains(noWebpageTools(), tool.Name) {
-			continue
-		}
-
-		found++
-
 		raw, err := json.Marshal(tool.InputSchema)
 		if err != nil {
 			t.Fatalf("%s: marshal InputSchema: %v", tool.Name, err)
 		}
 
-		var schema struct {
-			Required   []string `json:"required"`
-			Properties map[string]struct {
-				Default     json.RawMessage `json:"default"`
-				Description string          `json:"description"`
-			} `json:"properties"`
-		}
-
+		var schema noWebpageSchema
 		if err := json.Unmarshal(raw, &schema); err != nil {
 			t.Fatalf("%s: unmarshal InputSchema: %v", tool.Name, err)
 		}
 
-		prop, ok := schema.Properties["noWebpage"]
-		if !ok {
-			t.Errorf("%s: no noWebpage property", tool.Name)
-
-			continue
-		}
-
-		if string(prop.Default) != "true" {
-			t.Errorf("%s: noWebpage default = %s, want true", tool.Name, prop.Default)
-		}
-
-		if slices.Contains(schema.Required, "noWebpage") {
-			t.Errorf("%s: noWebpage is required; the SDK ignores defaults on required properties", tool.Name)
-		}
-
-		if !strings.Contains(prop.Description, "false") {
-			t.Errorf("%s: noWebpage description does not say how to get a preview: %q", tool.Name, prop.Description)
+		if _, ok := schema.Properties["noWebpage"]; ok {
+			schemas[tool.Name] = schema
 		}
 	}
 
-	if found != len(noWebpageTools()) {
-		t.Errorf("found %d of the %d noWebpage tools", found, len(noWebpageTools()))
+	return schemas
+}
+
+// The default lives in two places, the schema an MCP client reads and the
+// handler a direct call reaches, so the wire is pinned on its own. Any
+// tool that takes noWebpage is held to the same default.
+func TestNoWebpageSchema_DefaultsToTrueOnTheWire(t *testing.T) {
+	schemas := noWebpageSchemas(t)
+
+	for _, name := range noWebpageTools() {
+		if _, ok := schemas[name]; !ok {
+			t.Errorf("%s: no noWebpage property", name)
+		}
+	}
+
+	for name, schema := range schemas {
+		prop := schema.Properties["noWebpage"]
+
+		if string(prop.Default) != "true" {
+			t.Errorf("%s: noWebpage default = %s, want true", name, prop.Default)
+		}
+
+		if slices.Contains(schema.Required, "noWebpage") {
+			t.Errorf("%s: noWebpage is required; the SDK ignores defaults on required properties", name)
+		}
+
+		if !strings.Contains(prop.Description, "false") {
+			t.Errorf("%s: noWebpage description does not say how to get a preview: %q", name, prop.Description)
+		}
+	}
+}
+
+var (
+	docsNoWebpageDefault = regexp.MustCompile("`noWebpage` defaults to `(true|false)`")
+	docsToolName         = regexp.MustCompile("`(tg_[a-z0-9_]+)`")
+)
+
+func TestDocsNoWebpage_MatchesTheSchemaDefault(t *testing.T) {
+	var sentence, value string
+
+	for line := range strings.Lines(readDocsPage(t, docsMessagesPage)) {
+		if match := docsNoWebpageDefault.FindStringSubmatch(line); match != nil {
+			sentence, value = line, match[1]
+
+			break
+		}
+	}
+
+	if sentence == "" {
+		t.Fatalf("%s no longer states noWebpage's default", docsMessagesPage)
+	}
+
+	schemas := noWebpageSchemas(t)
+
+	for _, match := range docsToolName.FindAllStringSubmatch(sentence, -1) {
+		if _, ok := schemas[match[1]]; !ok {
+			t.Errorf("%s states noWebpage's default for %s, which takes no noWebpage", docsMessagesPage, match[1])
+		}
+	}
+
+	for name, schema := range schemas {
+		if !strings.Contains(sentence, "`"+name+"`") {
+			t.Errorf("%s states noWebpage's default without naming %s", docsMessagesPage, name)
+		}
+
+		if got := string(schema.Properties["noWebpage"].Default); got != value {
+			t.Errorf("%s says noWebpage defaults to %s, %s's schema says %s", docsMessagesPage, value, name, got)
+		}
 	}
 }
 

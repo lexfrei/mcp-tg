@@ -178,7 +178,6 @@ func accessClient(wrapper *tgclient.Wrapper, access *config.Access) tgclient.Cli
 	return tgclient.NewPeerAllowlist(wrapper, access.AllowedPeers)
 }
 
-// toolPolicy builds the tool policy from the access settings.
 func toolPolicy(access *config.Access) tools.ToolPolicy {
 	return tools.NewToolPolicy(access.ReadOnly, access.Tools, access.DisabledTools, len(access.AllowedPeers) > 0)
 }

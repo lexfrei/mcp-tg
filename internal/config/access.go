@@ -36,7 +36,6 @@ type Access struct {
 	DisabledTools []string
 }
 
-// loadAccess reads the access-control variables.
 func loadAccess() (Access, error) {
 	readOnly, err := loadReadOnly()
 	if err != nil {

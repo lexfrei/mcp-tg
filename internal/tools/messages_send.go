@@ -16,7 +16,7 @@ type MessagesSendParams struct {
 	ReplyTo      *int    `json:"replyTo,omitempty"      jsonschema:"Message ID to reply to"`
 	ParseMode    string  `json:"parseMode"              jsonschema:"'plain' (no formatting) or 'commonmark' (CommonMark subset)"`
 	Silent       *bool   `json:"silent,omitempty"       jsonschema:"Send without notification sound"`
-	NoWebpage    *bool   `json:"noWebpage,omitempty"    jsonschema:"Disable link preview generation"`
+	NoWebpage    *bool   `json:"noWebpage,omitempty"    jsonschema:"Suppress the link preview (default true; pass false for one)"`
 	ScheduleDate *int    `json:"scheduleDate,omitempty" jsonschema:"Unix timestamp to schedule message for later delivery"`
 	SendAs       *string `json:"sendAs,omitempty"       jsonschema:"Post as this channel; see tg_chats_get_send_as. Omit for the chat default"`
 
@@ -104,13 +104,27 @@ func validateSendParams(params *MessagesSendParams) error {
 	return validatePlainText(normalizeParseMode(params.ParseMode), deref(params.AllowRawMarkdown), params.Text)
 }
 
+// defaultNoWebpage is what an omitted noWebpage means. The schema states
+// it for MCP clients and the SDK fills it in for a missing key, but a JSON
+// null and a direct handler call both arrive as a nil pointer, so the
+// handler applies it too.
+const defaultNoWebpage = true
+
+func noWebpageOrDefault(noWebpage *bool) bool {
+	if noWebpage == nil {
+		return defaultNoWebpage
+	}
+
+	return *noWebpage
+}
+
 func sendOptsFrom(params *MessagesSendParams) telegram.SendOpts {
 	return telegram.SendOpts{
 		ReplyTo:      deref(params.ReplyTo),
 		TopicID:      deref(params.TopicID),
 		ParseMode:    normalizeParseMode(params.ParseMode),
 		Silent:       deref(params.Silent),
-		NoWebpage:    deref(params.NoWebpage),
+		NoWebpage:    noWebpageOrDefault(params.NoWebpage),
 		ScheduleDate: deref(params.ScheduleDate),
 	}
 }
@@ -121,7 +135,8 @@ func MessagesSendTool() *mcp.Tool {
 		Name: "tg_messages_send",
 		Description: "Send a text message to a Telegram chat (silent mode, scheduling; " +
 			"parseMode is required: 'plain' or 'commonmark')",
-		InputSchema: inputSchemaWithEnum[MessagesSendParams]("parseMode", parseModeEnum()),
+		InputSchema: withDefault(
+			inputSchemaWithEnum[MessagesSendParams]("parseMode", parseModeEnum()), "noWebpage", defaultNoWebpage),
 		Annotations: writeAnnotations(),
 	}
 }

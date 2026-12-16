@@ -85,13 +85,19 @@ func callSendTool(t *testing.T, args map[string]any) *mcp.CallToolResult {
 func callParseModeTool(t *testing.T, tool string, args map[string]any) *mcp.CallToolResult {
 	t.Helper()
 
+	return callToolOn(t, testutil.NoopClient{}, tool, args)
+}
+
+func callToolOn(t *testing.T, tgClient tgclient.Client, tool string, args map[string]any) *mcp.CallToolResult {
+	t.Helper()
+
 	ctx := context.Background()
 
 	authDone := make(chan struct{})
 	close(authDone)
 
 	server, err := newHeadlessServer(
-		testutil.NoopClient{}, "/tmp/mcp-tg/downloads", nil,
+		tgClient, "/tmp/mcp-tg/downloads", nil,
 		tgclient.NewSubscriptionBroker(), authDone, middleware.NewSessionHealth(), tools.ToolPolicy{}, discardLogger(),
 	)
 	if err != nil {

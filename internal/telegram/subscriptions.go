@@ -42,21 +42,8 @@ type subscriptionKey struct {
 // own registry, so a duplicate subscribe or an unmatched unsubscribe from
 // another session must not skew a shared watch.
 //
-// Subscription drift is a known limitation, cleared only by a process restart:
-// the MCP SDK removes a disconnected session from its OWN subscription registry
-// but does not call the UnsubscribeHandler, so the broker's session set is not
-// pruned on an abnormal disconnect (a crash, or network loss past the KeepAlive
-// window). Delivery stays correct — the SDK's registry is authoritative, so a
-// dead session receives nothing — but two costs accrue over the daemon's
-// lifetime, and neither is bounded by the set of distinct chats: the retained
-// (URI, session) entries grow with cumulative reconnect churn, since each
-// reconnect mints a fresh *ServerSession; and because a lingering dead session
-// keeps subscribers[uri] non-empty, that URI's owner/peerURIs are never cleaned,
-// so every later message in the chat costs a peer lookup and one
-// subscriber_count=0 log line. There is no clean fix: ServerOptions exposes no
-// session-closed callback, the headless path never holds the per-session handle,
-// and a prune-on-zero-live-subscribers scheme would race Watch (which runs
-// before the SDK registers the subscription).
+// A session that ends while still subscribed is removed with UnwatchSession,
+// which the caller runs: only the caller can tell that a session has ended.
 type SubscriptionBroker struct {
 	mu sync.Mutex
 	// subscribers is the set of subscribing sessions per exact URI, mirroring the
@@ -71,6 +58,9 @@ type SubscriptionBroker struct {
 	// peerURIs is the reverse index — the set of URIs a given peer triggers —
 	// used to find the watchers when a message arrives.
 	peerURIs map[subscriptionKey]map[string]struct{}
+	// sessions holds every session that has watched anything since
+	// UnwatchSession last forgot it, whether or not it still watches.
+	sessions map[any]struct{}
 	notifier ResourceUpdater
 	// listeners are in-process waiters (tg_messages_wait) woken by a new
 	// message in a peer. Each channel has a one-slot buffer and is signalled
@@ -85,6 +75,7 @@ func NewSubscriptionBroker() *SubscriptionBroker {
 		subscribers: make(map[string]map[any]struct{}),
 		owner:       make(map[string]subscriptionKey),
 		peerURIs:    make(map[subscriptionKey]map[string]struct{}),
+		sessions:    make(map[any]struct{}),
 		listeners:   make(map[subscriptionKey]map[chan struct{}]struct{}),
 	}
 }
@@ -105,13 +96,18 @@ func (b *SubscriptionBroker) SetNotifier(notifier ResourceUpdater) {
 // Watches by the same session under the same URI are idempotent. A peer with no
 // ID (the absent sentinel) is ignored.
 //
-// If the URI currently triggers a different peer — a stale mapping left by drift
-// now that the same @username resolves elsewhere — the trigger is moved to the
-// new peer so old-peer messages no longer fire it; the URI's subscriber set is
-// preserved across the move.
-func (b *SubscriptionBroker) Watch(session any, peer InputPeer, uri string) {
+// If the URI currently triggers a different peer — a mapping from an earlier
+// subscribe, now that the same @username resolves elsewhere — the trigger is
+// moved to the new peer so old-peer messages no longer fire it; the URI's
+// subscriber set is preserved across the move.
+//
+// Watch reports whether this is the session's first watch since UnwatchSession
+// last forgot it: the caller's cue to run UnwatchSession once the session ends.
+// A Watch that lands after that prune reports true again, so it cannot leave an
+// entry nothing removes.
+func (b *SubscriptionBroker) Watch(session any, peer InputPeer, uri string) bool {
 	if peer.ID == 0 {
-		return
+		return false
 	}
 
 	b.mu.Lock()
@@ -133,38 +129,39 @@ func (b *SubscriptionBroker) Watch(session any, peer InputPeer, uri string) {
 	}
 
 	subs[session] = struct{}{}
+
+	if _, seen := b.sessions[session]; seen {
+		return false
+	}
+
+	b.sessions[session] = struct{}{}
+
+	return true
 }
 
 // Unwatch drops one session's subscription to a URI, removing the watch when its
 // last subscriber leaves. It is keyed by URI alone — the SDK tracks sessions per
 // URI, so unsubscribe needs no peer and never resolves one. An Unwatch from a
-// session that never subscribed to this URI (an unmatched unsubscribe, or the
-// disconnect-drift edge) is a no-op, so one client cannot drop another's watch.
+// session that never subscribed to this URI (an unmatched unsubscribe) is a
+// no-op, so one client cannot drop another's watch.
 func (b *SubscriptionBroker) Unwatch(session any, uri string) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 
-	subs, ok := b.subscribers[uri]
-	if !ok {
-		return
+	b.drop(session, uri)
+}
+
+// UnwatchSession drops every watch a session holds and forgets the session, for
+// a session that has ended.
+func (b *SubscriptionBroker) UnwatchSession(session any) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+
+	for uri := range b.subscribers {
+		b.drop(session, uri)
 	}
 
-	if _, ok := subs[session]; !ok {
-		return
-	}
-
-	delete(subs, session)
-
-	if len(subs) > 0 {
-		return
-	}
-
-	delete(b.subscribers, uri)
-
-	if key, ok := b.owner[uri]; ok {
-		b.detach(key, uri)
-		delete(b.owner, uri)
-	}
+	delete(b.sessions, session)
 }
 
 // HandleNewMessage satisfies tg.NewMessageHandler: it routes a DM/basic-group
@@ -222,6 +219,32 @@ func (b *SubscriptionBroker) Listen(peer InputPeer) Listener {
 	set[wake] = struct{}{}
 
 	return Listener{Signal: wake, Stop: func() { b.stopListening(key, wake) }}
+}
+
+// drop removes a session from a URI's subscribers, and the URI's watch with its
+// last subscriber. The caller must hold b.mu.
+func (b *SubscriptionBroker) drop(session any, uri string) {
+	subs, ok := b.subscribers[uri]
+	if !ok {
+		return
+	}
+
+	if _, ok := subs[session]; !ok {
+		return
+	}
+
+	delete(subs, session)
+
+	if len(subs) > 0 {
+		return
+	}
+
+	delete(b.subscribers, uri)
+
+	if key, ok := b.owner[uri]; ok {
+		b.detach(key, uri)
+		delete(b.owner, uri)
+	}
 }
 
 // attach adds a URI to a peer's trigger set. The caller must hold b.mu.

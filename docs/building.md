@@ -53,3 +53,5 @@ Point each client at the running daemon over HTTP instead of spawning its own pr
 ```bash
 claude mcp add --transport http mcp-tg http://127.0.0.1:8787 --scope user
 ```
+
+The daemon closes a session that sends no request for an hour, and the next request on it gets `404 session not found`. The client is expected to start a new session and retry; recent Claude Code releases do, but older ones did not, and a resource read can still fail once. When a client does not recover by itself, reconnect it by hand (`/mcp` in Claude Code).

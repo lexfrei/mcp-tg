@@ -42,6 +42,30 @@ func postSession(handler http.Handler, sessionID, body string) *httptest.Respons
 	return rec
 }
 
+func deleteSession(handler http.Handler, sessionID string) {
+	req := httptest.NewRequestWithContext(context.Background(), http.MethodDelete, "/", http.NoBody)
+	req.Header.Set("Mcp-Session-Id", sessionID)
+	req.Header.Set("Mcp-Protocol-Version", sessionTestProtocol)
+	handler.ServeHTTP(httptest.NewRecorder(), req)
+}
+
+func openSession(t *testing.T, handler http.Handler) string {
+	t.Helper()
+
+	initRec := postSession(handler, "", sessionTestInit)
+	sessionID := initRec.Header().Get("Mcp-Session-Id")
+
+	if initRec.Code != http.StatusOK || sessionID == "" {
+		t.Fatalf("initialize: status %d, session id %q", initRec.Code, sessionID)
+	}
+
+	if rec := postSession(handler, sessionID, sessionTestInitialized); rec.Code != http.StatusAccepted {
+		t.Fatalf("initialized: status %d, want %d", rec.Code, http.StatusAccepted)
+	}
+
+	return sessionID
+}
+
 // TestNewHTTPHandler_ClosesIdleSessionsAfterTheTimeout drives the handler
 // newHTTPHandler builds on a fake clock: a request resets the idle timer,
 // and a session idle for longer than httpSessionTimeout answers 404.
@@ -49,23 +73,10 @@ func TestNewHTTPHandler_ClosesIdleSessionsAfterTheTimeout(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		server := mcp.NewServer(&mcp.Implementation{Name: "mcp-tg", Version: "test"}, nil)
 		handler := newHTTPHandler(server)
-
-		initRec := postSession(handler, "", sessionTestInit)
-		sessionID := initRec.Header().Get("Mcp-Session-Id")
-
-		if initRec.Code != http.StatusOK || sessionID == "" {
-			t.Fatalf("initialize: status %d, session id %q", initRec.Code, sessionID)
-		}
-
-		if rec := postSession(handler, sessionID, sessionTestInitialized); rec.Code != http.StatusAccepted {
-			t.Fatalf("initialized: status %d, want %d", rec.Code, http.StatusAccepted)
-		}
+		sessionID := openSession(t, handler)
 
 		defer func() {
-			req := httptest.NewRequestWithContext(context.Background(), http.MethodDelete, "/", http.NoBody)
-			req.Header.Set("Mcp-Session-Id", sessionID)
-			req.Header.Set("Mcp-Protocol-Version", sessionTestProtocol)
-			handler.ServeHTTP(httptest.NewRecorder(), req)
+			deleteSession(handler, sessionID)
 			synctest.Wait()
 		}()
 

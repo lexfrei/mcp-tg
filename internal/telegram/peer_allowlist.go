@@ -72,7 +72,12 @@ func NewPeerAllowlist(client PagedClient, entries []string) *PeerAllowlist {
 // ResolvePeer resolves identifier and refuses it unless it is on the list.
 // A numeric identifier is checked before any network call.
 func (list *PeerAllowlist) ResolvePeer(ctx context.Context, identifier string) (InputPeer, error) {
-	numID, parseErr := strconv.ParseInt(strings.TrimSpace(identifier), 10, 64)
+	identifier = strings.TrimSpace(identifier)
+	if hash := extractInviteHash(normalizePeerIdentifier(identifier)); hash != "" && !list.inviteListed(hash) {
+		return InputPeer{}, errors.Wrapf(ErrPeerNotAllowed, "peer %q", identifier)
+	}
+
+	numID, parseErr := strconv.ParseInt(identifier, 10, 64)
 	if parseErr == nil {
 		allowed, err := list.Allows(ctx, resolveByID(numID))
 		if err != nil {
@@ -415,6 +420,19 @@ func (*PeerAllowlist) GetPrivacy(context.Context, string) (*PrivacySetting, erro
 // folder's chats.
 func (*PeerAllowlist) SetPrivacy(context.Context, *PrivacyUpdate) error {
 	return ErrAccountWideDisabled
+}
+
+// inviteListed compares invite hashes without a network call. An unlisted
+// invite is rejected before the wrapped resolver can reveal its validity or
+// whether the account already joined the chat.
+func (list *PeerAllowlist) inviteListed(hash string) bool {
+	for _, entry := range list.entries {
+		if extractInviteHash(normalizePeerIdentifier(strings.TrimSpace(entry))) == hash {
+			return true
+		}
+	}
+
+	return false
 }
 
 // walkDialogs reads source pages into walk until the requested page fills,

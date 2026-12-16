@@ -377,6 +377,34 @@ func TestPeerAllowlist_HidesAnUnlistedDefaultSendAs(t *testing.T) {
 	}
 }
 
+func TestPeerAllowlist_ResolvePeerRejectsAnUnlistedInviteBeforeResolving(t *testing.T) {
+	for _, identifier := range []string{"https://t.me/+secret", "https://t.me/joinchat/secret"} {
+		fake := newAllowlistFake()
+		fake.usernames[identifier] = InputPeer{Type: PeerUser, ID: 999, AccessHash: 3}
+		list := NewPeerAllowlist(fake, []string{"@friend"})
+
+		_, err := list.ResolvePeer(context.Background(), identifier)
+		if !errors.Is(err, ErrPeerNotAllowed) {
+			t.Errorf("ResolvePeer(%q) error = %v, want ErrPeerNotAllowed", identifier, err)
+		}
+		if len(fake.resolved) != 0 {
+			t.Errorf("ResolvePeer(%q) called the wrapped resolver %v, want no invite check", identifier, fake.resolved)
+		}
+	}
+}
+
+func TestPeerAllowlist_ResolvePeerAllowsTheListedInviteHash(t *testing.T) {
+	fake := newAllowlistFake()
+	fake.usernames["https://t.me/+friend"] = InputPeer{Type: PeerUser, ID: 100, AccessHash: 1}
+	fake.usernames["t.me/+friend"] = InputPeer{Type: PeerUser, ID: 100, AccessHash: 1}
+	list := NewPeerAllowlist(fake, []string{"t.me/+friend"})
+
+	peer, err := list.ResolvePeer(context.Background(), "https://t.me/+friend")
+	if err != nil || peer.ID != 100 {
+		t.Errorf("peer = %+v, err = %v; want the listed user 100", peer, err)
+	}
+}
+
 // Resetting a chat's default send-as identity (a nil sendAs) makes the
 // account itself the identity, which GetSendAs hides unless the account's
 // own ID is listed; the reset must follow the same rule.

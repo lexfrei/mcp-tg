@@ -79,8 +79,8 @@ type DialogClient interface {
 // ContactClient handles contact operations.
 type ContactClient interface {
 	GetContact(ctx context.Context, peer InputPeer) (*User, error)
-	SearchContacts(ctx context.Context, query string, limit int) ([]User, error)
-	GetBlockedContacts(ctx context.Context, limit int) ([]User, error)
+	SearchContacts(ctx context.Context, query string, limit int) (ContactPage, error)
+	GetBlockedContacts(ctx context.Context, offset, limit int) (ContactPage, error)
 	GetContactStatuses(ctx context.Context) ([]ContactStatus, error)
 	AddContact(ctx context.Context, peer InputPeer, firstName, lastName, phone string) error
 	DeleteContact(ctx context.Context, peer InputPeer) error

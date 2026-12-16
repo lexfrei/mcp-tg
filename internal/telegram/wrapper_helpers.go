@@ -1633,6 +1633,21 @@ func extractBlockedUsers(
 	return users
 }
 
+func blockedContactPage(result tg.ContactsBlockedClass, offset int) ContactPage {
+	users := extractBlockedUsers(result)
+
+	switch res := result.(type) {
+	case *tg.ContactsBlocked:
+		return ContactPage{Users: users, NextOffset: offset + len(res.Blocked)}
+	case *tg.ContactsBlockedSlice:
+		next := offset + len(res.Blocked)
+
+		return ContactPage{Users: users, HasMore: next < res.Count, NextOffset: next}
+	default:
+		return ContactPage{Users: users, NextOffset: offset}
+	}
+}
+
 func extractReactionUsers(
 	result *tg.MessagesMessageReactionsList,
 ) []ReactionUser {

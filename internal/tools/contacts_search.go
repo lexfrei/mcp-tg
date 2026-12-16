@@ -43,11 +43,13 @@ func NewContactsSearchHandler(client telegram.Client) mcp.ToolHandlerFor[Contact
 				validationErr(limitErr)
 		}
 
-		users, err := client.SearchContacts(ctx, params.Query, limit)
+		page, err := client.SearchContacts(ctx, params.Query, limit)
 		if err != nil {
 			return &mcp.CallToolResult{IsError: true}, ContactsSearchResult{},
 				telegramErr("failed to search contacts", err)
 		}
+
+		users := page.Users
 
 		var buf strings.Builder
 
@@ -57,7 +59,7 @@ func NewContactsSearchHandler(client telegram.Client) mcp.ToolHandlerFor[Contact
 
 		return nil, ContactsSearchResult{
 			Count:   len(users),
-			HasMore: hasMorePage(len(users), limit),
+			HasMore: page.HasMore,
 			Users:   usersToItems(users),
 			Output:  buf.String(),
 		}, nil
@@ -69,7 +71,8 @@ func ContactsSearchTool() *mcp.Tool {
 	return &mcp.Tool{
 		Name: "tg_contacts_search",
 		Description: "Search Telegram contacts by query. Only users are returned; " +
-			"tg_chats_search_public covers public chats, channels and bots as well",
+			"tg_chats_search_public covers public chats, channels and bots as well. " +
+			"Contact search has no offset: when hasMore is true, narrow the query",
 		Annotations: readOnlyAnnotations(),
 	}
 }

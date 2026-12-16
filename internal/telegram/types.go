@@ -271,6 +271,15 @@ type ReactionUser struct {
 	Emoji    string   `json:"emoji"`
 }
 
+// ContactPage is one source page of contact results. HasMore describes the
+// source, before any client-side filtering. NextOffset is the blocked-list
+// cursor; contact search has no offset and leaves it zero.
+type ContactPage struct {
+	Users      []User
+	HasMore    bool
+	NextOffset int
+}
+
 // ContactStatus represents the online status of a contact.
 type ContactStatus struct {
 	UserID   int64  `json:"userId"`

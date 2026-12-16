@@ -1226,13 +1226,13 @@ func (w *Wrapper) GetContact(ctx context.Context, peer InputPeer) (*User, error)
 }
 
 // SearchContacts searches contacts by query.
-func (w *Wrapper) SearchContacts(ctx context.Context, query string, limit int) ([]User, error) {
+func (w *Wrapper) SearchContacts(ctx context.Context, query string, limit int) (ContactPage, error) {
 	result, err := w.api.ContactsSearch(ctx, &tg.ContactsSearchRequest{
 		Q:     query,
 		Limit: limit,
 	})
 	if err != nil {
-		return nil, errors.Wrap(err, "searching contacts")
+		return ContactPage{}, errors.Wrap(err, "searching contacts")
 	}
 
 	users := make([]User, 0, len(result.Users))
@@ -1243,7 +1243,14 @@ func (w *Wrapper) SearchContacts(ctx context.Context, query string, limit int) (
 		}
 	}
 
-	return users, nil
+	effectiveLimit := limit
+	if effectiveLimit <= 0 {
+		effectiveLimit = defaultLimit
+	}
+
+	// The raw page decides, not what survived conversion: a dropped
+	// UserEmpty still filled a slot the server returned.
+	return ContactPage{Users: users, HasMore: len(result.Users) >= effectiveLimit}, nil
 }
 
 // GetUser returns user info by peer.
@@ -1875,23 +1882,23 @@ func buildSearchGlobalRequest(query string, opts *SearchGlobalOpts) (*tg.Message
 	return req, nil
 }
 
-// GetBlockedContacts returns a list of blocked users.
+// GetBlockedContacts returns a page of blocked users starting at offset.
 func (w *Wrapper) GetBlockedContacts(
-	ctx context.Context, limit int,
-) ([]User, error) {
+	ctx context.Context, offset, limit int,
+) (ContactPage, error) {
 	if limit <= 0 {
 		limit = defaultLimit
 	}
 
 	result, err := w.api.ContactsGetBlocked(
 		ctx,
-		&tg.ContactsGetBlockedRequest{Limit: limit},
+		&tg.ContactsGetBlockedRequest{Offset: offset, Limit: limit},
 	)
 	if err != nil {
-		return nil, errors.Wrap(err, "getting blocked contacts")
+		return ContactPage{}, errors.Wrap(err, "getting blocked contacts")
 	}
 
-	return extractBlockedUsers(result), nil
+	return blockedContactPage(result, offset), nil
 }
 
 // GetReactions returns users who reacted to a message.

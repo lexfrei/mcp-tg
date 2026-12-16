@@ -22,6 +22,9 @@ type allowlistFake struct {
 	failOnce       map[string]bool
 	sendAs         []SendAsOption
 	contactUsers   []User
+	contactHasMore bool
+	blockedPages   []ContactPage
+	blockedOffsets []int
 	statuses       []ContactStatus
 	publicChats    []PeerInfo
 	group          GroupInfo
@@ -83,12 +86,20 @@ func (fake *allowlistFake) SetDefaultSendAs(context.Context, InputPeer, *InputPe
 	return nil
 }
 
-func (fake *allowlistFake) SearchContacts(context.Context, string, int) ([]User, error) {
-	return fake.contactUsers, nil
+func (fake *allowlistFake) SearchContacts(context.Context, string, int) (ContactPage, error) {
+	return ContactPage{Users: fake.contactUsers, HasMore: fake.contactHasMore}, nil
 }
 
-func (fake *allowlistFake) GetBlockedContacts(context.Context, int) ([]User, error) {
-	return fake.contactUsers, nil
+func (fake *allowlistFake) GetBlockedContacts(_ context.Context, offset, _ int) (ContactPage, error) {
+	fake.blockedOffsets = append(fake.blockedOffsets, offset)
+	if len(fake.blockedPages) > 0 {
+		page := fake.blockedPages[0]
+		fake.blockedPages = fake.blockedPages[1:]
+
+		return page, nil
+	}
+
+	return ContactPage{Users: fake.contactUsers, HasMore: fake.contactHasMore}, nil
 }
 
 func (fake *allowlistFake) GetContactStatuses(context.Context) ([]ContactStatus, error) {
@@ -437,9 +448,17 @@ func TestPeerAllowlist_FiltersContactListings(t *testing.T) {
 	list := NewPeerAllowlist(fake, []string{"@friend"})
 
 	for name, call := range map[string]func() ([]User, error){
-		"SearchContacts":     func() ([]User, error) { return list.SearchContacts(context.Background(), "x", 10) },
-		"ListContacts":       func() ([]User, error) { return list.ListContacts(context.Background()) },
-		"GetBlockedContacts": func() ([]User, error) { return list.GetBlockedContacts(context.Background(), 10) },
+		"SearchContacts": func() ([]User, error) {
+			page, err := list.SearchContacts(context.Background(), "x", 10)
+
+			return page.Users, err
+		},
+		"ListContacts": func() ([]User, error) { return list.ListContacts(context.Background()) },
+		"GetBlockedContacts": func() ([]User, error) {
+			page, err := list.GetBlockedContacts(context.Background(), 0, 10)
+
+			return page.Users, err
+		},
 	} {
 		users, err := call()
 		if err != nil || len(users) != 1 || users[0].ID != 100 {
@@ -450,6 +469,80 @@ func TestPeerAllowlist_FiltersContactListings(t *testing.T) {
 	statuses, err := list.GetContactStatuses(context.Background())
 	if err != nil || len(statuses) != 1 || statuses[0].UserID != 100 {
 		t.Errorf("GetContactStatuses = %+v, %v; want only user 100", statuses, err)
+	}
+}
+
+func TestPeerAllowlist_SearchContactsPreservesSourceHasMore(t *testing.T) {
+	fake := newAllowlistFake()
+	fake.contactUsers = []User{{ID: 100}}
+	fake.contactHasMore = true
+	list := NewPeerAllowlist(fake, []string{"@friend"})
+
+	page, err := list.SearchContacts(context.Background(), "friend", 2)
+	if err != nil || len(page.Users) != 1 || !page.HasMore {
+		t.Errorf("page = %+v, err = %v; want one allowed user with more source matches", page, err)
+	}
+}
+
+func TestPeerAllowlist_BlockedContactsReadsPastFilteredPages(t *testing.T) {
+	fake := newAllowlistFake()
+	fake.blockedPages = []ContactPage{
+		{Users: []User{{ID: 999}, {ID: 999}}, HasMore: true, NextOffset: 2},
+		{Users: []User{{ID: 100}}, NextOffset: 3},
+	}
+	list := NewPeerAllowlist(fake, []string{"@friend"})
+
+	page, err := list.GetBlockedContacts(context.Background(), 0, 2)
+	if err != nil || len(page.Users) != 1 || page.Users[0].ID != 100 || page.HasMore {
+		t.Errorf("page = %+v, err = %v; want user 100 from the second page and no more", page, err)
+	}
+	if len(fake.blockedOffsets) != 2 || fake.blockedOffsets[0] != 0 || fake.blockedOffsets[1] != 2 {
+		t.Errorf("offsets = %v, want [0 2]", fake.blockedOffsets)
+	}
+}
+
+func TestPeerAllowlist_BlockedContactsStopsAtLimitWithSourceRemaining(t *testing.T) {
+	fake := newAllowlistFake()
+	fake.blockedPages = []ContactPage{{Users: []User{{ID: 100}}, HasMore: true, NextOffset: 2}}
+	list := NewPeerAllowlist(fake, []string{"@friend"})
+
+	page, err := list.GetBlockedContacts(context.Background(), 0, 1)
+	if err != nil || len(page.Users) != 1 || !page.HasMore || page.NextOffset != 2 {
+		t.Errorf("page = %+v, err = %v; want the filled page with source remaining", page, err)
+	}
+	if len(fake.blockedOffsets) != 1 {
+		t.Errorf("offsets = %v, want only the first source page", fake.blockedOffsets)
+	}
+}
+
+func TestPeerAllowlist_BlockedContactsStopsOnAStuckCursor(t *testing.T) {
+	fake := newAllowlistFake()
+	fake.blockedPages = []ContactPage{{Users: []User{{ID: 999}}, HasMore: true, NextOffset: 0}}
+	list := NewPeerAllowlist(fake, []string{"@friend"})
+
+	page, err := list.GetBlockedContacts(context.Background(), 0, 1)
+	if err != nil || len(page.Users) != 0 || !page.HasMore {
+		t.Errorf("page = %+v, err = %v; want no allowed users with more source rows", page, err)
+	}
+	if len(fake.blockedOffsets) != 1 {
+		t.Errorf("offsets = %v, want a stop after one stationary cursor", fake.blockedOffsets)
+	}
+}
+
+func TestPeerAllowlist_BlockedContactsStopsAtThePageCap(t *testing.T) {
+	fake := newAllowlistFake()
+	fake.blockedPages = make([]ContactPage, allowlistContactsMaxPages)
+	for idx := range fake.blockedPages {
+		fake.blockedPages[idx] = ContactPage{Users: []User{{ID: 999}}, HasMore: true, NextOffset: idx + 1}
+	}
+	list := NewPeerAllowlist(fake, []string{"@friend"})
+
+	page, err := list.GetBlockedContacts(context.Background(), 0, 1)
+	if err != nil || len(page.Users) != 0 || !page.HasMore || page.NextOffset != allowlistContactsMaxPages {
+		t.Errorf("page = %+v, err = %v; want an empty page with more after the cap", page, err)
+	}
+	if len(fake.blockedOffsets) != allowlistContactsMaxPages {
+		t.Errorf("requests = %d, want %d", len(fake.blockedOffsets), allowlistContactsMaxPages)
 	}
 }
 

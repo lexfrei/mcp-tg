@@ -126,6 +126,10 @@ const allowlistDialogsPage = 100
 // at all, costs a bounded scan: the walk stops after 5000 dialogs.
 const allowlistDialogsMaxPages = 50
 
+// allowlistContactsMaxPages bounds a filtered blocked-list scan to the same
+// 50-source-page budget as a dialog walk.
+const allowlistContactsMaxPages = 50
+
 // dialogWalk is one GetDialogs call in progress.
 type dialogWalk struct {
 	limit    int
@@ -173,14 +177,22 @@ func (list *PeerAllowlist) GetDialogsResult(ctx context.Context, opts DialogOpts
 	return DialogResult{Dialogs: walk.kept, HasMore: more}, nil
 }
 
-// SearchContacts returns only the matching contacts on the list.
-func (list *PeerAllowlist) SearchContacts(ctx context.Context, query string, limit int) ([]User, error) {
-	users, err := list.Client.SearchContacts(ctx, query, limit)
+// SearchContacts returns only the matching contacts on the list, preserving
+// whether the unfiltered source page may have more matches.
+func (list *PeerAllowlist) SearchContacts(ctx context.Context, query string, limit int) (ContactPage, error) {
+	page, err := list.Client.SearchContacts(ctx, query, limit)
 	if err != nil {
-		return nil, errors.Wrap(err, "searching contacts")
+		return ContactPage{}, errors.Wrap(err, "searching contacts")
 	}
 
-	return filterAllowed(ctx, list, users, userPeer)
+	users, err := filterAllowed(ctx, list, page.Users, userPeer)
+	if err != nil {
+		return ContactPage{}, err
+	}
+
+	page.Users = users
+
+	return page, nil
 }
 
 // ListContacts returns only the contacts on the list.
@@ -203,14 +215,40 @@ func (list *PeerAllowlist) SearchPublic(ctx context.Context, query string, limit
 	return filterAllowed(ctx, list, chats, func(info *PeerInfo) InputPeer { return info.Peer })
 }
 
-// GetBlockedContacts returns only the blocked users on the list.
-func (list *PeerAllowlist) GetBlockedContacts(ctx context.Context, limit int) ([]User, error) {
-	users, err := list.Client.GetBlockedContacts(ctx, limit)
-	if err != nil {
-		return nil, errors.Wrap(err, "listing blocked users")
+// GetBlockedContacts returns only blocked users on the list, reading past
+// filtered pages until the requested page fills or the source runs out.
+func (list *PeerAllowlist) GetBlockedContacts(ctx context.Context, offset, limit int) (ContactPage, error) {
+	if limit <= 0 {
+		limit = defaultLimit
 	}
 
-	return filterAllowed(ctx, list, users, userPeer)
+	var kept []User
+
+	next := offset
+
+	for range allowlistContactsMaxPages {
+		want := min(defaultLimit, limit-len(kept))
+
+		page, err := list.Client.GetBlockedContacts(ctx, next, want)
+		if err != nil {
+			return ContactPage{}, errors.Wrap(err, "listing blocked users")
+		}
+
+		allowed, err := filterAllowed(ctx, list, page.Users, userPeer)
+		if err != nil {
+			return ContactPage{}, err
+		}
+
+		kept = append(kept, allowed...)
+
+		if len(kept) == limit || !page.HasMore || page.NextOffset <= next {
+			return ContactPage{Users: kept, HasMore: page.HasMore, NextOffset: page.NextOffset}, nil
+		}
+
+		next = page.NextOffset
+	}
+
+	return ContactPage{Users: kept, HasMore: true, NextOffset: next}, nil
 }
 
 // GetContactStatuses returns only the statuses of contacts on the list.

@@ -40,12 +40,14 @@ func NewContactsListBlockedHandler(
 				validationErr(limitErr)
 		}
 
-		users, err := client.GetBlockedContacts(ctx, limit)
+		page, err := client.GetBlockedContacts(ctx, 0, limit)
 		if err != nil {
 			return &mcp.CallToolResult{IsError: true},
 				ContactsListBlockedResult{},
 				telegramErr("failed to get blocked contacts", err)
 		}
+
+		users := page.Users
 
 		var buf strings.Builder
 
@@ -55,7 +57,7 @@ func NewContactsListBlockedHandler(
 
 		return nil, ContactsListBlockedResult{
 			Count:   len(users),
-			HasMore: hasMorePage(len(users), limit),
+			HasMore: page.HasMore,
 			Users:   usersToItems(users),
 			Output:  buf.String(),
 		}, nil

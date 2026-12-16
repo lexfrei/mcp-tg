@@ -87,15 +87,29 @@ func resolveWatchedPeer(
 
 // newSubscribeHandler returns the MCP SubscribeHandler: it registers a broker
 // watch on the subscribed chat so later messages there fire a resources/updated
-// notification for the exact URI.
+// notification for the exact URI. A session's first watch also starts the one
+// goroutine that prunes the session's watches when it closes.
 func newSubscribeHandler(
 	client tgclient.Client, broker *tgclient.SubscriptionBroker,
 ) func(context.Context, *mcp.SubscribeRequest) error {
 	return func(ctx context.Context, req *mcp.SubscribeRequest) error {
 		return resolveWatchedPeer(ctx, client, req.Params.URI, func(peer tgclient.InputPeer) {
-			broker.Watch(req.Session, peer, req.Params.URI)
+			if broker.Watch(req.Session, peer, req.Params.URI) {
+				go pruneWhenClosed(broker, req.Session)
+			}
 		})
 	}
+}
+
+// pruneWhenClosed drops a session's watches once its connection has closed: the
+// SDK calls the UnsubscribeHandler for a resources/subscribe only on an explicit
+// unsubscribe, so a session that ends without one would keep them. Wait returns
+// only after every request the session had in flight has finished, so a
+// subscribe racing the close has registered its watch by then.
+func pruneWhenClosed(broker *tgclient.SubscriptionBroker, session *mcp.ServerSession) {
+	_ = session.Wait()
+
+	broker.UnwatchSession(session)
 }
 
 // newUnsubscribeHandler drops this session's watch on a URI. It needs no client

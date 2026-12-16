@@ -316,8 +316,8 @@ func TestSubscriptionBroker_UnmatchedUnwatchCannotDropAnothersWatch(t *testing.T
 }
 
 // TestSubscriptionBroker_UnwatchUnknownIsSafe pins that an Unwatch with no
-// matching Watch (the disconnect-drift edge, or a never-watched URI) neither
-// panics nor removes anything.
+// matching Watch (a never-watched URI, or a repeated unwatch) neither panics nor
+// removes anything.
 func TestSubscriptionBroker_UnwatchUnknownIsSafe(t *testing.T) {
 	updater := &fakeUpdater{}
 	broker := NewSubscriptionBroker()
@@ -338,10 +338,10 @@ func TestSubscriptionBroker_UnwatchUnknownIsSafe(t *testing.T) {
 }
 
 // TestSubscriptionBroker_URIReassignedToNewPeerEvictsOld pins the single-owner
-// invariant: when a URI is left stale under one peer (drift) and then watched for
-// a different peer — the same @username reassigned to another chat — the old
-// mapping is evicted, so a message in the OLD chat does not fire the URI now
-// aimed at the NEW subscribers.
+// invariant: when a URI still points at one peer from an earlier subscribe and is
+// then watched for a different peer — the same @username reassigned to another
+// chat — the old mapping is evicted, so a message in the OLD chat does not fire
+// the URI now aimed at the NEW subscribers.
 func TestSubscriptionBroker_URIReassignedToNewPeerEvictsOld(t *testing.T) {
 	updater := &fakeUpdater{}
 	broker := NewSubscriptionBroker()
@@ -488,11 +488,10 @@ func TestSubscriptionBroker_DispatchAttemptsAllURIsAndReturnsError(t *testing.T)
 	}
 }
 
-// TestSubscriptionBroker_AbandonedSessionLingers pins the documented drift: a
-// session that is never Unwatched (the abnormal-disconnect edge, since the SDK
-// does not call UnsubscribeHandler on disconnect) keeps its entry — the URI is
-// never pruned and keeps firing, and owner/peerURIs stay populated. This is the
-// leak the docs warn about; it is cleared only by a process restart.
+// TestSubscriptionBroker_AbandonedSessionLingers pins that the broker never
+// expires a session on its own: until Unwatch or UnwatchSession, the entry stays
+// in every index and keeps firing. Removing a session that ended is the
+// caller's job, since only the caller can tell that it has.
 func TestSubscriptionBroker_AbandonedSessionLingers(t *testing.T) {
 	updater := &fakeUpdater{}
 	broker := NewSubscriptionBroker()
@@ -511,7 +510,7 @@ func TestSubscriptionBroker_AbandonedSessionLingers(t *testing.T) {
 		t.Fatalf("abandoned watch stopped firing: notifications = %v, want 2", got)
 	}
 
-	// And the entry is still present in every index (the leak, until restart).
+	// And the entry is still present in every index.
 	broker.mu.Lock()
 	_, sub := broker.subscribers[uri]
 	_, own := broker.owner[uri]
@@ -523,9 +522,107 @@ func TestSubscriptionBroker_AbandonedSessionLingers(t *testing.T) {
 	}
 }
 
-// TestSubscriptionBroker_ConcurrentAccess drives Watch, Unwatch and both handler
-// paths from many goroutines so the race detector can prove the broker's locking
-// is sound.
+// TestSubscriptionBroker_UnwatchSessionDropsOnlyThatSession pins the prune
+// that runs when a session ends: every URI the session watched loses it, a URI
+// left with no subscriber leaves owner and peerURIs too, and a URI another
+// session still watches keeps firing for it.
+func TestSubscriptionBroker_UnwatchSessionDropsOnlyThatSession(t *testing.T) {
+	updater := &fakeUpdater{}
+	broker := NewSubscriptionBroker()
+	broker.SetNotifier(updater)
+
+	const (
+		shared = "tg://chat/42/messages"
+		solo   = "tg://chat/43/messages"
+	)
+
+	soloKey := subscriptionKey{peerType: PeerUser, peerID: 43}
+
+	broker.Watch(sessA, InputPeer{Type: PeerUser, ID: 42}, shared)
+	broker.Watch(sessB, InputPeer{Type: PeerUser, ID: 42}, shared)
+	broker.Watch(sessA, InputPeer{Type: PeerUser, ID: 43}, solo)
+
+	broker.UnwatchSession(sessA)
+
+	fireMessage(t, broker, newMessageUpdate(&tg.PeerUser{UserID: 42}))
+	fireMessage(t, broker, newMessageUpdate(&tg.PeerUser{UserID: 43}))
+
+	if got := updater.snapshot(); len(got) != 1 || got[0] != shared {
+		t.Fatalf("notifications = %v, want only %q", got, shared)
+	}
+
+	broker.mu.Lock()
+	defer broker.mu.Unlock()
+
+	if _, ok := broker.subscribers[shared][sessA]; ok {
+		t.Errorf("pruned session still subscribed to %q", shared)
+	}
+
+	if _, ok := broker.subscribers[shared][sessB]; !ok {
+		t.Errorf("the other session lost %q", shared)
+	}
+
+	_, sub := broker.subscribers[solo]
+	_, own := broker.owner[solo]
+	_, pu := broker.peerURIs[soloKey]
+
+	if sub || own || pu {
+		t.Errorf("%q not cleaned: subscribers=%v owner=%v peerURIs=%v, want none", solo, sub, own, pu)
+	}
+
+	if _, ok := broker.sessions[sessA]; ok {
+		t.Error("pruned session is still tracked")
+	}
+}
+
+// TestSubscriptionBroker_WatchReportsASessionOnce pins the signal the
+// subscribe handler starts its one waiter per session on: Watch reports true
+// for the first watch of a session and false for every later one, including
+// after the session unwatched everything, until UnwatchSession forgets it. A
+// Watch that lands after the prune reports true again, so it gets a waiter of
+// its own instead of leaving an entry nothing removes.
+func TestSubscriptionBroker_WatchReportsASessionOnce(t *testing.T) {
+	broker := NewSubscriptionBroker()
+	peer := InputPeer{Type: PeerUser, ID: 42}
+
+	const (
+		uri1 = "tg://chat/42/messages"
+		uri2 = "tg://chat/@x/messages"
+	)
+
+	steps := []struct {
+		name string
+		call func() bool
+		want bool
+	}{
+		{"zero peer", func() bool { return broker.Watch(sessA, InputPeer{}, uri1) }, false},
+		{"first watch", func() bool { return broker.Watch(sessA, peer, uri1) }, true},
+		{"same URI again", func() bool { return broker.Watch(sessA, peer, uri1) }, false},
+		{"second URI", func() bool { return broker.Watch(sessA, peer, uri2) }, false},
+		{"other session", func() bool { return broker.Watch(sessB, peer, uri1) }, true},
+		{"after unwatching all", func() bool {
+			broker.Unwatch(sessA, uri1)
+			broker.Unwatch(sessA, uri2)
+
+			return broker.Watch(sessA, peer, uri1)
+		}, false},
+		{"after the prune", func() bool {
+			broker.UnwatchSession(sessA)
+
+			return broker.Watch(sessA, peer, uri1)
+		}, true},
+	}
+
+	for _, step := range steps {
+		if got := step.call(); got != step.want {
+			t.Fatalf("%s: Watch = %v, want %v", step.name, got, step.want)
+		}
+	}
+}
+
+// TestSubscriptionBroker_ConcurrentAccess drives Watch, Unwatch, UnwatchSession
+// and both handler paths from many goroutines so the race detector can prove the
+// broker's locking is sound.
 func TestSubscriptionBroker_ConcurrentAccess(t *testing.T) {
 	updater := &fakeUpdater{}
 	broker := NewSubscriptionBroker()
@@ -551,6 +648,8 @@ func TestSubscriptionBroker_ConcurrentAccess(t *testing.T) {
 				context.Background(), tg.Entities{}, newChannelMessageUpdate(&tg.PeerChannel{ChannelID: peer.ID}),
 			)
 			broker.Unwatch(session, uri)
+			broker.Watch(session, peer, uri)
+			broker.UnwatchSession(session)
 		}(i)
 	}
 

@@ -93,3 +93,13 @@ func TestInputSchemaWithEnum_UnknownPropertyPanics(t *testing.T) {
 
 	inputSchemaWithEnum[MessagesSendParams]("noSuchField", parseModeEnum())
 }
+
+func TestWithDefault_UnknownPropertyPanics(t *testing.T) {
+	defer func() {
+		if recover() == nil {
+			t.Error("expected a panic for an unknown property name")
+		}
+	}()
+
+	withDefault(inputSchemaWithEnum[MessagesSendParams]("parseMode", parseModeEnum()), "noSuchField", true)
+}

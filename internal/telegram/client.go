@@ -39,7 +39,7 @@ type MessageClient interface {
 	GetReactions(ctx context.Context, peer InputPeer, msgID int, limit int) ([]ReactionUser, error)
 	TranscribeAudio(ctx context.Context, peer InputPeer, msgID int, wait time.Duration) (*Transcription, error)
 	SendMessage(ctx context.Context, peer InputPeer, text string, opts SendOpts) (*Message, error)
-	EditMessage(ctx context.Context, peer InputPeer, msgID int, text string, parseMode string) (*Message, error)
+	EditMessage(ctx context.Context, peer InputPeer, msgID int, text string, parseMode string, noWebpage bool) (*Message, error)
 	DeleteMessages(ctx context.Context, peer InputPeer, ids []int, revoke bool) error
 	DeleteScheduledMessages(ctx context.Context, peer InputPeer, ids []int) (int, error)
 	DeleteHistory(ctx context.Context, peer InputPeer, revoke bool) error

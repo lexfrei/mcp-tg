@@ -15,6 +15,8 @@ type MessagesEditParams struct {
 	Text      string `json:"text"      jsonschema:"New message text"`
 	ParseMode string `json:"parseMode" jsonschema:"'plain' (no formatting) or 'commonmark' (CommonMark subset)"`
 
+	NoWebpage *bool `json:"noWebpage,omitempty" jsonschema:"Suppress the link preview, dropping any it had (default true; pass false for one)"`
+
 	// AllowRawMarkdown skips the plain-mode markdown lint.
 	AllowRawMarkdown *bool `json:"allowRawMarkdown,omitempty" jsonschema:"Send markdown-looking characters literally in plain mode"`
 }
@@ -47,7 +49,9 @@ func NewMessagesEditHandler(client telegram.Client) mcp.ToolHandlerFor[MessagesE
 				telegramErr("failed to resolve peer", err)
 		}
 
-		msg, err := client.EditMessage(ctx, peer, params.MessageID, params.Text, normalizeParseMode(params.ParseMode))
+		msg, err := client.EditMessage(
+			ctx, peer, params.MessageID, params.Text, normalizeParseMode(params.ParseMode), noWebpageOrDefault(params.NoWebpage),
+		)
 		if err != nil {
 			return &mcp.CallToolResult{IsError: true}, MessagesEditResult{},
 				telegramErr("failed to edit message", err)
@@ -97,7 +101,8 @@ func MessagesEditTool() *mcp.Tool {
 		Name: "tg_messages_edit",
 		Description: "Edit an existing message in a Telegram chat " +
 			"(parseMode is required: 'plain' or 'commonmark')",
-		InputSchema: inputSchemaWithEnum[MessagesEditParams]("parseMode", parseModeEnum()),
+		InputSchema: withDefault(
+			inputSchemaWithEnum[MessagesEditParams]("parseMode", parseModeEnum()), "noWebpage", defaultNoWebpage),
 		Annotations: idempotentAnnotations(),
 	}
 }

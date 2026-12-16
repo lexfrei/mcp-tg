@@ -12,7 +12,7 @@ import (
 )
 
 func noWebpageTools() []string {
-	return []string{"tg_messages_send"}
+	return []string{"tg_messages_send", "tg_messages_edit"}
 }
 
 // The default lives in two places, the schema an MCP client reads and the
@@ -85,11 +85,20 @@ func (p *previewRecorder) SendMessage(
 	return &tgclient.Message{ID: 1}, nil
 }
 
+func (p *previewRecorder) EditMessage(
+	_ context.Context, _ tgclient.InputPeer, msgID int, _, _ string, noWebpage bool,
+) (*tgclient.Message, error) {
+	p.noWebpage = &noWebpage
+
+	return &tgclient.Message{ID: msgID}, nil
+}
+
 // Runs every value through the SDK's own default filling and decoding:
 // a missing key and a JSON null take different paths to the handler.
 func TestNoWebpage_SDKAndHandlerAgree(t *testing.T) {
 	baseArgs := map[string]map[string]any{
 		"tg_messages_send": {"peer": "@x", "text": "see https://example.com", "parseMode": "plain"},
+		"tg_messages_edit": {"peer": "@x", "messageId": 1, "text": "see https://example.com", "parseMode": "plain"},
 	}
 
 	cases := []struct {

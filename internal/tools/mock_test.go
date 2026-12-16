@@ -75,6 +75,7 @@ type mockClient struct {
 	lastQuery          string
 	lastTopicID        int
 	lastSendOpts       telegram.SendOpts
+	lastEditNoWebpage  bool
 	lastUploadOpts     telegram.UploadOpts
 	lastReactionOpts   telegram.ReactionOpts
 	lastSearchOpts     telegram.SearchOpts
@@ -270,8 +271,11 @@ func (m *mockClient) SendMessage(
 	return m.message, m.err
 }
 
-func (m *mockClient) EditMessage(_ context.Context, peer telegram.InputPeer, _ int, _, _ string) (*telegram.Message, error) {
+func (m *mockClient) EditMessage(
+	_ context.Context, peer telegram.InputPeer, _ int, _, _ string, noWebpage bool,
+) (*telegram.Message, error) {
 	m.lastPeer = peer
+	m.lastEditNoWebpage = noWebpage
 
 	return m.message, m.err
 }

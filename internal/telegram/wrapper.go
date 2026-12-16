@@ -750,13 +750,19 @@ func (w *Wrapper) SendMessage(ctx context.Context, peer InputPeer, text string, 
 }
 
 // EditMessage edits an existing message.
+//
+// noWebpage is stated on every edit rather than left to the server, as
+// the reference clients do: TDLib's editMessageText takes it from the new
+// content alone, and both TDLib and Telegram Desktop derive it from the
+// message's current state even on an edit that leaves the text untouched.
 func (w *Wrapper) EditMessage(
-	ctx context.Context, peer InputPeer, msgID int, text string, parseMode string,
+	ctx context.Context, peer InputPeer, msgID int, text string, parseMode string, noWebpage bool,
 ) (*Message, error) {
 	req := &tg.MessagesEditMessageRequest{
-		Peer:    InputPeerToTG(peer),
-		ID:      msgID,
-		Message: text,
+		Peer:      InputPeerToTG(peer),
+		ID:        msgID,
+		Message:   text,
+		NoWebpage: noWebpage,
 	}
 
 	if IsCommonMarkParseMode(parseMode) {

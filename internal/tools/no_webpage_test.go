@@ -43,3 +43,22 @@ func TestMessagesSendHandler_NoWebpageDefaultsToTrue(t *testing.T) {
 		})
 	}
 }
+
+func TestMessagesEditHandler_NoWebpageDefaultsToTrue(t *testing.T) {
+	for _, tc := range noWebpageCases() {
+		t.Run(tc.name, func(t *testing.T) {
+			mock := &mockClient{message: &telegram.Message{ID: 1}}
+
+			_, _, err := NewMessagesEditHandler(mock)(context.Background(), nil, MessagesEditParams{
+				Peer: "@chat", MessageID: 1, Text: "see https://example.com", ParseMode: "plain", NoWebpage: tc.param,
+			})
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+
+			if mock.lastEditNoWebpage != tc.want {
+				t.Errorf("noWebpage = %v, want %v", mock.lastEditNoWebpage, tc.want)
+			}
+		})
+	}
+}

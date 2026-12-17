@@ -748,9 +748,15 @@ func TestDocsAccessControlNumbers_MatchTheCode(t *testing.T) {
 
 	pageSize := number(peerSource, allowlistDialogPageDecl, "allowlistDialogsPage")
 	maxPages := number(peerSource, allowlistDialogCapDecl, "allowlistDialogsMaxPages")
-	capClaim := "stops at " + strconv.Itoa(pageSize*maxPages) + " dialogs"
-	if !strings.Contains(page, capClaim) {
-		t.Errorf("%s does not state %q, derived from allowlistDialogsPage and allowlistDialogsMaxPages", docsConfigPage, capClaim)
+	total, pages := strconv.Itoa(pageSize*maxPages), strconv.Itoa(maxPages)
+	for _, claim := range []string{
+		"stops at " + total + " dialogs",
+		"to " + total + " dialogs, up to " + pages + " requests per call",
+		"At the " + total + "-dialog cap",
+	} {
+		if !strings.Contains(page, claim) {
+			t.Errorf("%s does not state %q, derived from allowlistDialogsPage and allowlistDialogsMaxPages", docsConfigPage, claim)
+		}
 	}
 }
 

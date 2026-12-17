@@ -16,6 +16,8 @@ import (
 type accountInvoker struct {
 	search       *tg.ContactsFound
 	contacts     *tg.ContactsContacts
+	blocked      tg.ContactsBlockedClass
+	blockedCalls []*tg.ContactsGetBlockedRequest
 	imported     *tg.ContactsImportedContacts
 	privacy      *tg.AccountPrivacyRules
 	photos       tg.PhotosPhotosClass
@@ -30,6 +32,15 @@ func (a *accountInvoker) Invoke(_ context.Context, input bin.Encoder, output bin
 		return encodeAndDecode(a.search, output)
 	case *tg.ContactsGetContactsRequest:
 		return encodeAndDecode(a.contacts, output)
+	case *tg.ContactsGetBlockedRequest:
+		decoded := &tg.ContactsGetBlockedRequest{}
+		a.blockedCalls = append(a.blockedCalls, decoded)
+		err := encodeAndDecode(input, decoded)
+		if err != nil {
+			return err
+		}
+
+		return encodeAndDecode(a.blocked, output)
 	case *tg.ContactsImportContactsRequest:
 		return encodeAndDecode(a.imported, output)
 	case *tg.AccountGetPrivacyRequest:
@@ -94,6 +105,86 @@ func TestSearchPublic_MergesDedupesAndTruncates(t *testing.T) {
 
 	if infos[1].Type != PeerInfoTypeBot || infos[0].Type != PeerInfoTypeUser {
 		t.Errorf("types = %q, %q; want user, bot", infos[0].Type, infos[1].Type)
+	}
+}
+
+// The paging signal counts the raw page: an entry the conversion drops
+// (a UserEmpty) still filled a slot the server returned.
+func TestSearchContacts_FullRawPageWithADroppedEntryHasMore(t *testing.T) {
+	invoker := &accountInvoker{search: &tg.ContactsFound{
+		Users: []tg.UserClass{searchUser(1, false), &tg.UserEmpty{ID: 2}},
+	}}
+
+	page, err := newWrapperWithInvoker(invoker).SearchContacts(t.Context(), "u", 2)
+	if err != nil || len(page.Users) != 1 || !page.HasMore {
+		t.Errorf("page = %+v, err = %v; want one converted user and more possible", page, err)
+	}
+}
+
+func TestSearchContacts_ReportsAFullSourcePage(t *testing.T) {
+	invoker := &accountInvoker{search: &tg.ContactsFound{
+		Users: []tg.UserClass{searchUser(1, false), searchUser(2, false)},
+	}}
+
+	page, err := newWrapperWithInvoker(invoker).SearchContacts(t.Context(), "u", 2)
+	if err != nil || len(page.Users) != 2 || !page.HasMore {
+		t.Errorf("page = %+v, err = %v; want two users and more possible", page, err)
+	}
+}
+
+func TestGetBlockedContacts_AdvancesByRawBlockedRows(t *testing.T) {
+	invoker := &accountInvoker{blocked: &tg.ContactsBlockedSlice{
+		Count: 43,
+		Blocked: []tg.PeerBlocked{
+			{PeerID: &tg.PeerUser{UserID: 1}},
+			{PeerID: &tg.PeerUser{UserID: 2}},
+		},
+		Users: []tg.UserClass{searchUser(1, false), searchUser(2, false)},
+	}}
+
+	page, err := newWrapperWithInvoker(invoker).GetBlockedContacts(t.Context(), 40, 2)
+	if err != nil || page.NextOffset != 42 || !page.HasMore {
+		t.Errorf("page = %+v, err = %v; want next offset 42 with more rows", page, err)
+	}
+	if len(invoker.blockedCalls) != 1 || invoker.blockedCalls[0].Offset != 40 || invoker.blockedCalls[0].Limit != 2 {
+		t.Errorf("requests = %+v, want one offset 40 limit 2", invoker.blockedCalls)
+	}
+}
+
+func TestSearchContacts_ShortSourcePageHasNoMore(t *testing.T) {
+	invoker := &accountInvoker{search: &tg.ContactsFound{Users: []tg.UserClass{searchUser(1, false)}}}
+
+	page, err := newWrapperWithInvoker(invoker).SearchContacts(t.Context(), "u", 2)
+	if err != nil || len(page.Users) != 1 || page.HasMore {
+		t.Errorf("page = %+v, err = %v; want one user and no more", page, err)
+	}
+}
+
+func TestGetBlockedContacts_WholeListHasNoMore(t *testing.T) {
+	invoker := &accountInvoker{blocked: &tg.ContactsBlocked{
+		Blocked: []tg.PeerBlocked{{PeerID: &tg.PeerUser{UserID: 1}}},
+		Users:   []tg.UserClass{searchUser(1, false)},
+	}}
+
+	page, err := newWrapperWithInvoker(invoker).GetBlockedContacts(t.Context(), 0, 1)
+	if err != nil || page.NextOffset != 1 || page.HasMore {
+		t.Errorf("page = %+v, err = %v; want the whole list with no more", page, err)
+	}
+}
+
+func TestGetBlockedContacts_SliceAtCountHasNoMore(t *testing.T) {
+	invoker := &accountInvoker{blocked: &tg.ContactsBlockedSlice{
+		Count: 42,
+		Blocked: []tg.PeerBlocked{
+			{PeerID: &tg.PeerUser{UserID: 1}},
+			{PeerID: &tg.PeerUser{UserID: 2}},
+		},
+		Users: []tg.UserClass{searchUser(1, false), searchUser(2, false)},
+	}}
+
+	page, err := newWrapperWithInvoker(invoker).GetBlockedContacts(t.Context(), 40, 2)
+	if err != nil || page.NextOffset != 42 || page.HasMore {
+		t.Errorf("page = %+v, err = %v; want offset 42 at the end", page, err)
 	}
 }
 

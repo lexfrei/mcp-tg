@@ -552,6 +552,7 @@ func buildDialogs(
 			LastMessageDate: findMessageDate(messages, dialog.Peer, dialog.TopMessage),
 			Archived:        folderID == warmArchiveFolderID,
 			Pinned:          dialog.Pinned,
+			TopMessageID:    dialog.TopMessage,
 		}
 		fillDialogPeer(&entry, dialog.Peer, chatMap, userMap)
 
@@ -1486,7 +1487,14 @@ func extractFolders(result *tg.MessagesDialogFilters) []Folder {
 	return folders
 }
 
-func firstRawMessage(result tg.MessagesMessagesClass) (*tg.Message, error) {
+// isPeer reports whether a message's peer is the chat asked for. Unlike
+// samePeer it trusts no zero: messages.getMessages answers for any chat of
+// the account, so a message that does not name the chat is not taken as its.
+func isPeer(messagePeer, requested InputPeer) bool {
+	return messagePeer.Type == requested.Type && messagePeer.ID == requested.ID
+}
+
+func firstRawMessage(result tg.MessagesMessagesClass, peer InputPeer) (*tg.Message, error) {
 	var rawMsgs []tg.MessageClass
 
 	switch res := result.(type) {
@@ -1499,7 +1507,7 @@ func firstRawMessage(result tg.MessagesMessagesClass) (*tg.Message, error) {
 	}
 
 	for _, raw := range rawMsgs {
-		if msg, ok := raw.(*tg.Message); ok {
+		if msg, ok := raw.(*tg.Message); ok && isPeer(extractPeerID(msg.PeerID), peer) {
 			return msg, nil
 		}
 	}
@@ -1623,6 +1631,21 @@ func extractBlockedUsers(
 	}
 
 	return users
+}
+
+func blockedContactPage(result tg.ContactsBlockedClass, offset int) ContactPage {
+	users := extractBlockedUsers(result)
+
+	switch res := result.(type) {
+	case *tg.ContactsBlocked:
+		return ContactPage{Users: users, NextOffset: offset + len(res.Blocked)}
+	case *tg.ContactsBlockedSlice:
+		next := offset + len(res.Blocked)
+
+		return ContactPage{Users: users, HasMore: next < res.Count, NextOffset: next}
+	default:
+		return ContactPage{Users: users, NextOffset: offset}
+	}
 }
 
 func extractReactionUsers(

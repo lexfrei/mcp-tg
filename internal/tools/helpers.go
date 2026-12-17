@@ -230,6 +230,29 @@ func hasMorePage(count, requestedLimit int) bool {
 	return count >= effective
 }
 
+type dialogResultClient interface {
+	GetDialogsResult(ctx context.Context, opts telegram.DialogOpts) (telegram.DialogResult, error)
+}
+
+// getDialogs uses the decorator's paging signal when it has one: a filtered
+// page can be short while the source continues, and only the decorator knows
+// whether the scan stopped at the source's end or at its cap.
+//
+//nolint:wrapcheck // the handlers add the tool context.
+func getDialogs(
+	ctx context.Context, client telegram.Client, opts telegram.DialogOpts,
+) ([]telegram.Dialog, bool, error) {
+	if paged, ok := client.(dialogResultClient); ok {
+		result, err := paged.GetDialogsResult(ctx, opts)
+
+		return result.Dialogs, result.HasMore, err
+	}
+
+	dialogs, err := client.GetDialogs(ctx, opts)
+
+	return dialogs, hasMorePage(len(dialogs), opts.Limit), err
+}
+
 // maxIDsPerRequest is a blanket guard on user-supplied id lists, shared by
 // delete/forward/get. It is not a per-method limit read from Telegram, and
 // it is stricter than the ceiling getMessagesMaxIDs (resolve_replies.go)

@@ -160,11 +160,14 @@ type Dialog struct {
 	LastMessageDate int `json:"lastMessageDate,omitempty"`
 	// Archived and Pinned are the server's own view of the dialog: whether
 	// it sits in the archive folder, and whether it is pinned there.
-	Archived    bool     `json:"archived,omitempty"`
-	Pinned      bool     `json:"pinned,omitempty"`
-	LastMessage *Message `json:"lastMessage,omitempty"`
-	IsChannel   bool     `json:"isChannel,omitempty"`
-	IsGroup     bool     `json:"isGroup,omitempty"`
+	Archived bool `json:"archived,omitempty"`
+	Pinned   bool `json:"pinned,omitempty"`
+	// TopMessageID is the ID of that message, the OffsetID of the same
+	// cursor. Internal: the tools page by date alone.
+	TopMessageID int      `json:"-"`
+	LastMessage  *Message `json:"lastMessage,omitempty"`
+	IsChannel    bool     `json:"isChannel,omitempty"`
+	IsGroup      bool     `json:"isGroup,omitempty"`
 }
 
 // GroupInfo holds detailed information about a group, supergroup or channel.
@@ -266,6 +269,15 @@ type ReactionUser struct {
 	Name     string   `json:"name,omitempty"`
 	Username string   `json:"username,omitempty"`
 	Emoji    string   `json:"emoji"`
+}
+
+// ContactPage is one source page of contact results. HasMore describes the
+// source, before any client-side filtering. NextOffset is the blocked-list
+// cursor; contact search has no offset and leaves it zero.
+type ContactPage struct {
+	Users      []User
+	HasMore    bool
+	NextOffset int
 }
 
 // ContactStatus represents the online status of a contact.
@@ -459,10 +471,35 @@ type ReactionOpts struct {
 
 // DialogOpts configures dialog listing. Archived lists the archive
 // instead of the main chat list; the server returns one or the other.
+// OffsetDate, OffsetID and OffsetPeer are messages.getDialogs' cursor: the
+// LastMessageDate, TopMessageID and Peer of the last dialog already read.
+// OffsetDate alone works too, but skips dialogs that share that date with
+// the last one.
 type DialogOpts struct {
 	Limit      int
 	OffsetDate int
+	OffsetID   int
+	OffsetPeer *InputPeer
 	Archived   bool
+}
+
+// DialogResult is a dialog listing. HasMore reports whether more dialogs may
+// remain, including when a bounded scan or a stalled cursor stopped it; the
+// unfiltered Wrapper.GetDialogsResult is the exception, leaving it false when
+// its page bound, a safety net, stops the walk short of Limit.
+type DialogResult struct {
+	Dialogs []Dialog
+	HasMore bool
+}
+
+// DialogPage is one server page of the dialog list. Next is the request
+// for the page after it, cursor included, and nil once no page can follow.
+// Incomplete means Next is nil because the page was full but gave no cursor
+// that advances, not because the list ended: later dialogs may exist.
+type DialogPage struct {
+	Dialogs    []Dialog
+	Next       *DialogOpts
+	Incomplete bool
 }
 
 // TopicOpts configures forum topic listing.

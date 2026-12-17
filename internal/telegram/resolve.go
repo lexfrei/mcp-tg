@@ -34,12 +34,10 @@ var ErrDialogScanLimit = errors.New("dialog list is larger than the numeric-ID r
 // Resolve resolves a string identifier to an InputPeer.
 // Accepts: numeric ID, @username, bare username, t.me/username URL.
 func Resolve(ctx context.Context, api *tg.Client, identifier string) (InputPeer, error) {
-	identifier = strings.TrimSpace(identifier)
+	identifier = canonicalPeerIdentifier(identifier)
 	if identifier == "" {
 		return InputPeer{}, errors.New("empty peer identifier")
 	}
-
-	identifier = strings.TrimSpace(normalizePeerIdentifier(identifier))
 
 	if hash := extractInviteHash(identifier); hash != "" {
 		return resolveByInvite(ctx, api, hash)
@@ -51,6 +49,10 @@ func Resolve(ctx context.Context, api *tg.Client, identifier string) (InputPeer,
 	}
 
 	return resolveByUsername(ctx, api, identifier)
+}
+
+func canonicalPeerIdentifier(identifier string) string {
+	return strings.TrimSpace(normalizePeerIdentifier(strings.TrimSpace(identifier)))
 }
 
 func normalizePeerIdentifier(ident string) string {

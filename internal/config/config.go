@@ -85,6 +85,9 @@ type Config struct {
 	// files. Empty means no restriction.
 	FileRoots []string
 
+	// Access limits which peers and tools the server exposes.
+	Access Access
+
 	// Proxy, when non-nil, carries every connection to Telegram.
 	Proxy *Proxy
 }
@@ -115,6 +118,13 @@ func Load() (*Config, error) {
 	if err != nil {
 		return nil, err
 	}
+
+	access, err := loadAccess()
+	if err != nil {
+		return nil, err
+	}
+
+	cfg.Access = access
 
 	cfg.HTTPPort = httpPort
 	cfg.HTTPHost = loadHTTPHost()

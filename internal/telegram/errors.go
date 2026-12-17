@@ -50,6 +50,12 @@ var ErrNotAGroupPeer = errors.New(
 	"this operation needs a group, supergroup or channel, not a user",
 )
 
+// ErrMessageNotInChat is returned when a message ID names a message of
+// another chat. The IDs of private chats and basic groups come from one
+// account-wide sequence, and messages.getMessages and messages.deleteMessages
+// take no peer, so nothing on the server ties the ID to the chat asked for.
+var ErrMessageNotInChat = errors.New("message is not in this chat")
+
 // serverErrorCode is the MTProto error code Telegram answers with when its own
 // backend failed to handle an otherwise valid query: INTERDC_X_CALL_ERROR ("an
 // error occurred while communicating with DC X"), INTERDC_X_CALL_RICH_ERROR,

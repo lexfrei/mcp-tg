@@ -17,6 +17,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/cockroachdb/errors"
+	"github.com/lexfrei/mcp-tg/internal/config"
 	"github.com/lexfrei/mcp-tg/internal/middleware"
 	"github.com/lexfrei/mcp-tg/internal/telegram"
 	"github.com/lexfrei/mcp-tg/internal/testutil"
@@ -654,6 +655,107 @@ func TestDocsDownloadDir_DoesNotClaimAnAbsoluteDefault(t *testing.T) {
 		if strings.HasPrefix(value[1], "/") && strings.Contains(value[1], "mcp-tg") {
 			t.Errorf("%s states the absolute default %s for TELEGRAM_DOWNLOAD_DIR; the code uses "+
 				"os.TempDir(), which honours $TMPDIR on every Unix", docsConfigPage, value[0])
+		}
+	}
+}
+
+var (
+	docsAccountWideTools = regexp.MustCompile(`The tools that can only act on the whole account, ` +
+		`or reach a chat without naming it as a peer, are not offered at all: (.*?)\. A folder edit`)
+	docsToolToken = regexp.MustCompile("`([a-z0-9_*]+)`")
+)
+
+// The hidden-tool list is an enumeration like the registered tool census:
+// adding an account-wide method without updating the page must fail here.
+func TestDocsAccountWideTools_MatchRegistration(t *testing.T) {
+	all := listToolsUnder(t, &config.Access{})
+	restricted := listToolsUnder(t, &config.Access{AllowedPeers: []string{"@friend"}})
+	visible := make(map[string]bool, len(restricted))
+	for _, tool := range restricted {
+		visible[tool.Name] = true
+	}
+
+	hidden := make(map[string]bool)
+	for _, tool := range all {
+		if !visible[tool.Name] {
+			hidden[tool.Name] = true
+		}
+	}
+
+	match := docsAccountWideTools.FindStringSubmatch(readDocsPage(t, docsConfigPage))
+	if match == nil {
+		t.Fatalf("%s no longer has the account-wide tool sentence", docsConfigPage)
+	}
+
+	documented := make(map[string]bool)
+	for _, token := range docsToolToken.FindAllStringSubmatch(match[1], -1) {
+		name := token[1]
+		if !strings.HasSuffix(name, "_*") {
+			documented[name] = true
+
+			continue
+		}
+
+		prefix := strings.TrimSuffix(name, "*")
+		matched := false
+		for _, tool := range all {
+			if strings.HasPrefix(tool.Name, prefix) {
+				documented[tool.Name] = true
+				matched = true
+			}
+		}
+		if !matched {
+			t.Errorf("%s uses %s, which matches no registered tool", docsConfigPage, name)
+		}
+	}
+
+	for name := range hidden {
+		if !documented[name] {
+			t.Errorf("%s does not list %s among the tools hidden by TELEGRAM_ALLOWED_PEERS", docsConfigPage, name)
+		}
+	}
+	for name := range documented {
+		if !hidden[name] {
+			t.Errorf("%s calls %s account-wide, but the server still offers it with TELEGRAM_ALLOWED_PEERS", docsConfigPage, name)
+		}
+	}
+}
+
+var (
+	allowlistDialogPageDecl = regexp.MustCompile(`(?m)^const allowlistDialogsPage = (\d+)$`)
+	allowlistDialogCapDecl  = regexp.MustCompile(`(?m)^const allowlistDialogsMaxPages = (\d+)$`)
+)
+
+// The dialog walk's published cap comes from declarations in another
+// package, so a missing or renamed declaration fails loudly.
+func TestDocsAccessControlNumbers_MatchTheCode(t *testing.T) {
+	peerSource := readDocsPage(t, "../../internal/telegram/peer_allowlist.go")
+	page := readDocsPage(t, docsConfigPage)
+
+	number := func(source string, decl *regexp.Regexp, name string) int {
+		t.Helper()
+		match := decl.FindStringSubmatch(source)
+		if match == nil {
+			t.Fatalf("%s is no longer declared by its documentation pin", name)
+		}
+		value, err := strconv.Atoi(match[1])
+		if err != nil {
+			t.Fatalf("%s has a non-numeric declaration: %v", name, err)
+		}
+
+		return value
+	}
+
+	pageSize := number(peerSource, allowlistDialogPageDecl, "allowlistDialogsPage")
+	maxPages := number(peerSource, allowlistDialogCapDecl, "allowlistDialogsMaxPages")
+	total, pages := strconv.Itoa(pageSize*maxPages), strconv.Itoa(maxPages)
+	for _, claim := range []string{
+		"stops at " + total + " dialogs",
+		"to " + total + " dialogs, up to " + pages + " requests per call",
+		"At the " + total + "-dialog cap",
+	} {
+		if !strings.Contains(page, claim) {
+			t.Errorf("%s does not state %q, derived from allowlistDialogsPage and allowlistDialogsMaxPages", docsConfigPage, claim)
 		}
 	}
 }

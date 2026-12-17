@@ -114,8 +114,8 @@ func (NoopClient) GetContact(_ context.Context, _ telegram.InputPeer) (*telegram
 	return nil, nil
 }
 
-func (NoopClient) SearchContacts(_ context.Context, _ string, _ int) ([]telegram.User, error) {
-	return nil, nil
+func (NoopClient) SearchContacts(_ context.Context, _ string, _ int) (telegram.ContactPage, error) {
+	return telegram.ContactPage{}, nil
 }
 
 func (NoopClient) GetGroupInfo(_ context.Context, _ telegram.InputPeer) (*telegram.GroupInfo, error) {
@@ -237,8 +237,8 @@ func (NoopClient) SearchGlobal(
 	return telegram.SearchGlobalPage{}, nil
 }
 
-func (NoopClient) GetBlockedContacts(_ context.Context, _ int) ([]telegram.User, error) {
-	return nil, nil
+func (NoopClient) GetBlockedContacts(_ context.Context, _, _ int) (telegram.ContactPage, error) {
+	return telegram.ContactPage{}, nil
 }
 
 func (NoopClient) GetReactions(

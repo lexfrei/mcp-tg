@@ -22,6 +22,7 @@ type mockClient struct {
 	message          *telegram.Message
 	total            int
 	historyHasMore   bool
+	contactsHasMore  bool
 	dialogs          []telegram.Dialog
 	user             *telegram.User
 	users            []telegram.User
@@ -387,10 +388,10 @@ func (m *mockClient) GetContact(_ context.Context, peer telegram.InputPeer) (*te
 	return m.user, m.err
 }
 
-func (m *mockClient) SearchContacts(_ context.Context, query string, _ int) ([]telegram.User, error) {
+func (m *mockClient) SearchContacts(_ context.Context, query string, _ int) (telegram.ContactPage, error) {
 	m.lastQuery = query
 
-	return m.users, m.err
+	return telegram.ContactPage{Users: m.users, HasMore: m.contactsHasMore}, m.err
 }
 
 func (m *mockClient) GetGroupInfo(_ context.Context, peer telegram.InputPeer) (*telegram.GroupInfo, error) {
@@ -634,8 +635,8 @@ func (m *mockClient) SearchGlobal(
 	return telegram.SearchGlobalPage{Messages: m.messages, Total: m.total, NextRate: m.nextRate}, m.err
 }
 
-func (m *mockClient) GetBlockedContacts(_ context.Context, _ int) ([]telegram.User, error) {
-	return m.users, m.err
+func (m *mockClient) GetBlockedContacts(_ context.Context, _, _ int) (telegram.ContactPage, error) {
+	return telegram.ContactPage{Users: m.users, HasMore: m.contactsHasMore}, m.err
 }
 
 func (m *mockClient) GetReactions(

@@ -1566,7 +1566,7 @@ func (w *Wrapper) GetChatAdmins(ctx context.Context, peer InputPeer) ([]User, er
 		return nil, errors.Wrap(err, "getting chat admins")
 	}
 
-	return usersFromParticipants(result), nil
+	return w.usersFromParticipants(result), nil
 }
 
 // SetChatPermissions sets default permissions for a chat.
@@ -1959,7 +1959,7 @@ func (w *Wrapper) GetGroupMembers(
 		return nil, errors.Wrap(err, "getting group members")
 	}
 
-	return usersFromParticipants(result), nil
+	return w.usersFromParticipants(result), nil
 }
 
 // GetContactStatuses returns online statuses of contacts.

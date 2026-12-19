@@ -76,9 +76,9 @@ func TestAdminLogActionName(t *testing.T) {
 	}
 }
 
-// Bans, forum mode and the admin log exist only on channels; a basic group
-// must fail before a round trip with the reason, and upgrading anything but
-// a basic group likewise.
+// Bans, forum mode, the admin log and usernames exist only on channels; a
+// basic group must fail before a round trip with the reason, and upgrading
+// anything but a basic group likewise.
 func TestGroupAdmin_RejectsWrongPeerKinds(t *testing.T) {
 	wrapper := &Wrapper{}
 	ctx := context.Background()
@@ -89,10 +89,12 @@ func TestGroupAdmin_RejectsWrongPeerKinds(t *testing.T) {
 	_, upgradeErr := wrapper.UpgradeToSupergroup(ctx, channel)
 
 	for name, pair := range map[string][2]error{
-		"ban":       {wrapper.BanMember(ctx, chat, InputPeer{ID: 1}, 0, false), ErrChannelOnly},
-		"forum":     {wrapper.SetForum(ctx, chat, true), ErrChannelOnly},
-		"admin log": {logErr, ErrChannelOnly},
-		"upgrade":   {upgradeErr, ErrBasicGroupOnly},
+		"ban":                   {wrapper.BanMember(ctx, chat, InputPeer{ID: 1}, 0, false), ErrChannelOnly},
+		"forum":                 {wrapper.SetForum(ctx, chat, true), ErrChannelOnly},
+		"admin log":             {logErr, ErrChannelOnly},
+		"upgrade":               {upgradeErr, ErrBasicGroupOnly},
+		"username, basic group": {wrapper.SetChatUsername(ctx, chat, "name"), ErrChannelOnly},
+		"username, user":        {wrapper.SetChatUsername(ctx, InputPeer{Type: PeerUser, ID: 1}, "name"), ErrChannelOnly},
 	} {
 		if !errors.Is(pair[0], pair[1]) {
 			t.Errorf("%s: err = %v, want %v", name, pair[0], pair[1])

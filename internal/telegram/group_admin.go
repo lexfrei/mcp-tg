@@ -247,6 +247,21 @@ func (w *Wrapper) DeleteChatPhoto(ctx context.Context, peer InputPeer) error {
 	return errors.Wrap(err, "deleting chat photo")
 }
 
+// SetChatUsername sets the editable username of a channel or supergroup. An
+// empty username removes it; collectible usernames stay active.
+func (w *Wrapper) SetChatUsername(ctx context.Context, peer InputPeer, username string) error {
+	if peer.Type != PeerChannel {
+		return ErrChannelOnly
+	}
+
+	_, err := w.api.ChannelsUpdateUsername(ctx, &tg.ChannelsUpdateUsernameRequest{
+		Channel:  InputChannelFromPeer(peer),
+		Username: username,
+	})
+
+	return errors.Wrap(err, "updating channel username")
+}
+
 // inviteHash takes an invite link in any common spelling — a full
 // t.me/+hash or t.me/joinchat/hash URL, "+hash", or the bare hash — and
 // returns the hash.

@@ -82,6 +82,7 @@ var allowlistPassThrough = map[string]string{
 	"GetChatAdmins":           viaResolvePeer,
 	"SetChatPermissions":      viaResolvePeer,
 	"DeleteChatPhoto":         viaResolvePeer,
+	"SetChatUsername":         viaResolvePeer,
 	"GetSelf":                 ownAccount,
 	"GetUser":                 viaResolvePeer,
 	"GetUserPhotos":           viaResolvePeer,

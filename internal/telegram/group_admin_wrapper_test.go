@@ -22,6 +22,7 @@ type groupInvoker struct {
 	adminLog    *tg.ChannelsAdminLogResults
 	migrate     tg.UpdatesClass
 	join        tg.MessagesChatInviteJoinResultClass
+	usernames   []*tg.ChannelsUpdateUsernameRequest
 }
 
 func (g *groupInvoker) Invoke(_ context.Context, input bin.Encoder, output bin.Decoder) error {
@@ -49,6 +50,10 @@ func (g *groupInvoker) Invoke(_ context.Context, input bin.Encoder, output bin.D
 		return encodeAndDecode(g.migrate, output)
 	case *tg.MessagesImportChatInviteRequest:
 		return encodeAndDecode(g.join, output)
+	case *tg.ChannelsUpdateUsernameRequest:
+		g.usernames = append(g.usernames, req)
+
+		return encodeAndDecode(&tg.BoolTrue{}, output)
 	default:
 		return errors.Wrapf(errUnexpectedRequest, "%T", input)
 	}
@@ -110,6 +115,32 @@ func TestDeleteChatPhoto_RefusesAUser(t *testing.T) {
 	err := newWrapperWithInvoker(invoker).DeleteChatPhoto(t.Context(), adminMember)
 	if !errors.Is(err, ErrNotAGroup) || len(invoker.chatPhoto)+len(invoker.editPhoto) != 0 {
 		t.Errorf("err = %v, requests sent = %d; want ErrNotAGroup and none", err, len(invoker.chatPhoto)+len(invoker.editPhoto))
+	}
+}
+
+// An empty username goes out as is: that is how Telegram removes one.
+func TestSetChatUsername_SendsTheChannelAndTheUsername(t *testing.T) {
+	invoker := &groupInvoker{}
+	wrap := newWrapperWithInvoker(invoker)
+
+	for _, username := range []string{"newname", ""} {
+		err := wrap.SetChatUsername(t.Context(), adminGroup, username)
+		if err != nil {
+			t.Fatalf("SetChatUsername(%q): %v", username, err)
+		}
+	}
+
+	if len(invoker.usernames) != 2 {
+		t.Fatalf("requests = %d, want 2", len(invoker.usernames))
+	}
+
+	for i, want := range []string{"newname", ""} {
+		req := invoker.usernames[i]
+
+		channel, ok := req.Channel.(*tg.InputChannel)
+		if !ok || channel.ChannelID != adminGroup.ID || channel.AccessHash != adminGroup.AccessHash || req.Username != want {
+			t.Errorf("request %d = %+v, want channel %d with username %q", i, req, adminGroup.ID, want)
+		}
 	}
 }
 

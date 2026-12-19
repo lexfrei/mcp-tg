@@ -198,6 +198,11 @@ func TestGroupTools_InputRefusalsAreValidationErrors(t *testing.T) {
 
 		return err
 	}
+	setUsername := func(m *mockClient) error {
+		_, _, err := NewChatsSetUsernameHandler(m)(context.Background(), nil, ChatsSetUsernameParams{Peer: "@x"})
+
+		return err
+	}
 
 	for name, tc := range map[string]struct {
 		call     func(*mockClient) error
@@ -209,6 +214,7 @@ func TestGroupTools_InputRefusalsAreValidationErrors(t *testing.T) {
 		"delete_photo, not a group":  {deletePhoto, telegram.ErrNotAGroup},
 		"upgrade, channel only":      {upgrade, telegram.ErrChannelOnly},
 		"delete_photo, channel only": {deletePhoto, telegram.ErrChannelOnly},
+		"set_username, channel only": {setUsername, telegram.ErrChannelOnly},
 	} {
 		mock := &mockClient{
 			resolvePeerFn: func(string) (telegram.InputPeer, error) { return channelPeerFor(1), nil },
@@ -297,6 +303,11 @@ func TestGroupTools_RejectEmptyPeerAndPassTelegramErrors(t *testing.T) {
 		},
 		"delete_photo": func(m *mockClient, peer string) error {
 			_, _, err := NewChatsDeletePhotoHandler(m)(context.Background(), nil, ChatsDeletePhotoParams{Peer: peer})
+
+			return err
+		},
+		"set_username": func(m *mockClient, peer string) error {
+			_, _, err := NewChatsSetUsernameHandler(m)(context.Background(), nil, ChatsSetUsernameParams{Peer: peer})
 
 			return err
 		},

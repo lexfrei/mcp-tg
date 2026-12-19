@@ -744,6 +744,7 @@ func registerTools(
 	tools.AddTool(server, registry, gate, tools.GroupsSetForumTool(), tools.NewGroupsSetForumHandler(client))
 	tools.AddTool(server, registry, gate, tools.GroupsAdminLogTool(), tools.NewGroupsAdminLogHandler(client))
 	tools.AddTool(server, registry, gate, tools.ChatsDeletePhotoTool(), tools.NewChatsDeletePhotoHandler(client))
+	tools.AddTool(server, registry, gate, tools.ChatsSetUsernameTool(), tools.NewChatsSetUsernameHandler(client))
 	tools.AddTool(server, registry, gate, tools.TopicsDeleteTool(), tools.NewTopicsDeleteHandler(client))
 }
 

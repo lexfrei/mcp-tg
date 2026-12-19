@@ -154,6 +154,7 @@ type mockClient struct {
 	lastAdminLog   telegram.AdminLogOpts
 	deletedTopic   int
 	photoDeleted   bool
+	lastUsername   *string
 }
 
 // ResolvePeer answers with m.peer unless resolvePeerFn is set. Tools
@@ -955,6 +956,13 @@ func (m *mockClient) GetAdminLog(
 func (m *mockClient) DeleteChatPhoto(_ context.Context, peer telegram.InputPeer) error {
 	m.lastPeer = peer
 	m.photoDeleted = true
+
+	return m.err
+}
+
+func (m *mockClient) SetChatUsername(_ context.Context, peer telegram.InputPeer, username string) error {
+	m.lastPeer = peer
+	m.lastUsername = &username
 
 	return m.err
 }

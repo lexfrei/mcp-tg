@@ -179,10 +179,10 @@ func privacyUpdate(ctx context.Context, client telegram.Client, params *PrivacyS
 }
 
 // resolvePrivacyUsers resolves a privacy exception list. Each entry must be a
-// user with an access hash: InputUserFromPeer would otherwise send a channel's
-// ID dressed up as a user, or an inputUser with access_hash 0, and the server's
-// error names neither list. A numeric ID the client has never seen resolves
-// with hash 0, so that case names the remedy.
+// user with an access hash: the wrapper would otherwise refuse a group or
+// channel with ErrNotAUser, or send an inputUser with access_hash 0, and
+// neither error names the list. A numeric ID the client has never seen
+// resolves with hash 0, so that case names the remedy.
 func resolvePrivacyUsers(
 	ctx context.Context, client telegram.Client, refs []string, param string,
 ) ([]telegram.InputPeer, error) {

@@ -323,7 +323,12 @@ func convertPermissions(perms ChatPermissions) tg.ChatBannedRights {
 }
 
 func (w *Wrapper) getUserPeerInfo(ctx context.Context, peer InputPeer) (*PeerInfo, error) {
-	full, err := w.api.UsersGetFullUser(ctx, InputUserFromPeer(peer))
+	user, err := InputUserFromPeer(peer)
+	if err != nil {
+		return nil, err
+	}
+
+	full, err := w.api.UsersGetFullUser(ctx, user)
 	if err != nil {
 		return nil, errors.Wrap(err, "getting user info")
 	}
@@ -495,9 +500,9 @@ func (w *Wrapper) createChannel(ctx context.Context, title string) (*PeerInfo, e
 }
 
 func (w *Wrapper) createBasicChat(ctx context.Context, title string, users []InputPeer) (*PeerInfo, error) {
-	tgUsers := make([]tg.InputUserClass, len(users))
-	for idx, usr := range users {
-		tgUsers[idx] = InputUserFromPeer(usr)
+	tgUsers, err := inputUsers(users)
+	if err != nil {
+		return nil, err
 	}
 
 	result, err := w.api.MessagesCreateChat(ctx, &tg.MessagesCreateChatRequest{

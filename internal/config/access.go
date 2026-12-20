@@ -15,7 +15,8 @@ var ErrInvalidReadOnly = errors.New("TELEGRAM_READ_ONLY must be a boolean (1/0/t
 // (TELEGRAM_ALLOWED_PEERS, TELEGRAM_TOOLS, TELEGRAM_DISABLED_TOOLS) is set but
 // parses to no entries. The operator asked for a boundary; reading a value
 // like " , " as "no list" would fail open, the same reasoning as
-// ErrFileRootsEmpty.
+// ErrFileRootsEmpty. For TELEGRAM_ALLOWED_PEERS an empty value counts too;
+// the tool lists still read it as unset.
 var ErrAccessListEmpty = errors.New("access list is set but contains no entries")
 
 // Access holds the operator's limits on what the server may do with the
@@ -42,17 +43,23 @@ func loadAccess() (Access, error) {
 		return Access{}, err
 	}
 
-	peers, err := parseList("TELEGRAM_ALLOWED_PEERS", os.Getenv("TELEGRAM_ALLOWED_PEERS"))
+	rawPeers, peersSet := os.LookupEnv("TELEGRAM_ALLOWED_PEERS")
+
+	peers, err := parseList("TELEGRAM_ALLOWED_PEERS", rawPeers, peersSet)
 	if err != nil {
 		return Access{}, err
 	}
 
-	enabled, err := parseList("TELEGRAM_TOOLS", os.Getenv("TELEGRAM_TOOLS"))
+	rawTools := os.Getenv("TELEGRAM_TOOLS")
+
+	enabled, err := parseList("TELEGRAM_TOOLS", rawTools, rawTools != "")
 	if err != nil {
 		return Access{}, err
 	}
 
-	disabled, err := parseList("TELEGRAM_DISABLED_TOOLS", os.Getenv("TELEGRAM_DISABLED_TOOLS"))
+	rawDisabled := os.Getenv("TELEGRAM_DISABLED_TOOLS")
+
+	disabled, err := parseList("TELEGRAM_DISABLED_TOOLS", rawDisabled, rawDisabled != "")
 	if err != nil {
 		return Access{}, err
 	}
@@ -80,11 +87,12 @@ func loadReadOnly() (bool, error) {
 }
 
 // parseList splits a comma-separated variable, trimming blanks around each
-// entry and dropping empty ones. An empty value means nil; a value with only
-// separators and blanks is ErrAccessListEmpty. The variable is read by the
-// caller, by literal name, so the docs pin on the environment table can see it.
-func parseList(name, raw string) ([]string, error) {
-	if raw == "" {
+// entry and dropping empty ones. An unset variable means nil; a set one with
+// no entries, the empty value included, is ErrAccessListEmpty. The caller
+// decides what counts as set, and reads the variable by literal name so the
+// docs pin on the environment table can see it.
+func parseList(name, raw string, set bool) ([]string, error) {
+	if !set {
 		return nil, nil
 	}
 

@@ -337,7 +337,7 @@ func TestDialogPeerType_SupergroupMatchesPeerLabel(t *testing.T) {
 			item.Type, peerChannel)
 	}
 
-	wantText := "Supergroup [channel:500]"
+	wantText := "Supergroup [channel:-1000000000500]"
 	if text != wantText {
 		t.Errorf("supergroup formatDialog = %q, want %q", text, wantText)
 	}

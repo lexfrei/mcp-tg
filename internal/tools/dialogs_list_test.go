@@ -199,3 +199,30 @@ func TestDialogsListHandler_AllowlistReachesPastTheFirstPage(t *testing.T) {
 			structured.Count, structured.HasMore, structured.Dialogs)
 	}
 }
+
+// The bracket label must carry the number a peer argument takes: a bare
+// positive group or channel ID passed back as a peer names a user.
+func TestDialogsListHandler_LabelsCarryThePeerArgument(t *testing.T) {
+	mock := &mockClient{
+		dialogs: []telegram.Dialog{
+			{Title: "Alice", Peer: telegram.InputPeer{Type: telegram.PeerUser, ID: 7}},
+			{Title: "Devs", Peer: telegram.InputPeer{Type: telegram.PeerChat, ID: 42}, IsGroup: true},
+			{Title: "News", Peer: telegram.InputPeer{Type: telegram.PeerChannel, ID: 1234567890}, IsChannel: true},
+		},
+	}
+
+	_, result, err := NewDialogsListHandler(mock)(context.Background(), nil, DialogsListParams{})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	for idx, want := range []string{"Alice [user:7]", "Devs [group:-42]", "News [channel:-1001234567890]"} {
+		if !strings.Contains(result.Output, want+"\n") {
+			t.Errorf("output lacks %q:\n%s", want, result.Output)
+		}
+
+		if !strings.HasSuffix(want, ":"+result.Dialogs[idx].Peer+"]") {
+			t.Errorf("label %q does not carry the dialog's peer %q", want, result.Dialogs[idx].Peer)
+		}
+	}
+}

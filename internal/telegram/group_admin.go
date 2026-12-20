@@ -30,10 +30,9 @@ var ErrInviteNeedsWebView = errors.New("this invite link needs a paid subscripti
 
 // ErrNotAGroup is returned when a chat operation is asked of something that
 // is neither a basic group nor a channel or supergroup. A positive numeric ID
-// resolves to a user, and the [group:N] and [channel:N] labels print the bare
-// ID, so the text says how to write one.
+// resolves to a user, so the text says how to write a group's and a channel's.
 var ErrNotAGroup = errors.New("this works only for groups and channels; a positive numeric ID names a user, " +
-	"so pass [group:N] as -N and [channel:N] as -100N")
+	"so pass a basic group as -N and a channel or supergroup as -100N, as their [group:...] and [channel:...] labels print them")
 
 // ErrNoChatInReply is returned when an updates envelope that must name a chat
 // carries none.

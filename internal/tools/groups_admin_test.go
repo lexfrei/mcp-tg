@@ -160,7 +160,7 @@ func TestGroupsJoinInvite_AlreadyMemberNamesTheChat(t *testing.T) {
 	}}}
 
 	_, result, err := NewGroupsJoinInviteHandler(mock)(context.Background(), nil, GroupsJoinInviteParams{Link: "+abc"})
-	if err != nil || result.Output != "Already a member of Club [channel:30]" || result.Chat.Peer != club {
+	if err != nil || result.Output != "Already a member of Club [channel:-1000000000030]" || result.Chat.Peer != club {
 		t.Errorf("result = %+v, err = %v", result, err)
 	}
 }

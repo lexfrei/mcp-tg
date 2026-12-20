@@ -53,7 +53,7 @@ func dialogToItem(dlg *telegram.Dialog) DialogItem {
 // The Dialog.IsGroup flag is intentionally ignored here — it's a UX
 // hint for grouping in lists, not a kind discriminator. Honouring it
 // would create the very mismatch we promise not to: a supergroup
-// rendered as 'Title [channel:N]' in text but 'type:"group"' in JSON.
+// rendered as 'Title [channel:-100N]' in text but 'type:"group"' in JSON.
 func dialogPeerType(dlg *telegram.Dialog) string {
 	switch dlg.Peer.Type {
 	case telegram.PeerUser:
@@ -162,10 +162,9 @@ func participantTypeLabel(peerType telegram.PeerType) string {
 	case telegram.PeerChannel:
 		return peerChannel
 	default:
-		// Mirror peerLabel's defensive default — surface an unknown
-		// peer kind explicitly so a future PeerType extension doesn't
-		// silently misclassify itself as a regular user in JSON while
-		// the text output (via peerLabel) shows 'unknown:N'.
+		// Surface an unknown peer kind explicitly so a future PeerType
+		// extension doesn't silently misclassify itself as a regular
+		// user, in JSON or in peerLabel's 'unknown:N' text label.
 		return unknownPeerType
 	}
 }

@@ -724,10 +724,13 @@ func TestDocsAccountWideTools_MatchRegistration(t *testing.T) {
 var (
 	allowlistDialogPageDecl = regexp.MustCompile(`(?m)^const allowlistDialogsPage = (\d+)$`)
 	allowlistDialogCapDecl  = regexp.MustCompile(`(?m)^const allowlistDialogsMaxPages = (\d+)$`)
+	allowlistRetryFirstDecl = regexp.MustCompile(`(?m)^const allowlistRetryFirst = (\d+) \* time\.Second$`)
+	allowlistRetryMaxDecl   = regexp.MustCompile(`(?m)^const allowlistRetryMax = (\d+) \* time\.Minute$`)
 )
 
-// The dialog walk's published cap comes from declarations in another
-// package, so a missing or renamed declaration fails loudly.
+// The dialog walk's published cap and the failed-entry retry wait come from
+// declarations in another package, so a missing or renamed declaration
+// fails loudly.
 func TestDocsAccessControlNumbers_MatchTheCode(t *testing.T) {
 	peerSource := readDocsPage(t, "../../internal/telegram/peer_allowlist.go")
 	page := readDocsPage(t, docsConfigPage)
@@ -756,6 +759,18 @@ func TestDocsAccessControlNumbers_MatchTheCode(t *testing.T) {
 	} {
 		if !strings.Contains(page, claim) {
 			t.Errorf("%s does not state %q, derived from allowlistDialogsPage and allowlistDialogsMaxPages", docsConfigPage, claim)
+		}
+	}
+
+	retryFirst := strconv.Itoa(number(peerSource, allowlistRetryFirstDecl, "allowlistRetryFirst"))
+	retryMax := strconv.Itoa(number(peerSource, allowlistRetryMaxDecl, "allowlistRetryMax"))
+	for _, claim := range []string{
+		"no sooner than " + retryFirst + " seconds after the failure",
+		"doubles with each further refusal up to " + retryMax + " minutes",
+		"retried " + retryFirst + " seconds later every time",
+	} {
+		if !strings.Contains(page, claim) {
+			t.Errorf("%s does not state %q, derived from allowlistRetryFirst and allowlistRetryMax", docsConfigPage, claim)
 		}
 	}
 }

@@ -5,8 +5,11 @@ import (
 	"strconv"
 	"sync"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/cockroachdb/errors"
+	"github.com/gotd/td/tgerr"
 )
 
 // allowlistFake is the Client a PeerAllowlist wraps. Only the methods the
@@ -33,7 +36,7 @@ type allowlistFake struct {
 	setSendAsCalls int
 }
 
-var errFakeUnknownUsername = errors.New("USERNAME_NOT_OCCUPIED")
+var errFakeUnknownUsername = tgerr.New(400, "USERNAME_NOT_OCCUPIED")
 
 func (fake *allowlistFake) ResolvePeer(_ context.Context, identifier string) (InputPeer, error) {
 	fake.resolved = append(fake.resolved, identifier)
@@ -238,22 +241,52 @@ func TestPeerAllowlist_ListedDigitInviteIsNotCheckedAsAUserID(t *testing.T) {
 	}
 }
 
-// An entry that cannot be resolved fails the check instead of being
-// dropped, and is retried on the next call.
+// A failed entry fails every check with the same error until its retry is
+// due, without asking Telegram again; the retry that resolves it admits the
+// peer for good.
 func TestPeerAllowlist_UnresolvableEntryFailsClosedThenRetries(t *testing.T) {
-	fake := newAllowlistFake()
-	fake.failOnce["@friend"] = true
-	list := NewPeerAllowlist(fake, []string{"@friend"})
+	synctest.Test(t, func(t *testing.T) {
+		fake := newAllowlistFake()
+		fake.failOnce["@friend"] = true
+		list := NewPeerAllowlist(fake, []string{"@friend"})
 
-	_, err := list.ResolvePeer(context.Background(), "100")
-	if err == nil || errors.Is(err, ErrPeerNotAllowed) {
-		t.Fatalf("first call err = %v, want the entry's resolution error", err)
+		_, first := list.ResolvePeer(t.Context(), "100")
+		if first == nil || errors.Is(first, ErrPeerNotAllowed) {
+			t.Fatalf("first call err = %v, want the entry's resolution error", first)
+		}
+
+		time.Sleep(allowlistRetryFirst - time.Second)
+
+		for range 3 {
+			_, err := list.ResolvePeer(t.Context(), "100")
+			if err == nil || err.Error() != first.Error() || entryLookups(fake) != 1 {
+				t.Fatalf("check before the retry: err = %v, resolutions %v; want %q with no new request", err, fake.resolved, first)
+			}
+		}
+
+		time.Sleep(time.Second)
+
+		for range 2 {
+			_, err := list.ResolvePeer(t.Context(), "100")
+			if err != nil || entryLookups(fake) != 2 {
+				t.Fatalf("after the retry: err = %v, resolutions %v; want admitted after one retry", err, fake.resolved)
+			}
+		}
+	})
+}
+
+// entryLookups counts the wrapped resolutions of the @friend entry, leaving
+// out the peer argument the allowlist hands on once it is admitted.
+func entryLookups(fake *allowlistFake) int {
+	count := 0
+
+	for _, identifier := range fake.resolved {
+		if identifier == "@friend" {
+			count++
+		}
 	}
 
-	_, err = list.ResolvePeer(context.Background(), "100")
-	if err != nil {
-		t.Fatalf("second call err = %v, want admitted after the entry resolved", err)
-	}
+	return count
 }
 
 // Resolving an entry is a network call. Holding the list's lock over it

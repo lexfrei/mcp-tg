@@ -124,6 +124,7 @@ type ChatClient interface {
 	GetChatAdmins(ctx context.Context, peer InputPeer) ([]User, error)
 	SetChatPermissions(ctx context.Context, peer InputPeer, perms ChatPermissions) error
 	DeleteChatPhoto(ctx context.Context, peer InputPeer) error
+	SetChatUsername(ctx context.Context, peer InputPeer, username string) error
 }
 
 // UserClient handles user and profile operations.

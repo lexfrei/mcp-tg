@@ -64,6 +64,11 @@ func alreadyDoneCalls() map[string]alreadyDoneCall {
 
 			return res, out.Output, err
 		},
+		"tg_chats_set_username": func(c telegram.Client) (*mcp.CallToolResult, string, error) {
+			res, out, err := NewChatsSetUsernameHandler(c)(ctx, nil, ChatsSetUsernameParams{Peer: "@grp", Username: "same"})
+
+			return res, out.Output, err
+		},
 		"tg_groups_join_invite": func(c telegram.Client) (*mcp.CallToolResult, string, error) {
 			res, out, err := NewGroupsJoinInviteHandler(c)(ctx, nil, GroupsJoinInviteParams{Link: "+abc"})
 
@@ -106,6 +111,8 @@ func TestAlreadyDone_RefusalStatingThePostconditionIsSuccess(t *testing.T) {
 		{"tg_topics_edit", "TOPIC_NOT_MODIFIED", `Topic 7 in @grp already has the title "Same"`},
 		{"tg_groups_set_forum", "CHAT_NOT_MODIFIED", "Forum topics are on in @grp"},
 		{"tg_chats_delete_photo", "CHAT_NOT_MODIFIED", "@grp has no chat photo"},
+		{"tg_chats_set_username", "USERNAME_NOT_MODIFIED", "Public username of @grp is @same"},
+		{"tg_chats_set_username", "CHAT_NOT_MODIFIED", "Public username of @grp is @same"},
 		// The invite read-back fails in this harness too, so the reply names
 		// the link; TestGroupsJoinInvite_AlreadyMemberNamesTheChat covers the rest.
 		{"tg_groups_join_invite", "USER_ALREADY_PARTICIPANT", "Already a member of the chat behind +abc"},
@@ -156,6 +163,8 @@ func TestAlreadyDone_OtherRefusalsStillFail(t *testing.T) {
 		{"tg_topics_edit", "CHAT_NOT_MODIFIED"},
 		{"tg_groups_set_forum", "CHAT_ADMIN_REQUIRED"},
 		{"tg_chats_delete_photo", "USER_ALREADY_PARTICIPANT"},
+		{"tg_chats_set_username", "USERNAME_OCCUPIED"},
+		{"tg_chats_set_username", "CHAT_ADMIN_REQUIRED"},
 		{"tg_groups_join_invite", "CHAT_NOT_MODIFIED"},
 	}
 

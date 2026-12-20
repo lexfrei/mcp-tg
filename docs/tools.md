@@ -2,7 +2,7 @@
 
 Every tool that takes a `peer` accepts the identifier formats described in [Peers](guides/peers.md). Tools that send or edit text require `parseMode` — see [Messages](guides/messages.md).
 
-## Tools (112)
+## Tools (113)
 
 ### Messages (21)
 
@@ -75,7 +75,7 @@ Every tool that takes a `peer` accepts the identifier formats described in [Peer
 - `tg_groups_set_forum` — Turn forum topics on or off
 - `tg_groups_admin_log` — Read recent admin actions in a channel or supergroup
 
-### Chat Management (11)
+### Chat Management (12)
 
 - `tg_chats_create` — Create a new group or channel
 - `tg_chats_archive` — Archive or unarchive a chat
@@ -88,6 +88,7 @@ Every tool that takes a `peer` accepts the identifier formats described in [Peer
 - `tg_chats_get_send_as` — List the identities this account may post under in a supergroup or channel
 - `tg_chats_set_send_as` — Set the identity this account posts under by default in a supergroup or channel
 - `tg_chats_delete_photo` — Remove a group or channel photo
+- `tg_chats_set_username` — Set or remove the public username of a channel or supergroup this account owns; an empty username removes the editable username, collectible usernames stay active
 
 ### Media & Files (7)
 
@@ -174,4 +175,4 @@ Every tool carries MCP annotations so a client can reason about its effects befo
 | read-only | 47 | Only reads data |
 | idempotent | 34 | Modifies state, safe to retry |
 | write | 17 | Creates new entities, not idempotent |
-| destructive | 14 | Deletes or removes things |
+| destructive | 15 | Deletes or removes things |

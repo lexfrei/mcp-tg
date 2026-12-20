@@ -51,6 +51,10 @@ var ErrConnectionLost = errors.New("telegram connection lost")
 // ErrPeerRequired is returned when a peer parameter is missing.
 var ErrPeerRequired = errors.New("peer is required")
 
+// ErrBareAtUsername is returned when a username is only "@": trimmed, it
+// would be the empty string that asks for removal.
+var ErrBareAtUsername = errors.New("username has nothing after the @; pass an empty string to remove it")
+
 // ErrMessageIDRequired is returned when a message ID parameter is missing.
 var ErrMessageIDRequired = errors.New("message ID is required")
 
@@ -349,6 +353,10 @@ func explainMTProtoCode(raw string) string {
 		return "this account is not permitted to write in the target chat"
 	case strings.Contains(raw, "CHAT_ADMIN_REQUIRED"):
 		return "this action needs administrator rights this account does not have"
+	case strings.Contains(raw, "USERNAME_OCCUPIED"):
+		return "another chat or user already holds that username"
+	case strings.Contains(raw, "CHANNELS_ADMIN_PUBLIC_TOO_MUCH"):
+		return "this account owns too many public channels; make one of them private before giving this one a username"
 	case strings.Contains(raw, "MESSAGE_TOO_LONG"):
 		return "the message text exceeds the server's length limit"
 	case strings.Contains(raw, "MEDIA_CAPTION_TOO_LONG"):

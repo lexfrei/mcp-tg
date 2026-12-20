@@ -427,6 +427,10 @@ func (NoopClient) DeleteChatPhoto(_ context.Context, _ telegram.InputPeer) error
 	return nil
 }
 
+func (NoopClient) SetChatUsername(_ context.Context, _ telegram.InputPeer, _ string) error {
+	return nil
+}
+
 func (NoopClient) DeleteForumTopic(_ context.Context, _ telegram.InputPeer, _ int) error {
 	return nil
 }

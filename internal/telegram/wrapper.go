@@ -2190,6 +2190,21 @@ func (w *Wrapper) SetAdmin(
 	return errors.Wrap(err, "setting admin rights")
 }
 
+// maxDeleteHistoryRounds bounds DeleteHistory. The server deletes in
+// batches and reports a positive offset while more remain; the bound ends
+// one call, and repeating the call resumes the deletion. Only the sign of
+// the offset is read, as TDLib and Telegram Desktop do: stopping on an
+// offset that did not decrease would end every long deletion early if the
+// server answers a constant one.
+const maxDeleteHistoryRounds = 1000
+
+// ErrDeleteHistoryIncomplete is returned when the server still reports
+// messages to delete after maxDeleteHistoryRounds batches.
+var ErrDeleteHistoryIncomplete = errors.New(
+	"telegram still reported messages left to delete, so the history may be only partly deleted; " +
+		"check what remains before repeating the call",
+)
+
 // DeleteHistory deletes all messages in a chat.
 // Only users and basic groups are supported; channels
 // must use different API methods.
@@ -2202,25 +2217,24 @@ func (w *Wrapper) DeleteHistory(
 		)
 	}
 
-	for {
-		result, err := w.api.MessagesDeleteHistory(
-			ctx,
-			&tg.MessagesDeleteHistoryRequest{
-				Peer:   InputPeerToTG(peer),
-				MaxID:  math.MaxInt32,
-				Revoke: revoke,
-			},
-		)
+	req := &tg.MessagesDeleteHistoryRequest{
+		Peer:   InputPeerToTG(peer),
+		MaxID:  math.MaxInt32,
+		Revoke: revoke,
+	}
+
+	for range maxDeleteHistoryRounds {
+		result, err := w.api.MessagesDeleteHistory(ctx, req)
 		if err != nil {
 			return errors.Wrap(err, "deleting history")
 		}
 
-		if result.Offset == 0 {
-			break
+		if result.Offset <= 0 {
+			return nil
 		}
 	}
 
-	return nil
+	return ErrDeleteHistoryIncomplete
 }
 
 // ClearAllDrafts clears all message drafts.

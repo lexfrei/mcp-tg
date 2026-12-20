@@ -50,6 +50,11 @@ var ErrNotAGroupPeer = errors.New(
 	"this operation needs a group, supergroup or channel, not a user",
 )
 
+// ErrNotAUser is returned when a group or channel is named where a request
+// takes a user. An InputUser carries only the ID and the access hash, so the
+// request would name whichever user shares that ID.
+var ErrNotAUser = errors.New("this needs a user, not a group or channel")
+
 // ErrMessageNotInChat is returned when a message ID names a message of
 // another chat. The IDs of private chats and basic groups come from one
 // account-wide sequence, and messages.getMessages and messages.deleteMessages

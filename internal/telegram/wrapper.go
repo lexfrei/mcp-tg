@@ -1261,7 +1261,12 @@ func (w *Wrapper) SearchContacts(ctx context.Context, query string, limit int) (
 
 // GetUser returns user info by peer.
 func (w *Wrapper) GetUser(ctx context.Context, peer InputPeer) (*User, error) {
-	full, err := w.api.UsersGetFullUser(ctx, InputUserFromPeer(peer))
+	user, err := InputUserFromPeer(peer)
+	if err != nil {
+		return nil, err
+	}
+
+	full, err := w.api.UsersGetFullUser(ctx, user)
 	if err != nil {
 		return nil, errors.Wrap(err, "getting user")
 	}
@@ -1280,8 +1285,13 @@ func (w *Wrapper) GetUser(ctx context.Context, peer InputPeer) (*User, error) {
 
 // GetUserPhotos returns profile photos for a user.
 func (w *Wrapper) GetUserPhotos(ctx context.Context, peer InputPeer, limit int) ([]Photo, error) {
+	user, err := InputUserFromPeer(peer)
+	if err != nil {
+		return nil, err
+	}
+
 	result, err := w.api.PhotosGetUserPhotos(ctx, &tg.PhotosGetUserPhotosRequest{
-		UserID: InputUserFromPeer(peer),
+		UserID: user,
 		Limit:  limit,
 	})
 	if err != nil {
@@ -1349,8 +1359,13 @@ func (w *Wrapper) BlockUser(ctx context.Context, peer InputPeer, block bool) err
 
 // GetCommonChats returns chats shared with a user.
 func (w *Wrapper) GetCommonChats(ctx context.Context, peer InputPeer) ([]PeerInfo, error) {
+	user, err := InputUserFromPeer(peer)
+	if err != nil {
+		return nil, err
+	}
+
 	result, err := w.api.MessagesGetCommonChats(ctx, &tg.MessagesGetCommonChatsRequest{
-		UserID: InputUserFromPeer(peer),
+		UserID: user,
 		Limit:  defaultLimit,
 	})
 	if err != nil {
@@ -1387,13 +1402,18 @@ func (w *Wrapper) JoinGroup(ctx context.Context, peer InputPeer) error {
 
 // LeaveGroup leaves a group or channel.
 func (w *Wrapper) LeaveGroup(ctx context.Context, peer InputPeer) error {
+	err := requireGroup(peer)
+	if err != nil {
+		return err
+	}
+
 	if peer.Type == PeerChannel {
-		_, err := w.api.ChannelsLeaveChannel(ctx, InputChannelFromPeer(peer))
+		_, err = w.api.ChannelsLeaveChannel(ctx, InputChannelFromPeer(peer))
 
 		return errors.Wrap(err, "leaving channel")
 	}
 
-	_, err := w.api.MessagesDeleteChatUser(ctx, &tg.MessagesDeleteChatUserRequest{
+	_, err = w.api.MessagesDeleteChatUser(ctx, &tg.MessagesDeleteChatUserRequest{
 		ChatID: peer.ID,
 		UserID: &tg.InputUserSelf{},
 	})
@@ -1403,8 +1423,13 @@ func (w *Wrapper) LeaveGroup(ctx context.Context, peer InputPeer) error {
 
 // RenameGroup renames a group or channel.
 func (w *Wrapper) RenameGroup(ctx context.Context, peer InputPeer, title string) error {
+	err := requireGroup(peer)
+	if err != nil {
+		return err
+	}
+
 	if peer.Type == PeerChannel {
-		_, err := w.api.ChannelsEditTitle(ctx, &tg.ChannelsEditTitleRequest{
+		_, err = w.api.ChannelsEditTitle(ctx, &tg.ChannelsEditTitleRequest{
 			Channel: InputChannelFromPeer(peer),
 			Title:   title,
 		})
@@ -1412,7 +1437,7 @@ func (w *Wrapper) RenameGroup(ctx context.Context, peer InputPeer, title string)
 		return errors.Wrap(err, "renaming channel")
 	}
 
-	_, err := w.api.MessagesEditChatTitle(ctx, &tg.MessagesEditChatTitleRequest{
+	_, err = w.api.MessagesEditChatTitle(ctx, &tg.MessagesEditChatTitleRequest{
 		ChatID: peer.ID,
 		Title:  title,
 	})
@@ -1422,18 +1447,28 @@ func (w *Wrapper) RenameGroup(ctx context.Context, peer InputPeer, title string)
 
 // AddGroupMember adds a user to a group.
 func (w *Wrapper) AddGroupMember(ctx context.Context, group, user InputPeer) error {
+	err := requireGroup(group)
+	if err != nil {
+		return err
+	}
+
+	member, err := InputUserFromPeer(user)
+	if err != nil {
+		return err
+	}
+
 	if group.Type == PeerChannel {
-		_, err := w.api.ChannelsInviteToChannel(ctx, &tg.ChannelsInviteToChannelRequest{
+		_, err = w.api.ChannelsInviteToChannel(ctx, &tg.ChannelsInviteToChannelRequest{
 			Channel: InputChannelFromPeer(group),
-			Users:   []tg.InputUserClass{InputUserFromPeer(user)},
+			Users:   []tg.InputUserClass{member},
 		})
 
 		return errors.Wrap(err, "adding channel member")
 	}
 
-	_, err := w.api.MessagesAddChatUser(ctx, &tg.MessagesAddChatUserRequest{
+	_, err = w.api.MessagesAddChatUser(ctx, &tg.MessagesAddChatUserRequest{
 		ChatID:   group.ID,
-		UserID:   InputUserFromPeer(user),
+		UserID:   member,
 		FwdLimit: defaultLimit,
 	})
 
@@ -1442,12 +1477,17 @@ func (w *Wrapper) AddGroupMember(ctx context.Context, group, user InputPeer) err
 
 // RemoveGroupMember removes a user from a group.
 func (w *Wrapper) RemoveGroupMember(ctx context.Context, group, user InputPeer) error {
+	err := requireGroup(group)
+	if err != nil {
+		return err
+	}
+
 	if group.Type == PeerChannel {
 		rights := tg.ChatBannedRights{}
 		rights.SetViewMessages(true)
 		rights.UntilDate = int(time.Now().Add(time.Minute).Unix())
 
-		_, err := w.api.ChannelsEditBanned(ctx, &tg.ChannelsEditBannedRequest{
+		_, err = w.api.ChannelsEditBanned(ctx, &tg.ChannelsEditBannedRequest{
 			Channel:      InputChannelFromPeer(group),
 			Participant:  InputPeerToTG(user),
 			BannedRights: rights,
@@ -1456,9 +1496,14 @@ func (w *Wrapper) RemoveGroupMember(ctx context.Context, group, user InputPeer) 
 		return errors.Wrap(err, "removing channel member")
 	}
 
-	_, err := w.api.MessagesDeleteChatUser(ctx, &tg.MessagesDeleteChatUserRequest{
+	member, err := InputUserFromPeer(user)
+	if err != nil {
+		return err
+	}
+
+	_, err = w.api.MessagesDeleteChatUser(ctx, &tg.MessagesDeleteChatUserRequest{
 		ChatID: group.ID,
-		UserID: InputUserFromPeer(user),
+		UserID: member,
 	})
 
 	return errors.Wrap(err, "removing chat member")
@@ -1513,6 +1558,11 @@ func (w *Wrapper) DeleteChat(ctx context.Context, peer InputPeer) error {
 
 // SetChatPhoto sets the photo for a group or channel.
 func (w *Wrapper) SetChatPhoto(ctx context.Context, peer InputPeer, path string) error {
+	err := requireGroup(peer)
+	if err != nil {
+		return err
+	}
+
 	if !isImagePath(path) {
 		return errors.New("file is not an image (expected jpg, png, or webp)")
 	}
@@ -2074,10 +2124,15 @@ func (w *Wrapper) AddContact(
 	peer InputPeer,
 	firstName, lastName, phone string,
 ) error {
-	_, err := w.api.ContactsAddContact(
+	user, err := InputUserFromPeer(peer)
+	if err != nil {
+		return err
+	}
+
+	_, err = w.api.ContactsAddContact(
 		ctx,
 		&tg.ContactsAddContactRequest{
-			ID:        InputUserFromPeer(peer),
+			ID:        user,
 			FirstName: firstName,
 			LastName:  lastName,
 			Phone:     phone,
@@ -2091,9 +2146,14 @@ func (w *Wrapper) AddContact(
 func (w *Wrapper) DeleteContact(
 	ctx context.Context, peer InputPeer,
 ) error {
-	_, err := w.api.ContactsDeleteContacts(
+	user, err := InputUserFromPeer(peer)
+	if err != nil {
+		return err
+	}
+
+	_, err = w.api.ContactsDeleteContacts(
 		ctx,
-		[]tg.InputUserClass{InputUserFromPeer(peer)},
+		[]tg.InputUserClass{user},
 	)
 
 	return errors.Wrap(err, "deleting contact")
@@ -2112,11 +2172,16 @@ func (w *Wrapper) SetAdmin(
 		)
 	}
 
-	_, err := w.api.ChannelsEditAdmin(
+	userID, err := InputUserFromPeer(user)
+	if err != nil {
+		return err
+	}
+
+	_, err = w.api.ChannelsEditAdmin(
 		ctx,
 		&tg.ChannelsEditAdminRequest{
 			Channel:     InputChannelFromPeer(group),
-			UserID:      InputUserFromPeer(user),
+			UserID:      userID,
 			AdminRights: convertAdminRights(rights),
 			Rank:        rank,
 		},

@@ -227,8 +227,13 @@ func storageMIME(fileType tg.StorageFileTypeClass, fallback string) string {
 func (w *Wrapper) InlineQuery(
 	ctx context.Context, bot, peer InputPeer, query, offset string,
 ) (*InlineResults, error) {
+	botUser, err := InputUserFromPeer(bot)
+	if err != nil {
+		return nil, err
+	}
+
 	answer, err := w.api.MessagesGetInlineBotResults(ctx, &tg.MessagesGetInlineBotResultsRequest{
-		Bot:    InputUserFromPeer(bot),
+		Bot:    botUser,
 		Peer:   InputPeerToTG(peer),
 		Query:  query,
 		Offset: offset,

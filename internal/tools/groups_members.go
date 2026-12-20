@@ -61,7 +61,7 @@ func NewGroupsMembersAddHandler(client telegram.Client) mcp.ToolHandlerFor[Group
 
 		if err != nil {
 			return &mcp.CallToolResult{IsError: true}, GroupsMembersAddResult{},
-				telegramErr("failed to add member to group", err)
+				groupErr("failed to add member to group", err)
 		}
 
 		return nil, GroupsMembersAddResult{
@@ -126,7 +126,7 @@ func NewGroupsMembersRemoveHandler(
 		err = client.RemoveGroupMember(ctx, groupPeer, userPeer)
 		if err != nil {
 			return &mcp.CallToolResult{IsError: true}, GroupsMembersRemoveResult{},
-				telegramErr("failed to remove member from group", err)
+				groupErr("failed to remove member from group", err)
 		}
 
 		return nil, GroupsMembersRemoveResult{

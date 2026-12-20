@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"net"
+	"net/netip"
 	"net/url"
 	"os"
 	"strconv"
@@ -94,6 +95,14 @@ func parseSOCKS5(link *url.URL) (*Proxy, error) {
 		return nil, err
 	}
 
+	// An unbracketed IPv6 host parses, its last group read as the port, but
+	// no dialer can split the address back.
+	_, _, err = net.SplitHostPort(link.Host)
+	if err != nil {
+		return nil, errors.Wrap(ErrInvalidProxy, "the socks5 host must be a host name or an IP address, "+
+			"an IPv6 one in brackets: socks5://[2001:db8::1]:1080")
+	}
+
 	proxy := &Proxy{Kind: ProxySOCKS5, Addr: link.Host}
 
 	if link.User != nil {
@@ -128,12 +137,33 @@ func parseMTProxy(query url.Values) (*Proxy, error) {
 		return nil, err
 	}
 
+	host, err := mtproxyHost(server)
+	if err != nil {
+		return nil, err
+	}
+
 	decoded, err := decodeSecret(secret)
 	if err != nil {
 		return nil, err
 	}
 
-	return &Proxy{Kind: ProxyMTProxy, Addr: net.JoinHostPort(server, port), Secret: decoded}, nil
+	return &Proxy{Kind: ProxyMTProxy, Addr: net.JoinHostPort(host, port), Secret: decoded}, nil
+}
+
+// mtproxyHost takes an IPv6 server with or without brackets: net.JoinHostPort
+// adds its own, and a second pair leaves an address no dialer can split.
+func mtproxyHost(server string) (string, error) {
+	host := server
+	if strings.HasPrefix(host, "[") && strings.HasSuffix(host, "]") {
+		host = host[1 : len(host)-1]
+	}
+
+	_, ipErr := netip.ParseAddr(host)
+	if host == "" || strings.ContainsAny(host, "[]") || (strings.Contains(host, ":") && ipErr != nil) {
+		return "", errors.Wrap(ErrInvalidProxy, "the MTProxy server must be a host name or an IP address")
+	}
+
+	return host, nil
 }
 
 // decodeSecret accepts the two spellings MTProxy links use: hex, and the

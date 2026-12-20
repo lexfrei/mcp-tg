@@ -62,10 +62,10 @@ The allowlist narrows what the server will address on the operator's behalf; it 
 
 `TELEGRAM_PROXY` routes every connection to Telegram — the server's and `mcp-tg login`'s alike — through a proxy. Two kinds are accepted:
 
-- SOCKS5: `socks5://host:port`, or `socks5://user:password@host:port` with authentication. Percent-encode `/`, `?`, `#`, `@` and `%` in the user or password (`/` is `%2F`). Nothing may follow `host:port`, and a password needs a user.
-- MTProxy: the share link Telegram hands out, in either spelling — `tg://proxy?server=HOST&port=PORT&secret=SECRET` or `https://t.me/proxy?server=HOST&port=PORT&secret=SECRET`. Hex secrets and the base64 fake-TLS (`ee…`) ones both work.
+- SOCKS5: `socks5://host:port`, or `socks5://user:password@host:port` with authentication. Percent-encode `/`, `?`, `#`, `@` and `%` in the user or password (`/` is `%2F`). Nothing may follow `host:port`, and a password needs a user. An IPv6 host goes in brackets: `socks5://[2001:db8::1]:1080`.
+- MTProxy: the share link Telegram hands out, in either spelling — `tg://proxy?server=HOST&port=PORT&secret=SECRET` or `https://t.me/proxy?server=HOST&port=PORT&secret=SECRET`. Hex secrets and the base64 fake-TLS (`ee…`) ones both work. An IPv6 `server` works with or without brackets: `server=2001:db8::1` and `server=[2001:db8::1]` load the same proxy.
 
-A value that is neither, a SOCKS5 link with a path, query or fragment, or one with a port outside 1–65535 or an MTProxy secret Telegram would not accept, fails configuration loading rather than falling back to a direct connection, so a typo cannot quietly bypass the proxy. The error names what is wrong but never repeats the value: a SOCKS5 password or an MTProxy secret stays out of the log. HTTP proxies are not supported: MTProto is not HTTP.
+Configuration loading fails, rather than falling back to a direct connection, on a value that is neither, a SOCKS5 link with a path, query or fragment, a SOCKS5 IPv6 host without brackets, an MTProxy server with a stray bracket or with a colon outside an IPv6 address, a port outside 1–65535, or an MTProxy secret Telegram would not accept, so a typo cannot quietly bypass the proxy. The error names what is wrong but never repeats the value: a SOCKS5 password or an MTProxy secret stays out of the log. HTTP proxies are not supported: MTProto is not HTTP.
 
 ## Command-line flags
 

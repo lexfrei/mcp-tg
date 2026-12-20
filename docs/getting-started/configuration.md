@@ -6,7 +6,7 @@
 | --- | --- | --- | --- |
 | `TELEGRAM_APP_ID` | API app_id from my.telegram.org | — | Yes |
 | `TELEGRAM_APP_HASH` | API app_hash from my.telegram.org | — | Yes |
-| `TELEGRAM_PHONE` | Phone number (E.164 format) | — | No (prompted in the client on the first tool call) |
+| `TELEGRAM_PHONE` | Phone number (E.164 format) | — | No (prompted in the client on the first tool call; the headless daemon uses it only together with `TELEGRAM_AUTH_CODE`) |
 | `TELEGRAM_PASSWORD` | 2FA password | — | No (prompted in the client on the first tool call) |
 | `TELEGRAM_SESSION_FILE` | Session location: keychain account key by default, file path with insecure storage | `~/.mcp-tg/session.json` | No |
 | `TELEGRAM_SESSION_INSECURE` | Store the session in a plaintext file instead of the OS keychain | `false` | No |

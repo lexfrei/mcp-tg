@@ -3,11 +3,13 @@ package telegram
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 
 	"github.com/cockroachdb/errors"
 	"github.com/gotd/td/bin"
+	"github.com/gotd/td/telegram/uploader"
 	"github.com/gotd/td/tg"
 )
 
@@ -108,13 +110,80 @@ func TestDeleteChatPhoto_PicksTheRequestByPeerKind(t *testing.T) {
 	}
 }
 
-// A user's ID sent as a basic-group ID could remove another group's photo.
-func TestDeleteChatPhoto_RefusesAUser(t *testing.T) {
-	invoker := &groupInvoker{}
+// chatOpsInvoker records the type of every request, uploads included, and
+// answers each with an empty reply of the shape its method expects.
+type chatOpsInvoker struct {
+	sent []string
+}
 
-	err := newWrapperWithInvoker(invoker).DeleteChatPhoto(t.Context(), adminMember)
-	if !errors.Is(err, ErrNotAGroup) || len(invoker.chatPhoto)+len(invoker.editPhoto) != 0 {
-		t.Errorf("err = %v, requests sent = %d; want ErrNotAGroup and none", err, len(invoker.chatPhoto)+len(invoker.editPhoto))
+func (c *chatOpsInvoker) Invoke(_ context.Context, input bin.Encoder, output bin.Decoder) error {
+	c.sent = append(c.sent, fmt.Sprintf("%T", input))
+
+	switch input.(type) {
+	case *tg.UploadSaveFilePartRequest:
+		return encodeAndDecode(&tg.BoolTrue{}, output)
+	case *tg.ChannelsInviteToChannelRequest, *tg.MessagesAddChatUserRequest:
+		return encodeAndDecode(&tg.MessagesInvitedUsers{Updates: &tg.Updates{}}, output)
+	default:
+		return encodeAndDecode(&tg.Updates{}, output)
+	}
+}
+
+// groupOps calls each wrapper method guarded by requireGroup, with
+// adminMember as the member where one is needed.
+func groupOps(t *testing.T) map[string]func(*Wrapper, InputPeer) error {
+	t.Helper()
+
+	photo := writeTempFile(t, "photo.jpg", 16)
+
+	return map[string]func(*Wrapper, InputPeer) error{
+		"LeaveGroup":        func(w *Wrapper, p InputPeer) error { return w.LeaveGroup(t.Context(), p) },
+		"RenameGroup":       func(w *Wrapper, p InputPeer) error { return w.RenameGroup(t.Context(), p, "New title") },
+		"AddGroupMember":    func(w *Wrapper, p InputPeer) error { return w.AddGroupMember(t.Context(), p, adminMember) },
+		"RemoveGroupMember": func(w *Wrapper, p InputPeer) error { return w.RemoveGroupMember(t.Context(), p, adminMember) },
+		"SetChatPhoto":      func(w *Wrapper, p InputPeer) error { return w.SetChatPhoto(t.Context(), p, photo) },
+		"DeleteChatPhoto":   func(w *Wrapper, p InputPeer) error { return w.DeleteChatPhoto(t.Context(), p) },
+	}
+}
+
+func newChatOpsWrapper(invoker *chatOpsInvoker) *Wrapper {
+	api := tg.NewClient(invoker)
+
+	return &Wrapper{api: api, up: uploader.NewUploader(api), cache: NewPeerCache()}
+}
+
+// The basic-group requests take a bare chat ID, so a user's ID would name
+// whichever basic group shares it. SetChatPhoto must not upload first either.
+func TestGroupOps_RefuseAUserBeforeAnyRequest(t *testing.T) {
+	for name, op := range groupOps(t) {
+		invoker := &chatOpsInvoker{}
+
+		err := op(newChatOpsWrapper(invoker), adminMember)
+		if !errors.Is(err, ErrNotAGroup) || len(invoker.sent) != 0 {
+			t.Errorf("%s: err = %v, sent %v; want ErrNotAGroup and no request", name, err, invoker.sent)
+		}
+	}
+}
+
+func TestGroupOps_PickTheRequestByPeerKind(t *testing.T) {
+	want := map[string][2]string{
+		"LeaveGroup":        {"*tg.MessagesDeleteChatUserRequest", "*tg.ChannelsLeaveChannelRequest"},
+		"RenameGroup":       {"*tg.MessagesEditChatTitleRequest", "*tg.ChannelsEditTitleRequest"},
+		"AddGroupMember":    {"*tg.MessagesAddChatUserRequest", "*tg.ChannelsInviteToChannelRequest"},
+		"RemoveGroupMember": {"*tg.MessagesDeleteChatUserRequest", "*tg.ChannelsEditBannedRequest"},
+		"SetChatPhoto":      {"*tg.MessagesEditChatPhotoRequest", "*tg.ChannelsEditPhotoRequest"},
+		"DeleteChatPhoto":   {"*tg.MessagesEditChatPhotoRequest", "*tg.ChannelsEditPhotoRequest"},
+	}
+
+	for name, op := range groupOps(t) {
+		for i, peer := range []InputPeer{{Type: PeerChat, ID: 7}, adminGroup} {
+			invoker := &chatOpsInvoker{}
+
+			err := op(newChatOpsWrapper(invoker), peer)
+			if err != nil || len(invoker.sent) == 0 || invoker.sent[len(invoker.sent)-1] != want[name][i] {
+				t.Errorf("%s on %v: err = %v, sent %v; want %s", name, peer.Type, err, invoker.sent, want[name][i])
+			}
+		}
 	}
 }
 

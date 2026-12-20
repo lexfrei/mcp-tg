@@ -1387,13 +1387,18 @@ func (w *Wrapper) JoinGroup(ctx context.Context, peer InputPeer) error {
 
 // LeaveGroup leaves a group or channel.
 func (w *Wrapper) LeaveGroup(ctx context.Context, peer InputPeer) error {
+	err := requireGroup(peer)
+	if err != nil {
+		return err
+	}
+
 	if peer.Type == PeerChannel {
-		_, err := w.api.ChannelsLeaveChannel(ctx, InputChannelFromPeer(peer))
+		_, err = w.api.ChannelsLeaveChannel(ctx, InputChannelFromPeer(peer))
 
 		return errors.Wrap(err, "leaving channel")
 	}
 
-	_, err := w.api.MessagesDeleteChatUser(ctx, &tg.MessagesDeleteChatUserRequest{
+	_, err = w.api.MessagesDeleteChatUser(ctx, &tg.MessagesDeleteChatUserRequest{
 		ChatID: peer.ID,
 		UserID: &tg.InputUserSelf{},
 	})
@@ -1403,8 +1408,13 @@ func (w *Wrapper) LeaveGroup(ctx context.Context, peer InputPeer) error {
 
 // RenameGroup renames a group or channel.
 func (w *Wrapper) RenameGroup(ctx context.Context, peer InputPeer, title string) error {
+	err := requireGroup(peer)
+	if err != nil {
+		return err
+	}
+
 	if peer.Type == PeerChannel {
-		_, err := w.api.ChannelsEditTitle(ctx, &tg.ChannelsEditTitleRequest{
+		_, err = w.api.ChannelsEditTitle(ctx, &tg.ChannelsEditTitleRequest{
 			Channel: InputChannelFromPeer(peer),
 			Title:   title,
 		})
@@ -1412,7 +1422,7 @@ func (w *Wrapper) RenameGroup(ctx context.Context, peer InputPeer, title string)
 		return errors.Wrap(err, "renaming channel")
 	}
 
-	_, err := w.api.MessagesEditChatTitle(ctx, &tg.MessagesEditChatTitleRequest{
+	_, err = w.api.MessagesEditChatTitle(ctx, &tg.MessagesEditChatTitleRequest{
 		ChatID: peer.ID,
 		Title:  title,
 	})
@@ -1422,8 +1432,13 @@ func (w *Wrapper) RenameGroup(ctx context.Context, peer InputPeer, title string)
 
 // AddGroupMember adds a user to a group.
 func (w *Wrapper) AddGroupMember(ctx context.Context, group, user InputPeer) error {
+	err := requireGroup(group)
+	if err != nil {
+		return err
+	}
+
 	if group.Type == PeerChannel {
-		_, err := w.api.ChannelsInviteToChannel(ctx, &tg.ChannelsInviteToChannelRequest{
+		_, err = w.api.ChannelsInviteToChannel(ctx, &tg.ChannelsInviteToChannelRequest{
 			Channel: InputChannelFromPeer(group),
 			Users:   []tg.InputUserClass{InputUserFromPeer(user)},
 		})
@@ -1431,7 +1446,7 @@ func (w *Wrapper) AddGroupMember(ctx context.Context, group, user InputPeer) err
 		return errors.Wrap(err, "adding channel member")
 	}
 
-	_, err := w.api.MessagesAddChatUser(ctx, &tg.MessagesAddChatUserRequest{
+	_, err = w.api.MessagesAddChatUser(ctx, &tg.MessagesAddChatUserRequest{
 		ChatID:   group.ID,
 		UserID:   InputUserFromPeer(user),
 		FwdLimit: defaultLimit,
@@ -1442,12 +1457,17 @@ func (w *Wrapper) AddGroupMember(ctx context.Context, group, user InputPeer) err
 
 // RemoveGroupMember removes a user from a group.
 func (w *Wrapper) RemoveGroupMember(ctx context.Context, group, user InputPeer) error {
+	err := requireGroup(group)
+	if err != nil {
+		return err
+	}
+
 	if group.Type == PeerChannel {
 		rights := tg.ChatBannedRights{}
 		rights.SetViewMessages(true)
 		rights.UntilDate = int(time.Now().Add(time.Minute).Unix())
 
-		_, err := w.api.ChannelsEditBanned(ctx, &tg.ChannelsEditBannedRequest{
+		_, err = w.api.ChannelsEditBanned(ctx, &tg.ChannelsEditBannedRequest{
 			Channel:      InputChannelFromPeer(group),
 			Participant:  InputPeerToTG(user),
 			BannedRights: rights,
@@ -1456,7 +1476,7 @@ func (w *Wrapper) RemoveGroupMember(ctx context.Context, group, user InputPeer) 
 		return errors.Wrap(err, "removing channel member")
 	}
 
-	_, err := w.api.MessagesDeleteChatUser(ctx, &tg.MessagesDeleteChatUserRequest{
+	_, err = w.api.MessagesDeleteChatUser(ctx, &tg.MessagesDeleteChatUserRequest{
 		ChatID: group.ID,
 		UserID: InputUserFromPeer(user),
 	})
@@ -1513,6 +1533,11 @@ func (w *Wrapper) DeleteChat(ctx context.Context, peer InputPeer) error {
 
 // SetChatPhoto sets the photo for a group or channel.
 func (w *Wrapper) SetChatPhoto(ctx context.Context, peer InputPeer, path string) error {
+	err := requireGroup(peer)
+	if err != nil {
+		return err
+	}
+
 	if !isImagePath(path) {
 		return errors.New("file is not an image (expected jpg, png, or webp)")
 	}

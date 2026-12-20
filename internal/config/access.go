@@ -8,15 +8,17 @@ import (
 	"github.com/cockroachdb/errors"
 )
 
-// ErrInvalidReadOnly is returned when TELEGRAM_READ_ONLY is not a valid boolean.
+// ErrInvalidReadOnly is returned when TELEGRAM_READ_ONLY is set to anything but
+// a valid boolean, the empty value included: reading it as false would drop a
+// read-only switch whose value a template failed to fill in.
 var ErrInvalidReadOnly = errors.New("TELEGRAM_READ_ONLY must be a boolean (1/0/true/false)")
 
 // ErrAccessListEmpty is returned when one of the access lists
 // (TELEGRAM_ALLOWED_PEERS, TELEGRAM_TOOLS, TELEGRAM_DISABLED_TOOLS) is set but
 // parses to no entries. The operator asked for a boundary; reading a value
 // like " , " as "no list" would fail open, the same reasoning as
-// ErrFileRootsEmpty. For TELEGRAM_ALLOWED_PEERS an empty value counts too;
-// the tool lists still read it as unset.
+// ErrFileRootsEmpty. An empty value counts too; only an unset variable means
+// no list.
 var ErrAccessListEmpty = errors.New("access list is set but contains no entries")
 
 // Access holds the operator's limits on what the server may do with the
@@ -50,16 +52,16 @@ func loadAccess() (Access, error) {
 		return Access{}, err
 	}
 
-	rawTools := os.Getenv("TELEGRAM_TOOLS")
+	rawTools, toolsSet := os.LookupEnv("TELEGRAM_TOOLS")
 
-	enabled, err := parseList("TELEGRAM_TOOLS", rawTools, rawTools != "")
+	enabled, err := parseList("TELEGRAM_TOOLS", rawTools, toolsSet)
 	if err != nil {
 		return Access{}, err
 	}
 
-	rawDisabled := os.Getenv("TELEGRAM_DISABLED_TOOLS")
+	rawDisabled, disabledSet := os.LookupEnv("TELEGRAM_DISABLED_TOOLS")
 
-	disabled, err := parseList("TELEGRAM_DISABLED_TOOLS", rawDisabled, rawDisabled != "")
+	disabled, err := parseList("TELEGRAM_DISABLED_TOOLS", rawDisabled, disabledSet)
 	if err != nil {
 		return Access{}, err
 	}
@@ -73,8 +75,8 @@ func loadAccess() (Access, error) {
 }
 
 func loadReadOnly() (bool, error) {
-	raw := os.Getenv("TELEGRAM_READ_ONLY")
-	if raw == "" {
+	raw, set := os.LookupEnv("TELEGRAM_READ_ONLY")
+	if !set {
 		return false, nil
 	}
 

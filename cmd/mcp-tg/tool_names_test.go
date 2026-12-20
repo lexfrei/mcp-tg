@@ -89,8 +89,13 @@ func startUntilDialled(t *testing.T, toolList string, transportEnv []string) ([]
 		}
 	}()
 
+	// Removed, not blanked: an empty deny list fails configuration loading.
+	inherited := slices.DeleteFunc(os.Environ(), func(kv string) bool {
+		return strings.HasPrefix(kv, "TELEGRAM_DISABLED_TOOLS=")
+	})
+
 	cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestToolNames_CheckedBeforeTelegramIsDialled$")
-	cmd.Env = append(os.Environ(),
+	cmd.Env = append(inherited,
 		toolNamesHelper+"=1",
 		"TELEGRAM_APP_ID=1",
 		"TELEGRAM_APP_HASH=0123456789abcdef",
@@ -98,7 +103,6 @@ func startUntilDialled(t *testing.T, toolList string, transportEnv []string) ([]
 		"TELEGRAM_SESSION_FILE="+filepath.Join(t.TempDir(), "session.json"),
 		"TELEGRAM_PROXY=socks5://"+listener.Addr().String(),
 		"TELEGRAM_TOOLS="+toolList,
-		"TELEGRAM_DISABLED_TOOLS=",
 		"TELEGRAM_PHONE=",
 		"TELEGRAM_AUTH_CODE=",
 		"TELEGRAM_PASSWORD=",

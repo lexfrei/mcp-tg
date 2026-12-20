@@ -81,7 +81,7 @@ Every tool that takes a `peer` accepts the identifier formats described in [Peer
 - `tg_chats_archive` — Archive or unarchive a chat
 - `tg_chats_mute` — Mute or unmute notifications
 - `tg_chats_delete` — Delete a channel or supergroup
-- `tg_chats_set_photo` — Set chat photo
+- `tg_chats_set_photo` — Set a group or channel photo
 - `tg_chats_set_description` — Set chat description
 - `tg_chats_get_admins` — List administrators (channels/supergroups)
 - `tg_chats_set_permissions` — Set default permissions

@@ -71,7 +71,7 @@ func NewChatsSetPhotoHandler(
 func ChatsSetPhotoTool() *mcp.Tool {
 	return &mcp.Tool{
 		Name:        "tg_chats_set_photo",
-		Description: "Set the photo of a Telegram chat, group, or channel",
+		Description: "Set the photo of a Telegram group or channel",
 		Annotations: idempotentAnnotations(),
 	}
 }

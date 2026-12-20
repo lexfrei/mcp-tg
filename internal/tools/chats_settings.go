@@ -56,7 +56,7 @@ func NewChatsSetPhotoHandler(
 		err = client.SetChatPhoto(ctx, peer, params.Path)
 		if err != nil {
 			return &mcp.CallToolResult{IsError: true}, ChatsSetPhotoResult{},
-				telegramErr("failed to set chat photo", err)
+				groupErr("failed to set chat photo", err)
 		}
 
 		return nil, ChatsSetPhotoResult{

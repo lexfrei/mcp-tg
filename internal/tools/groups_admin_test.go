@@ -203,18 +203,49 @@ func TestGroupTools_InputRefusalsAreValidationErrors(t *testing.T) {
 
 		return err
 	}
+	leave := func(m *mockClient) error {
+		_, _, err := NewGroupsLeaveHandler(m)(context.Background(), nil, GroupsLeaveParams{Peer: "@x"})
+
+		return err
+	}
+	rename := func(m *mockClient) error {
+		_, _, err := NewGroupsRenameHandler(m)(context.Background(), nil, GroupsRenameParams{Peer: "@x", Title: "T"})
+
+		return err
+	}
+	addMember := func(m *mockClient) error {
+		_, _, err := NewGroupsMembersAddHandler(m)(context.Background(), nil, GroupsMembersAddParams{Group: "@x", User: "@u"})
+
+		return err
+	}
+	removeMember := func(m *mockClient) error {
+		_, _, err := NewGroupsMembersRemoveHandler(m)(context.Background(), nil,
+			GroupsMembersRemoveParams{Group: "@x", User: "@u"})
+
+		return err
+	}
+	setPhoto := func(m *mockClient) error {
+		_, _, err := NewChatsSetPhotoHandler(m, nil)(context.Background(), nil, ChatsSetPhotoParams{Peer: "@x", Path: "p.jpg"})
+
+		return err
+	}
 
 	for name, tc := range map[string]struct {
 		call     func(*mockClient) error
 		sentinel error
 	}{
-		"set_forum, channel only":    {setForum, telegram.ErrChannelOnly},
-		"admin_log, channel only":    {adminLog, telegram.ErrChannelOnly},
-		"upgrade, basic group only":  {upgrade, telegram.ErrBasicGroupOnly},
-		"delete_photo, not a group":  {deletePhoto, telegram.ErrNotAGroup},
-		"upgrade, channel only":      {upgrade, telegram.ErrChannelOnly},
-		"delete_photo, channel only": {deletePhoto, telegram.ErrChannelOnly},
-		"set_username, channel only": {setUsername, telegram.ErrChannelOnly},
+		"set_forum, channel only":     {setForum, telegram.ErrChannelOnly},
+		"admin_log, channel only":     {adminLog, telegram.ErrChannelOnly},
+		"upgrade, basic group only":   {upgrade, telegram.ErrBasicGroupOnly},
+		"delete_photo, not a group":   {deletePhoto, telegram.ErrNotAGroup},
+		"upgrade, channel only":       {upgrade, telegram.ErrChannelOnly},
+		"delete_photo, channel only":  {deletePhoto, telegram.ErrChannelOnly},
+		"leave, not a group":          {leave, telegram.ErrNotAGroup},
+		"rename, not a group":         {rename, telegram.ErrNotAGroup},
+		"members_add, not a group":    {addMember, telegram.ErrNotAGroup},
+		"members_remove, not a group": {removeMember, telegram.ErrNotAGroup},
+		"set_photo, not a group":      {setPhoto, telegram.ErrNotAGroup},
+		"set_username, channel only":  {setUsername, telegram.ErrChannelOnly},
 	} {
 		mock := &mockClient{
 			resolvePeerFn: func(string) (telegram.InputPeer, error) { return channelPeerFor(1), nil },

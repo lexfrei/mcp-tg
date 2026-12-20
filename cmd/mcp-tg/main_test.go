@@ -344,7 +344,7 @@ func assertToolPresent(t *testing.T, res *mcp.ListToolsResult, name string) {
 func TestNewServerOptions_UsesThreadedLogger(t *testing.T) {
 	logger := discardLogger()
 
-	opts := newServerOptions(testutil.NoopClient{}, tgclient.NewSubscriptionBroker(), logger)
+	opts := newServerOptions(testutil.NoopClient{}, tgclient.NewSubscriptionBroker(), tools.ToolPolicy{}, logger)
 
 	if opts.Logger != logger {
 		t.Error("newServerOptions must reuse the threaded logger, not build its own")
@@ -355,7 +355,7 @@ func TestNewServerOptions_UsesThreadedLogger(t *testing.T) {
 // version negotiation and keeps pinging 2026-07-28 clients, which reject the
 // ping and drop the stdio connection. Only this test stops it coming back.
 func TestNewServerOptions_SendsNoKeepalive(t *testing.T) {
-	opts := newServerOptions(testutil.NoopClient{}, tgclient.NewSubscriptionBroker(), discardLogger())
+	opts := newServerOptions(testutil.NoopClient{}, tgclient.NewSubscriptionBroker(), tools.ToolPolicy{}, discardLogger())
 	if opts.KeepAlive != 0 {
 		t.Errorf("KeepAlive = %v, want 0", opts.KeepAlive)
 	}
@@ -372,7 +372,7 @@ func TestStreamableHTTPOptions_SetASessionTimeout(t *testing.T) {
 // A resource read returns one account's chat history; the SDK's default scope
 // would let an intermediary cache it for other users.
 func TestNewServerOptions_CacheScopeIsPrivate(t *testing.T) {
-	opts := newServerOptions(testutil.NoopClient{}, tgclient.NewSubscriptionBroker(), discardLogger())
+	opts := newServerOptions(testutil.NoopClient{}, tgclient.NewSubscriptionBroker(), tools.ToolPolicy{}, discardLogger())
 	if opts.SetCacheable == nil {
 		t.Fatal("newServerOptions must set SetCacheable")
 	}

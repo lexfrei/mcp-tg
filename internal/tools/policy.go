@@ -85,6 +85,11 @@ func (policy *ToolPolicy) Admits(tool *mcp.Tool) bool {
 	return !policy.readOnly || isReadOnly(tool)
 }
 
+// PeerScoped reports whether the policy was built for a peer allowlist.
+func (policy *ToolPolicy) PeerScoped() bool {
+	return policy.peerScoped
+}
+
 // named returns every tool name the policy mentions, sorted.
 func (policy *ToolPolicy) named() []string {
 	names := slices.Collect(maps.Keys(policy.only))

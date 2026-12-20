@@ -1,0 +1,53 @@
+package main
+
+import (
+	"slices"
+	"strings"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/lexfrei/mcp-tg/internal/tools"
+)
+
+// serverInstructions describes the server as policy leaves it. It is built
+// from the policy rather than from the registered tools because mcp.NewServer
+// copies the instructions before any tool is registered.
+func serverInstructions(policy *tools.ToolPolicy) string {
+	var text strings.Builder
+
+	text.WriteString("MCP server for Telegram Client API (MTProto, user account, not bot). " +
+		"All tools accepting 'peer' support: @username, bare username, https://t.me/username, ")
+
+	// The allowlist refuses every invite link whose hash it does not list.
+	if !policy.PeerScoped() {
+		text.WriteString("t.me/+invite_hash, ")
+	}
+
+	text.WriteString("or numeric bot-API style ID (positive=user, negative=chat, -100xxx=channel). " +
+		"Prefer @username over numeric IDs. " +
+		"Tools with 'limit' accept pagination: use offsetId or offsetDate from previous results")
+
+	if policy.Admits(tools.MessagesSearchGlobalTool()) {
+		text.WriteString("; tg_messages_search_global pages through a compound cursor — copy the result's " +
+			"nextRate/nextOffsetId/nextOffsetPeer back as offsetRate/offsetId/offsetPeer verbatim")
+	}
+
+	text.WriteString(". ")
+
+	if slices.ContainsFunc(textTools(), policy.Admits) {
+		text.WriteString("Text tools require parseMode ('plain' or 'commonmark'); results report entitiesParsed, " +
+			"the formatting-entity count of the sent message (auto-detected links and hashtags excluded) — " +
+			"0 after a commonmark send whose text CONTAINED formatting means the markdown did not parse. ")
+	}
+
+	text.WriteString("Read-only tools are safe to call freely. Write/destructive tools modify Telegram state.")
+
+	return text.String()
+}
+
+// textTools are the tools that take parseMode.
+func textTools() []*mcp.Tool {
+	return []*mcp.Tool{
+		tools.MessagesSendTool(), tools.MessagesEditTool(), tools.MessagesSendFileTool(), tools.MediaSendAlbumTool(),
+	}
+}

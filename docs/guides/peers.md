@@ -2,12 +2,12 @@
 
 ## Peer Identifier Format
 
-Every tool that surfaces a peer (sender, forward author, reply target, dialog, group/channel info, contact, user, reaction) uses the **same identifier shape in both text output and JSON**:
+Every tool that surfaces a peer (sender, forward author, reply target, dialog, group/channel info, contact, user, reaction) uses the **same kind labels and names in both text output and JSON**:
 
-- Text form: `Display Name [@username]` / `[user:N]` / `[channel:N]` / `[group:N]` / `[hidden]` / `[unknown:N]`
+- Text form: `Display Name [@username]` / `[user:N]` / `[channel:-100N]` / `[group:-N]` / `[hidden]` / `[unknown:N]`
 - JSON form: every peer-bearing entry carries `{id, type, name, username}` where `type` is one of `"user"` / `"channel"` / `"group"` / `"unknown"`
 
-The `"group"` label covers only legacy basic groups (MTProto `PeerChat`). Supergroups and broadcast channels both label as `"channel"` because gotd represents both as `PeerChannel`. A consumer can pivot between text and JSON surfaces by pattern-matching on the same literal `kind:N` form (`group:42` appears identically in `[group:42]` text output and `participants[].type="group"` + `id=42` JSON).
+The `"group"` label covers only legacy basic groups (MTProto `PeerChat`). Supergroups and broadcast channels both label as `"channel"` because gotd represents both as `PeerChannel`. The number in a text label is the bot-API ID that a `peer` argument takes, so it can be passed back unchanged; a bare positive number would name a user. JSON `id` fields keep the raw ID next to their `type` instead: basic group 42 prints as `[group:-42]` and appears in JSON as `participants[].type="group"` + `id=42`, and channel 1234567890 prints as `[channel:-1001234567890]` against `type="channel"` + `id=1234567890`.
 
 This applies uniformly across:
 

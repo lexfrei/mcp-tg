@@ -243,20 +243,47 @@ func startHeadless(
 		return err
 	}
 
-	authErr := startupLogin(ctx, login)
-	if authErr != nil {
-		if loginWouldFix(authErr) {
-			return headlessLoginRequired(authErr)
-		}
-
-		// A transient failure (network, 5xx, DC migration) that re-login cannot
-		// fix — surface it as-is instead of the misleading login-required message.
-		return errors.Wrap(authErr, "logging in to Telegram")
+	if err := headlessLogin(ctx, login, envCredentials(cfg)); err != nil {
+		return err
 	}
 
 	logger.Info("starting in HTTP-only headless mode (shared daemon)")
 
 	return runHTTPServer(ctx, server, cfg.HTTPAddr(), logger)
+}
+
+// errPhoneWithoutCode is marked ErrLoginInputRequired so loginWouldFix maps it
+// to the `mcp-tg login` guidance.
+var errPhoneWithoutCode = errors.Mark(
+	errors.New("TELEGRAM_PHONE without a login code cannot log in a headless daemon, so none was requested"),
+	tgclient.ErrLoginInputRequired)
+
+// headlessLogin settles the login of a daemon nobody can prompt. A phone
+// without a code stops after the session probe, before auth.sendCode: nothing
+// could enter the code, and the service manager restarting the daemon would
+// send the account a new one on every start.
+func headlessLogin(ctx context.Context, login *tgclient.Login, env tgclient.Credentials) error {
+	var err error
+
+	if env.Phone != "" && env.Code == "" {
+		err = login.Probe(withUncappedFloodWait(ctx))
+		if err == nil && !login.Done() {
+			err = errPhoneWithoutCode
+		}
+	} else {
+		err = startupLogin(ctx, login)
+	}
+
+	switch {
+	case err == nil:
+		return nil
+	case loginWouldFix(err):
+		return headlessLoginRequired(err)
+	default:
+		// A transient failure (network, 5xx, DC migration) that re-login cannot
+		// fix — surface it as-is instead of the misleading login-required message.
+		return errors.Wrap(err, "logging in to Telegram")
+	}
 }
 
 // newHeadlessServer builds the MCP server for headless HTTP-only mode. It is a
@@ -330,12 +357,14 @@ func newLogin(
 	tgClient *telegram.Client, cfg *config.Config, health *mcpmw.SessionHealth,
 	authDone chan struct{}, logger *slog.Logger,
 ) *tgclient.Login {
-	credentials := tgclient.Credentials{Phone: cfg.Phone, Code: cfg.AuthCode, Password: cfg.Password}
-
-	return tgclient.NewLogin(tgClient.Auth(), credentials, logger, func() {
+	return tgclient.NewLogin(tgClient.Auth(), envCredentials(cfg), logger, func() {
 		health.Arm()
 		close(authDone)
 	})
+}
+
+func envCredentials(cfg *config.Config) tgclient.Credentials {
+	return tgclient.Credentials{Phone: cfg.Phone, Code: cfg.AuthCode, Password: cfg.Password}
 }
 
 // settleLogin takes the login as far as it goes without a human. Missing

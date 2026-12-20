@@ -14,12 +14,17 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-// parseModeTools are the four text tools whose parseMode is a required
+// parseModeTools are the text tools whose parseMode is a required
 // protocol-level enum. The pin runs against the wire representation an
 // MCP client actually receives, so it survives SDK upgrades and schema
 // refactors alike.
 func parseModeTools() []string {
-	return []string{"tg_messages_send", "tg_messages_edit", "tg_messages_send_file", "tg_media_send_album"}
+	names := make([]string, 0, len(textTools()))
+	for _, tool := range textTools() {
+		names = append(names, tool.Name)
+	}
+
+	return names
 }
 
 type wireSchema struct {

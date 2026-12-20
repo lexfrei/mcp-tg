@@ -17,6 +17,7 @@ import (
 
 	tgclient "github.com/lexfrei/mcp-tg/internal/telegram"
 	"github.com/lexfrei/mcp-tg/internal/testutil"
+	"github.com/lexfrei/mcp-tg/internal/tools"
 )
 
 const (
@@ -76,7 +77,7 @@ func newPruneTestHandler(
 	broker.SetNotifier(updater)
 
 	server := mcp.NewServer(
-		&mcp.Implementation{Name: "mcp-tg", Version: "test"}, newServerOptions(client, broker, logger),
+		&mcp.Implementation{Name: "mcp-tg", Version: "test"}, newServerOptions(client, broker, tools.ToolPolicy{}, logger),
 	)
 
 	return newHTTPHandler(server), broker, updater

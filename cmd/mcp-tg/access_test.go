@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"regexp"
 	"testing"
 
 	"github.com/cockroachdb/errors"
@@ -16,6 +17,16 @@ import (
 )
 
 func listToolsUnder(t *testing.T, access *config.Access) []*mcp.Tool {
+	t.Helper()
+
+	_, listed := serveUnder(t, access)
+
+	return listed
+}
+
+// serveUnder connects a client to a server built for access and returns
+// the instructions it was handed and the tools it can list.
+func serveUnder(t *testing.T, access *config.Access) (string, []*mcp.Tool) {
 	t.Helper()
 
 	ctx := context.Background()
@@ -48,7 +59,7 @@ func listToolsUnder(t *testing.T, access *config.Access) []*mcp.Tool {
 		t.Fatalf("list tools: %v", err)
 	}
 
-	return res.Tools
+	return cs.InitializeResult().Instructions, res.Tools
 }
 
 // Read-only mode must leave exactly the read-only half of the census: a
@@ -113,6 +124,40 @@ func TestAllowedPeers_HideAccountWideTools(t *testing.T) {
 		if !names[name] {
 			t.Errorf("allowlisted server hides %s, which it filters", name)
 		}
+	}
+}
+
+var instructionToolName = regexp.MustCompile(`tg_[a-z0-9_]+`)
+
+// The instructions are the model's account of what it can do, so a tool
+// they name that the access settings removed is a call that cannot work.
+func TestServerInstructions_NameOnlyRegisteredTools(t *testing.T) {
+	for name, access := range map[string]*config.Access{
+		"no restrictions": {},
+		"allowed peers":   {AllowedPeers: []string{"@friend"}},
+		"read-only":       {ReadOnly: true},
+		"tools list":      {Tools: []string{"tg_messages_list"}},
+		"disabled tools":  {DisabledTools: []string{"tg_messages_search_global"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			instructions, listed := serveUnder(t, access)
+
+			registered := make(map[string]bool, len(listed))
+			for _, tool := range listed {
+				registered[tool.Name] = true
+			}
+
+			named := instructionToolName.FindAllString(instructions, -1)
+			if name == "no restrictions" && len(named) == 0 {
+				t.Error("unrestricted instructions name no tool, so this test checks nothing")
+			}
+
+			for _, tool := range named {
+				if !registered[tool] {
+					t.Errorf("instructions name %s, which this server does not register", tool)
+				}
+			}
+		})
 	}
 }
 

@@ -43,7 +43,7 @@ The boundary is which peers may be addressed, not which identities may appear in
 
 `TELEGRAM_TOOLS` and `TELEGRAM_DISABLED_TOOLS` govern only the tool list. Resources, prompts and argument completions are registered independently and are not filtered by these lists; they remain available within the peer boundary set by `TELEGRAM_ALLOWED_PEERS`.
 
-A tool that is not offered is not registered at all, so a client can neither list nor call it. A list that is set but holds no entries (only commas and blanks) fails configuration loading, for the same reason as `TELEGRAM_FILE_ROOTS`. For `TELEGRAM_ALLOWED_PEERS` that includes an empty value, so only an unset variable turns the peer allowlist off; an empty `TELEGRAM_TOOLS` or `TELEGRAM_DISABLED_TOOLS` still reads as unset.
+A tool that is not offered is not registered at all, so a client can neither list nor call it. The instructions the server sends a client when it connects follow these settings too: they name no tool that is not offered, explain `parseMode` only when a tool that takes it is offered, and leave invite links out of the peer forms when `TELEGRAM_ALLOWED_PEERS` is set. A list that is set but holds no entries (only commas and blanks) fails configuration loading, for the same reason as `TELEGRAM_FILE_ROOTS`. For `TELEGRAM_ALLOWED_PEERS` that includes an empty value, so only an unset variable turns the peer allowlist off; an empty `TELEGRAM_TOOLS` or `TELEGRAM_DISABLED_TOOLS` still reads as unset.
 
 ### Known limitations
 

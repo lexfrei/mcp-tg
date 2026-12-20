@@ -29,8 +29,11 @@ var ErrBasicGroupOnly = errors.New("only a basic group can be upgraded to a supe
 var ErrInviteNeedsWebView = errors.New("this invite link needs a paid subscription confirmed in an official Telegram app")
 
 // ErrNotAGroup is returned when a chat operation is asked of something that
-// is neither a basic group nor a channel or supergroup.
-var ErrNotAGroup = errors.New("this works only for groups and channels")
+// is neither a basic group nor a channel or supergroup. A positive numeric ID
+// resolves to a user, and the [group:N] and [channel:N] labels print the bare
+// ID, so the text says how to write one.
+var ErrNotAGroup = errors.New("this works only for groups and channels; a positive numeric ID names a user, " +
+	"so pass [group:N] as -N and [channel:N] as -100N")
 
 // ErrNoChatInReply is returned when an updates envelope that must name a chat
 // carries none.
@@ -223,15 +226,26 @@ func (w *Wrapper) GetAdminLog(ctx context.Context, peer InputPeer, opts AdminLog
 	return events, nil
 }
 
-// DeleteChatPhoto removes the photo of a group or channel.
-func (w *Wrapper) DeleteChatPhoto(ctx context.Context, peer InputPeer) error {
-	// A user's ID sent as a basic-group ID could match some other group.
+// requireGroup refuses a peer that is neither a basic group nor a channel.
+// The basic-group requests take a bare chat ID, so a user's ID would name
+// whichever basic group shares it.
+func requireGroup(peer InputPeer) error {
 	if peer.Type != PeerChat && peer.Type != PeerChannel {
 		return ErrNotAGroup
 	}
 
+	return nil
+}
+
+// DeleteChatPhoto removes the photo of a group or channel.
+func (w *Wrapper) DeleteChatPhoto(ctx context.Context, peer InputPeer) error {
+	err := requireGroup(peer)
+	if err != nil {
+		return err
+	}
+
 	if peer.Type == PeerChannel {
-		_, err := w.api.ChannelsEditPhoto(ctx, &tg.ChannelsEditPhotoRequest{
+		_, err = w.api.ChannelsEditPhoto(ctx, &tg.ChannelsEditPhotoRequest{
 			Channel: InputChannelFromPeer(peer),
 			Photo:   &tg.InputChatPhotoEmpty{},
 		})
@@ -239,7 +253,7 @@ func (w *Wrapper) DeleteChatPhoto(ctx context.Context, peer InputPeer) error {
 		return errors.Wrap(err, "deleting channel photo")
 	}
 
-	_, err := w.api.MessagesEditChatPhoto(ctx, &tg.MessagesEditChatPhotoRequest{
+	_, err = w.api.MessagesEditChatPhoto(ctx, &tg.MessagesEditChatPhotoRequest{
 		ChatID: peer.ID,
 		Photo:  &tg.InputChatPhotoEmpty{},
 	})

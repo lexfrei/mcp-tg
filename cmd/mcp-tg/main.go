@@ -93,6 +93,12 @@ func run() error {
 		return errors.Wrap(cfgErr, "invalid configuration")
 	}
 
+	// Here and not only in buildServer, which runs once Telegram has
+	// connected: an unreachable Telegram would otherwise hide the typo.
+	if toolsErr := unknownToolsError(offeredTools(toolPolicy(&cfg.Access))); toolsErr != nil {
+		return errors.Wrap(toolsErr, "invalid configuration")
+	}
+
 	if dirErr := ensureFileStorageDir(cfg, cfg.InsecureStorage); dirErr != nil {
 		return dirErr
 	}
@@ -322,8 +328,8 @@ func buildServer(
 	registry := tools.NewRegistry(policy)
 	registerTools(server, client, broker, registry, tools.NewLoginGate(login), downloadDir, fileRoots)
 
-	if unknown := registry.UnknownTools(); len(unknown) > 0 {
-		return nil, errors.Errorf("%w: %s", ErrUnknownTool, strings.Join(unknown, ", "))
+	if err := unknownToolsError(registry); err != nil {
+		return nil, err
 	}
 
 	resources.Register(server, client)
@@ -331,6 +337,25 @@ func buildServer(
 	server.AddReceivingMiddleware(receivingMiddlewares(opts.Logger, registry.BoolFields, authDone, health)...)
 
 	return server, nil
+}
+
+// offeredTools registers every tool onto a throwaway server, so the names
+// it records are the ones registerTools gives a real server, without a
+// Telegram connection.
+func offeredTools(policy tools.ToolPolicy) *tools.Registry {
+	registry := tools.NewRegistry(policy)
+	registerTools(mcp.NewServer(&mcp.Implementation{Name: serverName}, nil), nil, nil, registry, nil, "", nil)
+
+	return registry
+}
+
+func unknownToolsError(registry *tools.Registry) error {
+	unknown := registry.UnknownTools()
+	if len(unknown) == 0 {
+		return nil
+	}
+
+	return errors.Errorf("%w: %s", ErrUnknownTool, strings.Join(unknown, ", "))
 }
 
 // receivingMiddlewares returns the server middleware chain; the first entry is

@@ -4,8 +4,10 @@ import (
 	"context"
 	"strconv"
 	"sync"
+	"time"
 
 	"github.com/cockroachdb/errors"
+	"github.com/gotd/td/tgerr"
 )
 
 // ErrPeerNotAllowed is returned when a peer is outside TELEGRAM_ALLOWED_PEERS.
@@ -29,9 +31,10 @@ var ErrAccountWideDisabled = errors.New("this operation reaches chats TELEGRAM_A
 //
 // Entries are resolved lazily, on the first check: the server logs in on
 // the first tool call, so at construction time there may be no session to
-// resolve a username with. An entry that fails to resolve fails the check
-// and is retried on the next one — a typo must not quietly shrink the list
-// to the entries that happened to work.
+// resolve a username with. An entry that fails to resolve fails every check
+// until a retry resolves it — a typo must not quietly shrink the list to the
+// entries that happened to work — and is retried after a wait rather than
+// on every check, which would send one request per tool call.
 type PeerAllowlist struct {
 	Client
 
@@ -41,6 +44,7 @@ type PeerAllowlist struct {
 	mut      sync.Mutex
 	allowed  map[peerKey]struct{}
 	resolved []bool
+	failures []entryFailure
 }
 
 // DialogPager reads the dialog list one server page at a time and says
@@ -66,6 +70,7 @@ func NewPeerAllowlist(client PagedClient, entries []string) *PeerAllowlist {
 		entries:  entries,
 		allowed:  make(map[peerKey]struct{}, len(entries)),
 		resolved: make([]bool, len(entries)),
+		failures: make([]entryFailure, len(entries)),
 	}
 }
 
@@ -123,6 +128,16 @@ func (list *PeerAllowlist) Allows(ctx context.Context, peer InputPeer) (bool, er
 
 	return ok, nil
 }
+
+// allowlistRetryFirst is how long an entry that failed to resolve waits
+// before it is asked about again. Each further refusal doubles the wait; any
+// other failure waits this long every time.
+const allowlistRetryFirst = 5 * time.Second
+
+// allowlistRetryMax caps the doubling, so a refused entry that becomes valid
+// later, such as an invite joined from another device, is picked up within
+// this long.
+const allowlistRetryMax = 5 * time.Minute
 
 // allowlistDialogsPage is how many dialogs the decorator asks the wrapped
 // client for per call: the server's page size, whatever the caller's limit.
@@ -535,35 +550,137 @@ func (list *PeerAllowlist) appendAllowedDialogs(ctx context.Context, walk *dialo
 	return nil
 }
 
-// resolveEntries resolves every entry not resolved yet. The lock is not held
-// across the network call, so one slow or failing username does not queue
-// every other check behind it. Two checks racing on one entry may both
-// resolve it, so only the first stored result counts: a username reassigned
-// between the two must not admit both peers.
+// resolveEntries resolves every entry not resolved yet, stopping at the
+// first that fails: the list is only checked whole.
 func (list *PeerAllowlist) resolveEntries(ctx context.Context) error {
 	for idx, entry := range list.entries {
-		list.mut.Lock()
-		done := list.resolved[idx]
-		list.mut.Unlock()
-
-		if done {
-			continue
-		}
-
-		peer, err := list.resolveEntry(ctx, entry)
+		err := list.settleEntry(ctx, idx, entry)
 		if err != nil {
 			return errors.Wrapf(err, "resolving TELEGRAM_ALLOWED_PEERS entry %q", entry)
 		}
-
-		list.mut.Lock()
-		if !list.resolved[idx] {
-			list.allowed[peerKey{typ: peer.Type, id: peer.ID}] = struct{}{}
-			list.resolved[idx] = true
-		}
-		list.mut.Unlock()
 	}
 
 	return nil
+}
+
+// entryFailure is an entry's last failed resolution, which every check
+// answers with until retryAt.
+type entryFailure struct {
+	err     error
+	wait    time.Duration
+	retryAt time.Time
+}
+
+// settleEntry resolves entry idx unless it is resolved already or its last
+// failure is not due for a retry yet. The lock is not held across the
+// network call, so one slow or failing username does not queue every other
+// check behind it. Two checks racing on one entry may both resolve it, so
+// only the first stored result counts: a username reassigned between the two
+// must not admit both peers.
+func (list *PeerAllowlist) settleEntry(ctx context.Context, idx int, entry string) error {
+	list.mut.Lock()
+	done, failure := list.resolved[idx], list.failures[idx]
+	list.mut.Unlock()
+
+	if done {
+		return nil
+	}
+
+	now := time.Now()
+	if now.Before(failure.retryAt) {
+		return failure.answer(now)
+	}
+
+	peer, err := list.resolveEntry(ctx, entry)
+	if err != nil {
+		list.recordFailure(ctx, idx, failure, err)
+
+		return err
+	}
+
+	list.mut.Lock()
+	if !list.resolved[idx] {
+		list.allowed[peerKey{typ: peer.Type, id: peer.ID}] = struct{}{}
+		list.resolved[idx] = true
+	}
+	list.mut.Unlock()
+
+	return nil
+}
+
+// recordFailure schedules the entry's next attempt: a refusal doubles the
+// wait of seen, the failure this attempt was made after, anything else waits
+// allowlistRetryFirst, and a FLOOD_WAIT no less than its delay. Doubling only
+// a refusal keeps a recovered connection from waiting out a backoff that a
+// passing outage built up. A failure another check recorded while this attempt
+// was in flight stands. A cancellation schedules nothing: the caller's own
+// says nothing about the entry and would fail the next caller, and one under
+// a live context is a connection that closed under the request
+// (LostInFlight), which says nothing about the entry either.
+func (list *PeerAllowlist) recordFailure(ctx context.Context, idx int, seen entryFailure, err error) {
+	if ctx.Err() != nil || errors.Is(err, context.Canceled) {
+		return
+	}
+
+	list.mut.Lock()
+	defer list.mut.Unlock()
+
+	if !list.failures[idx].retryAt.Equal(seen.retryAt) {
+		return
+	}
+
+	now, wait := time.Now(), allowlistRetryFirst
+	if entryRefused(err) {
+		wait = min(max(2*seen.wait, allowlistRetryFirst), allowlistRetryMax)
+	}
+
+	retryAt := now.Add(wait)
+
+	if flood, ok := tgerr.AsFloodWait(err); ok && now.Add(flood).After(retryAt) {
+		retryAt = now.Add(flood)
+	}
+
+	list.failures[idx] = entryFailure{err: err, wait: wait, retryAt: retryAt}
+}
+
+// MTProto's classes for a query that is wrong as sent: BAD_REQUEST, and
+// NOT_ACCEPTABLE, which checkChatInvite answers for an expired invite or a
+// private channel.
+const (
+	badRequestCode    = 400
+	notAcceptableCode = 406
+)
+
+// entryRefused reports whether a resolution failure is an answer about the
+// entry itself, which asking again soon will not change: an RPC error of a
+// wrong-query class (USERNAME_NOT_OCCUPIED, INVITE_HASH_EXPIRED), an invite
+// the account has not joined, or a reply that names no peer. gotd's
+// asConfigError reads the same two classes as permanent, "the same request
+// with the same parameters fails again", less the two connection-setup codes
+// a client answers by sending initConnection again; so does this.
+func entryRefused(err error) bool {
+	if errors.Is(err, errInviteNotJoined) || errors.Is(err, ErrPeerNotFound) {
+		return true
+	}
+
+	rpcErr, ok := tgerr.As(err)
+
+	return ok && rpcErr.IsCodeOneOf(badRequestCode, notAcceptableCode) &&
+		!rpcErr.IsOneOf("CONNECTION_NOT_INITED", "CONNECTION_LAYER_INVALID")
+}
+
+// answer is the error a check gets while the entry waits. A FLOOD_WAIT is
+// restated with the time left, so its "retry after" names when the entry is
+// asked about again rather than the delay Telegram named at the time.
+func (failure entryFailure) answer(now time.Time) error {
+	rpcErr, ok := tgerr.As(failure.err)
+	if !ok || !rpcErr.IsOneOf(tgerr.FloodWaitErrors...) {
+		return failure.err
+	}
+
+	left := (failure.retryAt.Sub(now) + time.Second - 1) / time.Second
+
+	return tgerr.New(rpcErr.Code, rpcErr.Type+"_"+strconv.FormatInt(int64(left), 10))
 }
 
 // resolveEntry builds a numeric entry locally — its type and ID are all the

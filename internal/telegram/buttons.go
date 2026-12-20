@@ -132,7 +132,12 @@ func (w *Wrapper) GetBotInfo(ctx context.Context, peer InputPeer) (*BotInfo, err
 		return nil, ErrNotABot
 	}
 
-	full, err := w.api.UsersGetFullUser(ctx, InputUserFromPeer(peer))
+	bot, err := InputUserFromPeer(peer)
+	if err != nil {
+		return nil, err
+	}
+
+	full, err := w.api.UsersGetFullUser(ctx, bot)
 	if err != nil {
 		return nil, errors.Wrap(err, "getting bot info")
 	}

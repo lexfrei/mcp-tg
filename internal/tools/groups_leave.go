@@ -48,7 +48,7 @@ func NewGroupsLeaveHandler(client telegram.Client) mcp.ToolHandlerFor[GroupsLeav
 
 		if err != nil {
 			return &mcp.CallToolResult{IsError: true}, GroupsLeaveResult{},
-				telegramErr("failed to leave group", err)
+				groupErr("failed to leave group", err)
 		}
 
 		return nil, GroupsLeaveResult{

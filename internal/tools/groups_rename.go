@@ -65,7 +65,7 @@ func NewGroupsRenameHandler(client telegram.Client) mcp.ToolHandlerFor[GroupsRen
 
 		if err != nil {
 			return &mcp.CallToolResult{IsError: true}, GroupsRenameResult{},
-				telegramErr("failed to rename group", err)
+				groupErr("failed to rename group", err)
 		}
 
 		return nil, GroupsRenameResult{

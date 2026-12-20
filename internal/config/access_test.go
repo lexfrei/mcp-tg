@@ -1,6 +1,7 @@
 package config_test
 
 import (
+	"os"
 	"slices"
 	"testing"
 
@@ -16,12 +17,26 @@ func setValidCredentials(t *testing.T) {
 	t.Setenv("TELEGRAM_APP_HASH", "test")
 }
 
+// unsetEnv removes name for the rest of the test and restores it afterwards.
+// t.Setenv(name, "") is not a substitute: it leaves the variable set, and an
+// empty boundary is an error, not an absent one.
+func unsetEnv(t *testing.T, name string) {
+	t.Helper()
+
+	t.Setenv(name, "")
+
+	err := os.Unsetenv(name)
+	if err != nil {
+		t.Fatalf("unset %s: %v", name, err)
+	}
+}
+
 func TestLoad_AccessDefaultsImposeNothing(t *testing.T) {
 	setValidCredentials(t)
-	t.Setenv("TELEGRAM_ALLOWED_PEERS", "")
-	t.Setenv("TELEGRAM_READ_ONLY", "")
-	t.Setenv("TELEGRAM_TOOLS", "")
-	t.Setenv("TELEGRAM_DISABLED_TOOLS", "")
+
+	for _, name := range []string{"TELEGRAM_ALLOWED_PEERS", "TELEGRAM_READ_ONLY", "TELEGRAM_TOOLS", "TELEGRAM_DISABLED_TOOLS"} {
+		unsetEnv(t, name)
+	}
 
 	cfg, err := config.Load()
 	if err != nil {
@@ -59,19 +74,43 @@ func TestLoad_AccessListsAreSplitAndTrimmed(t *testing.T) {
 	}
 }
 
-// A list that is set but holds only separators is an operator asking for a
-// boundary and getting none; it must fail rather than read as "unset".
+// A list that is set but holds no entries is an operator asking for a
+// boundary and getting none; it must fail rather than read as "unset". For
+// the peer allowlist that includes an empty value, which is what a blanked
+// NAME= line in an env file produces.
 func TestLoad_AccessListWithNoEntriesFails(t *testing.T) {
-	for _, name := range []string{"TELEGRAM_ALLOWED_PEERS", "TELEGRAM_TOOLS", "TELEGRAM_DISABLED_TOOLS"} {
-		t.Run(name, func(t *testing.T) {
+	for _, tc := range []struct{ name, value string }{
+		{"TELEGRAM_ALLOWED_PEERS", " , ,"},
+		{"TELEGRAM_ALLOWED_PEERS", ""},
+		{"TELEGRAM_TOOLS", " , ,"},
+		{"TELEGRAM_DISABLED_TOOLS", " , ,"},
+	} {
+		t.Run(tc.name+"="+tc.value, func(t *testing.T) {
 			setValidCredentials(t)
-			t.Setenv(name, " , ,")
+			t.Setenv(tc.name, tc.value)
 
 			_, err := config.Load()
 			if !errors.Is(err, config.ErrAccessListEmpty) {
 				t.Fatalf("err = %v, want ErrAccessListEmpty", err)
 			}
 		})
+	}
+}
+
+// The tool lists keep reading an empty value as unset: an empty TELEGRAM_TOOLS
+// registers every tool and an empty TELEGRAM_DISABLED_TOOLS hides none.
+func TestLoad_EmptyToolListsMeanNoList(t *testing.T) {
+	setValidCredentials(t)
+	t.Setenv("TELEGRAM_TOOLS", "")
+	t.Setenv("TELEGRAM_DISABLED_TOOLS", "")
+
+	cfg, err := config.Load()
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if cfg.Access.Tools != nil || cfg.Access.DisabledTools != nil {
+		t.Errorf("Tools = %q, DisabledTools = %q, want both nil", cfg.Access.Tools, cfg.Access.DisabledTools)
 	}
 }
 

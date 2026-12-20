@@ -274,7 +274,7 @@ func TestLoad_InsecureStorageInvalidFails(t *testing.T) {
 func TestLoad_FileRootsUnsetMeansNoRestriction(t *testing.T) {
 	t.Setenv("TELEGRAM_APP_ID", "123")
 	t.Setenv("TELEGRAM_APP_HASH", "test")
-	t.Setenv("TELEGRAM_FILE_ROOTS", "")
+	unsetEnv(t, "TELEGRAM_FILE_ROOTS")
 
 	cfg, err := config.Load()
 	if err != nil {
@@ -333,13 +333,19 @@ func TestLoad_FileRootsRejectsARelativeEntry(t *testing.T) {
 	}
 }
 
+// An empty value counts as set: a blanked NAME= line in an env file must not
+// lift the boundary.
 func TestLoad_FileRootsRejectsAValueWithNoEntries(t *testing.T) {
-	t.Setenv("TELEGRAM_APP_ID", "123")
-	t.Setenv("TELEGRAM_APP_HASH", "test")
-	t.Setenv("TELEGRAM_FILE_ROOTS", string(os.PathListSeparator))
+	for _, value := range []string{string(os.PathListSeparator), ""} {
+		t.Run("TELEGRAM_FILE_ROOTS="+value, func(t *testing.T) {
+			t.Setenv("TELEGRAM_APP_ID", "123")
+			t.Setenv("TELEGRAM_APP_HASH", "test")
+			t.Setenv("TELEGRAM_FILE_ROOTS", value)
 
-	_, err := config.Load()
-	if !errors.Is(err, config.ErrFileRootsEmpty) {
-		t.Fatalf("err = %v, want ErrFileRootsEmpty for a set variable with no entries", err)
+			_, err := config.Load()
+			if !errors.Is(err, config.ErrFileRootsEmpty) {
+				t.Fatalf("err = %v, want ErrFileRootsEmpty for a set variable with no entries", err)
+			}
+		})
 	}
 }

@@ -110,8 +110,10 @@ func TestDeleteChatPhoto_PicksTheRequestByPeerKind(t *testing.T) {
 	}
 }
 
-// chatOpsInvoker records the type of every request, uploads included, and
-// answers each with an empty reply of the shape its method expects.
+// chatOpsInvoker records the type of every request, uploads included. The
+// group requests get an empty reply of the shape they expect; every other
+// request gets Updates, which a method expecting another reply fails to decode
+// after the request was sent.
 type chatOpsInvoker struct {
 	sent []string
 }
@@ -375,5 +377,84 @@ func TestJoinByInvite_PaidSubscriptionNeedsTheWebView(t *testing.T) {
 	_, err := wrap.JoinByInvite(t.Context(), "+abc")
 	if !errors.Is(err, ErrInviteNeedsWebView) {
 		t.Errorf("err = %v, want ErrInviteNeedsWebView", err)
+	}
+}
+
+// userOps calls each wrapper method that sends a caller-named user as an
+// InputUser.
+func userOps(t *testing.T) map[string]func(*Wrapper, InputPeer) error {
+	t.Helper()
+
+	basic := InputPeer{Type: PeerChat, ID: 7}
+	ctx := t.Context()
+
+	return map[string]func(*Wrapper, InputPeer) error{
+		"AddGroupMember, channel":  func(w *Wrapper, u InputPeer) error { return w.AddGroupMember(ctx, adminGroup, u) },
+		"AddGroupMember, basic":    func(w *Wrapper, u InputPeer) error { return w.AddGroupMember(ctx, basic, u) },
+		"RemoveGroupMember, basic": func(w *Wrapper, u InputPeer) error { return w.RemoveGroupMember(ctx, basic, u) },
+		"SetAdmin":                 func(w *Wrapper, u InputPeer) error { return w.SetAdmin(ctx, adminGroup, u, AdminRights{}, "") },
+		"AddContact":               func(w *Wrapper, u InputPeer) error { return w.AddContact(ctx, u, "A", "", "") },
+		"DeleteContact":            func(w *Wrapper, u InputPeer) error { return w.DeleteContact(ctx, u) },
+		"GetUser":                  func(w *Wrapper, u InputPeer) error { _, err := w.GetUser(ctx, u); return err },
+		"GetUserPhotos":            func(w *Wrapper, u InputPeer) error { _, err := w.GetUserPhotos(ctx, u, 1); return err },
+		"GetCommonChats":           func(w *Wrapper, u InputPeer) error { _, err := w.GetCommonChats(ctx, u); return err },
+		"InlineQuery":              func(w *Wrapper, u InputPeer) error { _, err := w.InlineQuery(ctx, u, adminGroup, "q", ""); return err },
+		"CreateChat": func(w *Wrapper, u InputPeer) error {
+			_, err := w.CreateChat(ctx, "T", []InputPeer{u}, false)
+			return err
+		},
+		"SetPrivacy, allow":    func(w *Wrapper, u InputPeer) error { return w.SetPrivacy(ctx, privacyFor(u, true)) },
+		"SetPrivacy, disallow": func(w *Wrapper, u InputPeer) error { return w.SetPrivacy(ctx, privacyFor(u, false)) },
+	}
+}
+
+func privacyFor(user InputPeer, allow bool) *PrivacyUpdate {
+	update := &PrivacyUpdate{Key: "last_seen", Value: PrivacyEverybody}
+	if allow {
+		update.AllowUsers = []InputPeer{user}
+	} else {
+		update.DisallowUsers = []InputPeer{user}
+	}
+
+	return update
+}
+
+// A group or channel sent as an InputUser keeps its ID, which names whichever
+// user shares it: the allowlist checked the group, and only Telegram's
+// access-hash check stood between the request and that user.
+func TestUserOps_RefuseAGroupBeforeAnyRequest(t *testing.T) {
+	for name, op := range userOps(t) {
+		for _, user := range []InputPeer{{Type: PeerChat, ID: 20}, {Type: PeerChannel, ID: 20, AccessHash: 200}} {
+			invoker := &chatOpsInvoker{}
+
+			err := op(newChatOpsWrapper(invoker), user)
+			if !errors.Is(err, ErrNotAUser) || len(invoker.sent) != 0 {
+				t.Errorf("%s with %v: err = %v, sent %v; want ErrNotAUser and no request", name, user.Type, err, invoker.sent)
+			}
+		}
+	}
+}
+
+// A method checking the wrong one of its peers would refuse a user too.
+func TestUserOps_SendAUser(t *testing.T) {
+	for name, op := range userOps(t) {
+		invoker := &chatOpsInvoker{}
+
+		err := op(newChatOpsWrapper(invoker), adminMember)
+		if errors.Is(err, ErrNotAUser) || len(invoker.sent) == 0 {
+			t.Errorf("%s: err = %v, sent %v; want the request to go out", name, err, invoker.sent)
+		}
+	}
+}
+
+// A supergroup can ban a channel identity, and that request keeps the peer's
+// type, so a channel stays a valid member to remove there.
+func TestRemoveGroupMember_RemovesAChannelFromASupergroup(t *testing.T) {
+	invoker := &chatOpsInvoker{}
+	member := InputPeer{Type: PeerChannel, ID: 20, AccessHash: 200}
+
+	err := newChatOpsWrapper(invoker).RemoveGroupMember(t.Context(), adminGroup, member)
+	if err != nil || len(invoker.sent) != 1 || invoker.sent[0] != "*tg.ChannelsEditBannedRequest" {
+		t.Errorf("err = %v, sent %v; want one ChannelsEditBannedRequest", err, invoker.sent)
 	}
 }

@@ -345,11 +345,21 @@ func privacyRules(update *PrivacyUpdate) ([]tg.InputPrivacyRuleClass, error) {
 	var rules []tg.InputPrivacyRuleClass
 
 	if len(update.AllowUsers) > 0 {
-		rules = append(rules, &tg.InputPrivacyValueAllowUsers{Users: inputUsers(update.AllowUsers)})
+		users, err := inputUsers(update.AllowUsers)
+		if err != nil {
+			return nil, err
+		}
+
+		rules = append(rules, &tg.InputPrivacyValueAllowUsers{Users: users})
 	}
 
 	if len(update.DisallowUsers) > 0 {
-		rules = append(rules, &tg.InputPrivacyValueDisallowUsers{Users: inputUsers(update.DisallowUsers)})
+		users, err := inputUsers(update.DisallowUsers)
+		if err != nil {
+			return nil, err
+		}
+
+		rules = append(rules, &tg.InputPrivacyValueDisallowUsers{Users: users})
 	}
 
 	switch update.Value {
@@ -368,13 +378,19 @@ func privacyRules(update *PrivacyUpdate) ([]tg.InputPrivacyRuleClass, error) {
 	return rules, nil
 }
 
-func inputUsers(peers []InputPeer) []tg.InputUserClass {
+func inputUsers(peers []InputPeer) ([]tg.InputUserClass, error) {
 	users := make([]tg.InputUserClass, len(peers))
+
 	for idx, peer := range peers {
-		users[idx] = InputUserFromPeer(peer)
+		user, err := InputUserFromPeer(peer)
+		if err != nil {
+			return nil, err
+		}
+
+		users[idx] = user
 	}
 
-	return users
+	return users, nil
 }
 
 func convertUsers(classes []tg.UserClass) []User {

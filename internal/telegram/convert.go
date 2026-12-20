@@ -441,10 +441,15 @@ func InputChannelFromPeer(peer InputPeer) *tg.InputChannel {
 	}
 }
 
-// InputUserFromPeer creates a tg.InputUser from our InputPeer.
-func InputUserFromPeer(peer InputPeer) *tg.InputUser {
+// InputUserFromPeer creates a tg.InputUser from our InputPeer. It refuses
+// anything but a user with ErrNotAUser.
+func InputUserFromPeer(peer InputPeer) (*tg.InputUser, error) {
+	if peer.Type != PeerUser {
+		return nil, ErrNotAUser
+	}
+
 	return &tg.InputUser{
 		UserID:     peer.ID,
 		AccessHash: peer.AccessHash,
-	}
+	}, nil
 }

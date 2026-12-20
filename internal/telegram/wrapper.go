@@ -1261,7 +1261,12 @@ func (w *Wrapper) SearchContacts(ctx context.Context, query string, limit int) (
 
 // GetUser returns user info by peer.
 func (w *Wrapper) GetUser(ctx context.Context, peer InputPeer) (*User, error) {
-	full, err := w.api.UsersGetFullUser(ctx, InputUserFromPeer(peer))
+	user, err := InputUserFromPeer(peer)
+	if err != nil {
+		return nil, err
+	}
+
+	full, err := w.api.UsersGetFullUser(ctx, user)
 	if err != nil {
 		return nil, errors.Wrap(err, "getting user")
 	}
@@ -1280,8 +1285,13 @@ func (w *Wrapper) GetUser(ctx context.Context, peer InputPeer) (*User, error) {
 
 // GetUserPhotos returns profile photos for a user.
 func (w *Wrapper) GetUserPhotos(ctx context.Context, peer InputPeer, limit int) ([]Photo, error) {
+	user, err := InputUserFromPeer(peer)
+	if err != nil {
+		return nil, err
+	}
+
 	result, err := w.api.PhotosGetUserPhotos(ctx, &tg.PhotosGetUserPhotosRequest{
-		UserID: InputUserFromPeer(peer),
+		UserID: user,
 		Limit:  limit,
 	})
 	if err != nil {
@@ -1349,8 +1359,13 @@ func (w *Wrapper) BlockUser(ctx context.Context, peer InputPeer, block bool) err
 
 // GetCommonChats returns chats shared with a user.
 func (w *Wrapper) GetCommonChats(ctx context.Context, peer InputPeer) ([]PeerInfo, error) {
+	user, err := InputUserFromPeer(peer)
+	if err != nil {
+		return nil, err
+	}
+
 	result, err := w.api.MessagesGetCommonChats(ctx, &tg.MessagesGetCommonChatsRequest{
-		UserID: InputUserFromPeer(peer),
+		UserID: user,
 		Limit:  defaultLimit,
 	})
 	if err != nil {
@@ -1437,10 +1452,15 @@ func (w *Wrapper) AddGroupMember(ctx context.Context, group, user InputPeer) err
 		return err
 	}
 
+	member, err := InputUserFromPeer(user)
+	if err != nil {
+		return err
+	}
+
 	if group.Type == PeerChannel {
 		_, err = w.api.ChannelsInviteToChannel(ctx, &tg.ChannelsInviteToChannelRequest{
 			Channel: InputChannelFromPeer(group),
-			Users:   []tg.InputUserClass{InputUserFromPeer(user)},
+			Users:   []tg.InputUserClass{member},
 		})
 
 		return errors.Wrap(err, "adding channel member")
@@ -1448,7 +1468,7 @@ func (w *Wrapper) AddGroupMember(ctx context.Context, group, user InputPeer) err
 
 	_, err = w.api.MessagesAddChatUser(ctx, &tg.MessagesAddChatUserRequest{
 		ChatID:   group.ID,
-		UserID:   InputUserFromPeer(user),
+		UserID:   member,
 		FwdLimit: defaultLimit,
 	})
 
@@ -1476,9 +1496,14 @@ func (w *Wrapper) RemoveGroupMember(ctx context.Context, group, user InputPeer) 
 		return errors.Wrap(err, "removing channel member")
 	}
 
+	member, err := InputUserFromPeer(user)
+	if err != nil {
+		return err
+	}
+
 	_, err = w.api.MessagesDeleteChatUser(ctx, &tg.MessagesDeleteChatUserRequest{
 		ChatID: group.ID,
-		UserID: InputUserFromPeer(user),
+		UserID: member,
 	})
 
 	return errors.Wrap(err, "removing chat member")
@@ -2099,10 +2124,15 @@ func (w *Wrapper) AddContact(
 	peer InputPeer,
 	firstName, lastName, phone string,
 ) error {
-	_, err := w.api.ContactsAddContact(
+	user, err := InputUserFromPeer(peer)
+	if err != nil {
+		return err
+	}
+
+	_, err = w.api.ContactsAddContact(
 		ctx,
 		&tg.ContactsAddContactRequest{
-			ID:        InputUserFromPeer(peer),
+			ID:        user,
 			FirstName: firstName,
 			LastName:  lastName,
 			Phone:     phone,
@@ -2116,9 +2146,14 @@ func (w *Wrapper) AddContact(
 func (w *Wrapper) DeleteContact(
 	ctx context.Context, peer InputPeer,
 ) error {
-	_, err := w.api.ContactsDeleteContacts(
+	user, err := InputUserFromPeer(peer)
+	if err != nil {
+		return err
+	}
+
+	_, err = w.api.ContactsDeleteContacts(
 		ctx,
-		[]tg.InputUserClass{InputUserFromPeer(peer)},
+		[]tg.InputUserClass{user},
 	)
 
 	return errors.Wrap(err, "deleting contact")
@@ -2137,11 +2172,16 @@ func (w *Wrapper) SetAdmin(
 		)
 	}
 
-	_, err := w.api.ChannelsEditAdmin(
+	userID, err := InputUserFromPeer(user)
+	if err != nil {
+		return err
+	}
+
+	_, err = w.api.ChannelsEditAdmin(
 		ctx,
 		&tg.ChannelsEditAdminRequest{
 			Channel:     InputChannelFromPeer(group),
-			UserID:      InputUserFromPeer(user),
+			UserID:      userID,
 			AdminRights: convertAdminRights(rights),
 			Rank:        rank,
 		},

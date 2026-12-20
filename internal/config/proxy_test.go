@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/base64"
 	"encoding/hex"
+	"net"
 	"strings"
 	"testing"
 
@@ -175,5 +176,74 @@ func TestErrInvalidProxy_NamesOnlyWorkingSpellings(t *testing.T) {
 	text := config.ErrInvalidProxy.Error()
 	if strings.Contains(strings.ReplaceAll(text, "https://t.me/proxy", ""), "t.me/proxy") {
 		t.Errorf("hint names a scheme-less t.me/proxy link, which does not load: %s", text)
+	}
+}
+
+// net.JoinHostPort brackets an IPv6 host itself, so a server spelled the way a
+// URL spells it would get a second pair and an address no dialer can split.
+func TestLoad_MTProxyServerSpellings(t *testing.T) {
+	secret := "&port=443&secret=" + hex.EncodeToString(securedSecret)
+
+	cases := []struct {
+		server string
+		addr   string
+	}{
+		{"2001:db8::1", "[2001:db8::1]:443"},
+		{"[2001:db8::1]", "[2001:db8::1]:443"},
+		{"[fe80::1%25eth0]", "[fe80::1%eth0]:443"},
+		{"192.0.2.1", "192.0.2.1:443"},
+		{"proxy.example.org", "proxy.example.org:443"},
+	}
+
+	for _, tc := range cases {
+		cfg, err := loadWithProxy(t, "tg://proxy?server="+tc.server+secret)
+		if err != nil {
+			t.Errorf("%s: unexpected error: %v", tc.server, err)
+
+			continue
+		}
+
+		if cfg.Proxy.Addr != tc.addr {
+			t.Errorf("%s: Addr = %q, want %q", tc.server, cfg.Proxy.Addr, tc.addr)
+		}
+
+		_, port, err := net.SplitHostPort(cfg.Proxy.Addr)
+		if err != nil || port != "443" {
+			t.Errorf("%s: Addr %q does not split: port %q, err %v", tc.server, cfg.Proxy.Addr, port, err)
+		}
+	}
+}
+
+// Each of these parses, but leaves an address that does not reach the proxy.
+func TestLoad_UndialableProxyHostFails(t *testing.T) {
+	secret := "&port=443&secret=" + hex.EncodeToString(securedSecret)
+
+	for _, value := range []string{
+		"tg://proxy?server=[2001:db8::1" + secret,
+		"tg://proxy?server=2001:db8::1]" + secret,
+		"tg://proxy?server=[[2001:db8::1]]" + secret,
+		"tg://proxy?server=[]" + secret,
+		"tg://proxy?server=proxy:example" + secret,
+		"tg://proxy?server=proxy]example" + secret,
+		// A URL needs the brackets: unbracketed, the last group reads as the port.
+		"socks5://2001:db8::1:1080",
+		"socks5://::1:1080",
+		"socks5://host]:1080",
+	} {
+		_, err := loadWithProxy(t, value)
+		if !errors.Is(err, config.ErrInvalidProxy) {
+			t.Errorf("%q: err = %v, want ErrInvalidProxy", value, err)
+		}
+	}
+}
+
+func TestLoad_SOCKS5BracketedIPv6(t *testing.T) {
+	cfg, err := loadWithProxy(t, "socks5://[2001:db8::1]:1080")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if cfg.Proxy.Addr != "[2001:db8::1]:1080" {
+		t.Errorf("Addr = %q, want [2001:db8::1]:1080", cfg.Proxy.Addr)
 	}
 }

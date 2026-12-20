@@ -145,6 +145,11 @@ func (registry *Registry) UnknownTools() []string {
 	return unknown
 }
 
+// Offered returns the name of every tool offered to AddTool, sorted.
+func (registry *Registry) Offered() []string {
+	return slices.Sorted(maps.Keys(registry.offered))
+}
+
 // admit records the tool as offered and reports whether to register it.
 func (registry *Registry) admit(tool *mcp.Tool) bool {
 	registry.offered[tool.Name] = struct{}{}

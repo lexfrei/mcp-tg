@@ -59,8 +59,8 @@ var ErrInvalidInsecureStorage = errors.New("TELEGRAM_SESSION_INSECURE must be a 
 var ErrFileRootNotAbsolute = errors.New("every TELEGRAM_FILE_ROOTS entry must be an absolute path")
 
 // ErrFileRootsEmpty is returned when TELEGRAM_FILE_ROOTS is set but parses to
-// no directories (for example, unexpanded shell templating leaving only
-// separators). The operator asked for a boundary; silently running without
+// no directories: an empty value, or unexpanded shell templating leaving only
+// separators. The operator asked for a boundary; silently running without
 // one would fail open.
 var ErrFileRootsEmpty = errors.New("TELEGRAM_FILE_ROOTS is set but contains no directories")
 
@@ -136,11 +136,12 @@ func Load() (*Config, error) {
 
 // loadFileRoots parses TELEGRAM_FILE_ROOTS as an os.PathListSeparator-joined
 // list of absolute directories (the PATH convention: ':' on Unix, ';' on
-// Windows). Empty entries are dropped; a relative entry is an error, not a
-// guess — see ErrFileRootNotAbsolute.
+// Windows). Only an unset variable means no restriction. Empty entries are
+// dropped; a relative entry is an error, not a guess — see
+// ErrFileRootNotAbsolute.
 func loadFileRoots() ([]string, error) {
-	raw := os.Getenv("TELEGRAM_FILE_ROOTS")
-	if raw == "" {
+	raw, set := os.LookupEnv("TELEGRAM_FILE_ROOTS")
+	if !set {
 		return nil, nil
 	}
 

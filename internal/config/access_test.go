@@ -31,12 +31,19 @@ func unsetEnv(t *testing.T, name string) {
 	}
 }
 
-func TestLoad_AccessDefaultsImposeNothing(t *testing.T) {
-	setValidCredentials(t)
+// unsetAccess unsets every access variable, so one exported in the shell
+// running the tests cannot decide the outcome in place of the one under test.
+func unsetAccess(t *testing.T) {
+	t.Helper()
 
 	for _, name := range []string{"TELEGRAM_ALLOWED_PEERS", "TELEGRAM_READ_ONLY", "TELEGRAM_TOOLS", "TELEGRAM_DISABLED_TOOLS"} {
 		unsetEnv(t, name)
 	}
+}
+
+func TestLoad_AccessDefaultsImposeNothing(t *testing.T) {
+	setValidCredentials(t)
+	unsetAccess(t)
 
 	cfg, err := config.Load()
 	if err != nil {
@@ -75,18 +82,21 @@ func TestLoad_AccessListsAreSplitAndTrimmed(t *testing.T) {
 }
 
 // A list that is set but holds no entries is an operator asking for a
-// boundary and getting none; it must fail rather than read as "unset". For
-// the peer allowlist that includes an empty value, which is what a blanked
-// NAME= line in an env file produces.
+// boundary and getting none; it must fail rather than read as "unset". That
+// includes an empty value, which is what a blanked NAME= line in an env file
+// or a template that expands to nothing produces.
 func TestLoad_AccessListWithNoEntriesFails(t *testing.T) {
 	for _, tc := range []struct{ name, value string }{
 		{"TELEGRAM_ALLOWED_PEERS", " , ,"},
 		{"TELEGRAM_ALLOWED_PEERS", ""},
 		{"TELEGRAM_TOOLS", " , ,"},
+		{"TELEGRAM_TOOLS", ""},
 		{"TELEGRAM_DISABLED_TOOLS", " , ,"},
+		{"TELEGRAM_DISABLED_TOOLS", ""},
 	} {
 		t.Run(tc.name+"="+tc.value, func(t *testing.T) {
 			setValidCredentials(t)
+			unsetAccess(t)
 			t.Setenv(tc.name, tc.value)
 
 			_, err := config.Load()
@@ -94,23 +104,6 @@ func TestLoad_AccessListWithNoEntriesFails(t *testing.T) {
 				t.Fatalf("err = %v, want ErrAccessListEmpty", err)
 			}
 		})
-	}
-}
-
-// The tool lists keep reading an empty value as unset: an empty TELEGRAM_TOOLS
-// registers every tool and an empty TELEGRAM_DISABLED_TOOLS hides none.
-func TestLoad_EmptyToolListsMeanNoList(t *testing.T) {
-	setValidCredentials(t)
-	t.Setenv("TELEGRAM_TOOLS", "")
-	t.Setenv("TELEGRAM_DISABLED_TOOLS", "")
-
-	cfg, err := config.Load()
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-
-	if cfg.Access.Tools != nil || cfg.Access.DisabledTools != nil {
-		t.Errorf("Tools = %q, DisabledTools = %q, want both nil", cfg.Access.Tools, cfg.Access.DisabledTools)
 	}
 }
 
@@ -128,12 +121,19 @@ func TestLoad_ReadOnly(t *testing.T) {
 	}
 }
 
+// An empty TELEGRAM_READ_ONLY is not false: reading it so would drop a
+// TELEGRAM_READ_ONLY=true whose value a template failed to fill in.
 func TestLoad_ReadOnlyInvalidFails(t *testing.T) {
-	setValidCredentials(t)
-	t.Setenv("TELEGRAM_READ_ONLY", "sometimes")
+	for _, value := range []string{"sometimes", ""} {
+		t.Run("TELEGRAM_READ_ONLY="+value, func(t *testing.T) {
+			setValidCredentials(t)
+			unsetAccess(t)
+			t.Setenv("TELEGRAM_READ_ONLY", value)
 
-	_, err := config.Load()
-	if !errors.Is(err, config.ErrInvalidReadOnly) {
-		t.Fatalf("err = %v, want ErrInvalidReadOnly", err)
+			_, err := config.Load()
+			if !errors.Is(err, config.ErrInvalidReadOnly) {
+				t.Fatalf("err = %v, want ErrInvalidReadOnly", err)
+			}
+		})
 	}
 }

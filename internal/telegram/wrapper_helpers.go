@@ -1365,11 +1365,16 @@ func convertStickerSetFull(result *tg.MessagesStickerSet) *StickerSetFull {
 	return full
 }
 
-func usersFromParticipants(result tg.ChannelsChannelParticipantsClass) []User {
+// usersFromParticipants also caches the access hashes the listing carries:
+// a member without a username is otherwise unreachable by numeric ID, since
+// the dialog warm never finds a user the account has no dialog with.
+func (w *Wrapper) usersFromParticipants(result tg.ChannelsChannelParticipantsClass) []User {
 	participants, ok := result.(*tg.ChannelsChannelParticipants)
 	if !ok {
 		return nil
 	}
+
+	w.cachePeersOf(participants.Chats, participants.Users)
 
 	users := make([]User, 0, len(participants.Users))
 

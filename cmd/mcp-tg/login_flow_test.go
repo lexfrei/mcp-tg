@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"maps"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -27,6 +28,7 @@ type scriptedAuth struct {
 	statusErr        error
 	uncappedSeen     bool
 	sendCodeUncapped bool
+	codesSent        int
 }
 
 func (s *scriptedAuth) Status(ctx context.Context) (*auth.Status, error) {
@@ -41,6 +43,7 @@ func (s *scriptedAuth) Status(ctx context.Context) (*auth.Status, error) {
 
 func (s *scriptedAuth) SendCode(ctx context.Context, _ string, _ auth.SendCodeOptions) (tg.AuthSentCodeClass, error) {
 	s.sendCodeUncapped = floodWaitUncapped(ctx)
+	s.codesSent++
 
 	return &tg.AuthSentCode{PhoneCodeHash: "hash", Type: &tg.AuthSentCodeTypeApp{Length: 5}}, nil
 }
@@ -155,6 +158,7 @@ func TestSettleLogin_DecidesWhetherTheServerStarts(t *testing.T) {
 		env       tgclient.Credentials
 		wantStart bool
 		wantDone  bool
+		wantCodes int
 	}{
 		"saved session": {
 			api:       &scriptedAuth{authorized: true},
@@ -166,6 +170,16 @@ func TestSettleLogin_DecidesWhetherTheServerStarts(t *testing.T) {
 			env:       tgclient.Credentials{Phone: "+15550100", Code: "12345"},
 			wantStart: true,
 			wantDone:  true,
+			wantCodes: 1,
+		},
+		"phone without a code": {
+			// The code goes out at startup and the client is asked for it on
+			// the first tool call — unlike headless, there is someone to ask.
+			api:       &scriptedAuth{},
+			env:       tgclient.Credentials{Phone: "+15550100"},
+			wantStart: true,
+			wantDone:  false,
+			wantCodes: 1,
 		},
 		"nothing configured": {
 			// Not a failure: a client can still supply the credentials on the
@@ -206,12 +220,98 @@ func TestSettleLogin_DecidesWhetherTheServerStarts(t *testing.T) {
 			if login.Done() != tc.wantDone {
 				t.Errorf("login done = %v, want %v", login.Done(), tc.wantDone)
 			}
+
+			if tc.api.codesSent != tc.wantCodes {
+				t.Errorf("auth.sendCode calls = %d, want %d", tc.api.codesSent, tc.wantCodes)
+			}
 		})
 	}
 }
 
-// The startup login runs with the FLOOD_WAIT cap lifted, the headless path
-// included: both go through startupLogin.
+// A headless daemon has nobody to hand a login code to, and its service
+// manager restarts it as soon as it exits: a phone without a code must end the
+// start before auth.sendCode, or every restart sends the account another code.
+func TestHeadlessLogin_SendsNoCodeItCannotEnter(t *testing.T) {
+	phoneOnly := tgclient.Credentials{Phone: "+15550100"}
+	unreachable := errors.New("dial tcp: i/o timeout")
+
+	cases := map[string]struct {
+		api *scriptedAuth
+		env tgclient.Credentials
+		// wantErr lists what the exit message must say; nil means the daemon starts.
+		wantErr   []string
+		notErr    string
+		wantCodes int
+	}{
+		"phone without a code": {
+			api:     &scriptedAuth{},
+			env:     phoneOnly,
+			wantErr: []string{"mcp-tg login", "TELEGRAM_PHONE without a login code"},
+		},
+		"phone and password without a code": {
+			api:     &scriptedAuth{},
+			env:     tgclient.Credentials{Phone: "+15550100", Password: "hunter2"},
+			wantErr: []string{"mcp-tg login", "TELEGRAM_PHONE without a login code"},
+		},
+		"phone without a code, saved session": {
+			api: &scriptedAuth{authorized: true},
+			env: phoneOnly,
+		},
+		"phone and code": {
+			api:       &scriptedAuth{},
+			env:       tgclient.Credentials{Phone: "+15550100", Code: "12345"},
+			wantCodes: 1,
+		},
+		"nothing configured": {
+			api:     &scriptedAuth{},
+			wantErr: []string{"mcp-tg login", "needs the phone"},
+		},
+		"telegram unreachable": {
+			api:     &scriptedAuth{statusErr: unreachable},
+			env:     phoneOnly,
+			wantErr: []string{unreachable.Error()},
+			notErr:  "mcp-tg login",
+		},
+	}
+
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			login := tgclient.NewLogin(tc.api, tc.env, slog.New(slog.DiscardHandler), func() {})
+
+			err := headlessLogin(context.Background(), login, tc.env)
+
+			if (err == nil) != (tc.wantErr == nil) {
+				t.Fatalf("headlessLogin error = %v, want one saying %q", err, tc.wantErr)
+			}
+
+			for _, want := range tc.wantErr {
+				if !strings.Contains(err.Error(), want) {
+					t.Errorf("exit message must say %q, got: %v", want, err)
+				}
+			}
+
+			if tc.notErr != "" && strings.Contains(err.Error(), tc.notErr) {
+				t.Errorf("exit message must not say %q, got: %v", tc.notErr, err)
+			}
+
+			if login.Done() != (tc.wantErr == nil) {
+				t.Errorf("login done = %v, want %v", login.Done(), tc.wantErr == nil)
+			}
+
+			if tc.api.codesSent != tc.wantCodes {
+				t.Errorf("auth.sendCode calls = %d, want %d", tc.api.codesSent, tc.wantCodes)
+			}
+
+			if !tc.api.uncappedSeen {
+				t.Error("the headless probe must run on a context that lifts the FLOOD_WAIT cap")
+			}
+		})
+	}
+}
+
+// The startup login runs with the FLOOD_WAIT cap lifted. headlessLogin's probe
+// for a phone without a code skips startupLogin and lifts the cap itself,
+// which TestHeadlessLogin_SendsNoCodeItCannotEnter pins.
 func TestStartupLogin_LiftsTheFloodWaitCap(t *testing.T) {
 	api := &scriptedAuth{authorized: true}
 	login := tgclient.NewLogin(api, tgclient.Credentials{}, slog.New(slog.DiscardHandler), func() {})

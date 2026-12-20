@@ -282,3 +282,63 @@ func TestTelegramErr_ConnectionLostKeepsSentinel(t *testing.T) {
 		t.Error("telegramErr must still mark the error as ErrTelegram")
 	}
 }
+
+// The wrapper refuses a group or channel named where a request takes a user
+// before sending anything, so every tool reaching that refusal reports it as
+// the caller's input, not as a failed Telegram request.
+func TestUserArgumentTools_GroupPeerIsAValidationError(t *testing.T) {
+	ctx := context.Background()
+
+	for name, call := range map[string]func(*mockClient) error{
+		"users_get": func(m *mockClient) error {
+			_, _, err := NewUsersGetHandler(m)(ctx, nil, UsersGetParams{Peer: "@x"})
+
+			return err
+		},
+		"users_get_photos": func(m *mockClient) error {
+			_, _, err := NewUsersPhotosHandler(m)(ctx, nil, UsersPhotosParams{Peer: "@x"})
+
+			return err
+		},
+		"users_get_common_chats": func(m *mockClient) error {
+			_, _, err := NewUsersCommonChatsHandler(m)(ctx, nil, UsersCommonChatsParams{Peer: "@x"})
+
+			return err
+		},
+		"inline_query": func(m *mockClient) error {
+			_, _, err := NewInlineQueryHandler(m)(ctx, nil, InlineQueryParams{Bot: "@x", Query: "q", Peer: "@y"})
+
+			return err
+		},
+		"chats_create": func(m *mockClient) error {
+			_, _, err := NewChatsCreateHandler(m)(ctx, nil, ChatsCreateParams{Title: "T", UserPeers: []string{"@x"}})
+
+			return err
+		},
+		"groups_admin_set": func(m *mockClient) error {
+			_, _, err := NewGroupsAdminSetHandler(m)(ctx, nil, GroupsAdminSetParams{Group: "@g", User: "@x"})
+
+			return err
+		},
+		"groups_members_add": func(m *mockClient) error {
+			_, _, err := NewGroupsMembersAddHandler(m)(ctx, nil, GroupsMembersAddParams{Group: "@g", User: "@x"})
+
+			return err
+		},
+		"groups_members_remove": func(m *mockClient) error {
+			_, _, err := NewGroupsMembersRemoveHandler(m)(ctx, nil, GroupsMembersRemoveParams{Group: "@g", User: "@x"})
+
+			return err
+		},
+	} {
+		mock := &mockClient{
+			resolvePeerFn: func(string) (telegram.InputPeer, error) { return channelPeerFor(1), nil },
+			err:           telegram.ErrNotAUser,
+		}
+
+		err := call(mock)
+		if !errors.Is(err, ErrValidation) || errors.Is(err, ErrTelegram) || !errors.Is(err, telegram.ErrNotAUser) {
+			t.Errorf("%s: err = %v, want ErrNotAUser as a validation error only", name, err)
+		}
+	}
+}

@@ -222,7 +222,7 @@ func formatMessages(msgs []telegram.Message) string {
 
 // formatDialog returns a single-line summary of a dialog. The peer
 // identifier follows the same shape as formatPeerRef ("Title [@user]"
-// / "Title [user:N]" / "Title [channel:N]" / "Title [group:N]" /
+// / "Title [user:N]" / "Title [channel:-100N]" / "Title [group:-N]" /
 // "Title [hidden]") so a consumer can pattern-match dialogs and
 // messages uniformly. Unread count is appended as a trailing suffix.
 func formatDialog(dlg *telegram.Dialog) string {

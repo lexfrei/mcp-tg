@@ -368,7 +368,7 @@ const peerRefHidden = "[hidden]"
 // unambiguously names a peer in message metadata. Output shapes:
 //
 //	"Display Name [@username]" — public username available
-//	"Display Name [user:N]" / "[channel:N]" / "[group:N]" — id-only
+//	"Display Name [user:N]" / "[channel:-100N]" / "[group:-N]" — id-only
 //	"Display Name [hidden]" — name present but no resolvable id (privacy-hidden forwards)
 //	"[user:N]" / "[hidden]" — degenerate forms when display name missing
 //
@@ -418,11 +418,11 @@ func formatPeerRef(name, username string, peer telegram.InputPeer) string {
 // adversarial input; formatPeerRef does this for its callers.
 //
 // The kind labels — user / group / channel — match the strings used by
-// ParticipantItem.Type and MessageItem.FromType, so a caller can grep
-// either surface for the same identifier ("group:42" appears in both
-// text and JSON). "channel:N" covers both broadcast channels and
-// supergroups (gotd represents both as PeerChannel); "group:N" is
-// only legacy basic groups.
+// ParticipantItem.Type and MessageItem.FromType. The number is the
+// bot-API ID formatPeer emits, the value a peer argument takes: a bare
+// group or channel ID passed back would name a user. "channel" covers
+// both broadcast channels and supergroups (gotd represents both as
+// PeerChannel); "group" is only legacy basic groups.
 func peerLabel(peer telegram.InputPeer, username string) string {
 	if username != "" {
 		return "@" + username
@@ -432,23 +432,7 @@ func peerLabel(peer telegram.InputPeer, username string) string {
 		return ""
 	}
 
-	// Use the shared peerUser / peerGroup / peerChannel /
-	// unknownPeerType constants so the text labels stay locked to the
-	// JSON labels emitted by participantTypeLabel and messageToItem.
-	// Renaming any of these constants now propagates to both surfaces.
-	switch peer.Type {
-	case telegram.PeerUser:
-		return fmt.Sprintf("%s:%d", peerUser, peer.ID)
-	case telegram.PeerChat:
-		return fmt.Sprintf("%s:%d", peerGroup, peer.ID)
-	case telegram.PeerChannel:
-		return fmt.Sprintf("%s:%d", peerChannel, peer.ID)
-	default:
-		// Don't masquerade a future PeerType as 'user:' — surface the
-		// fact that we don't know the kind so the reader doesn't
-		// trust the wrong deep-link form.
-		return fmt.Sprintf("%s:%d", unknownPeerType, peer.ID)
-	}
+	return participantTypeLabel(peer.Type) + ":" + formatPeer(peer)
 }
 
 // resolveMessageTarget validates a peer + message ID pair and resolves the

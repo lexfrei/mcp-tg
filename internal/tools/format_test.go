@@ -143,7 +143,7 @@ func TestFormatMessage_ChannelOnBehalfOfSender(t *testing.T) {
 	}
 
 	got := formatMessage(msg)
-	wantLine := "from: Example Channel [channel:5005003001]"
+	wantLine := "from: Example Channel [channel:-1005005003001]"
 
 	if !strings.Contains(got, wantLine) {
 		t.Errorf("formatMessage() must label channel-on-behalf-of sender with channel:, got:\n%s", got)
@@ -561,7 +561,7 @@ func TestFormatDialog_Group(t *testing.T) {
 		IsGroup: true,
 	}
 	got := formatDialog(dlg)
-	want := "Devs [group:77]"
+	want := "Devs [group:-77]"
 
 	if got != want {
 		t.Errorf("formatDialog() = %q, want %q", got, want)

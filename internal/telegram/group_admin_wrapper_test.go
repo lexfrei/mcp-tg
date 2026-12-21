@@ -25,6 +25,7 @@ type groupInvoker struct {
 	migrate     tg.UpdatesClass
 	join        tg.MessagesChatInviteJoinResultClass
 	usernames   []*tg.ChannelsUpdateUsernameRequest
+	joins       []*tg.ChannelsJoinChannelRequest
 }
 
 func (g *groupInvoker) Invoke(_ context.Context, input bin.Encoder, output bin.Decoder) error {
@@ -56,6 +57,10 @@ func (g *groupInvoker) Invoke(_ context.Context, input bin.Encoder, output bin.D
 		g.usernames = append(g.usernames, req)
 
 		return encodeAndDecode(&tg.BoolTrue{}, output)
+	case *tg.ChannelsJoinChannelRequest:
+		g.joins = append(g.joins, req)
+
+		return encodeAndDecode(&tg.MessagesChatInviteJoinResultOk{Updates: &tg.Updates{}}, output)
 	default:
 		return errors.Wrapf(errUnexpectedRequest, "%T", input)
 	}
@@ -377,6 +382,24 @@ func TestJoinByInvite_PaidSubscriptionNeedsTheWebView(t *testing.T) {
 	_, err := wrap.JoinByInvite(t.Context(), "+abc")
 	if !errors.Is(err, ErrInviteNeedsWebView) {
 		t.Errorf("err = %v, want ErrInviteNeedsWebView", err)
+	}
+}
+
+func TestJoinGroup_SendsTheChannel(t *testing.T) {
+	invoker := &groupInvoker{}
+
+	err := newWrapperWithInvoker(invoker).JoinGroup(t.Context(), adminGroup)
+	if err != nil {
+		t.Fatalf("join: %v", err)
+	}
+
+	if len(invoker.joins) != 1 {
+		t.Fatalf("joins = %d, want 1", len(invoker.joins))
+	}
+
+	got, ok := invoker.joins[0].Channel.(*tg.InputChannel)
+	if !ok || got.ChannelID != adminGroup.ID || got.AccessHash != adminGroup.AccessHash || invoker.joins[0].ForNews {
+		t.Errorf("request = %+v, want channel %d/%d without for_news", invoker.joins[0], adminGroup.ID, adminGroup.AccessHash)
 	}
 }
 

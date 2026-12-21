@@ -2,10 +2,12 @@ package tools
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 
 	"github.com/cockroachdb/errors"
+	"github.com/gotd/td/rpc"
 	"github.com/gotd/td/tgerr"
 	"github.com/lexfrei/mcp-tg/internal/telegram"
 )
@@ -183,12 +185,18 @@ func TestWrapTelegramError_UnresentQueryDoesNotInviteABlindRepeat(t *testing.T) 
 	}
 }
 
+// lostResult is what gotd returns for a query whose connection closed after
+// the server acknowledged it.
+func lostResult() error {
+	return errors.Wrap(fmt.Errorf("engine forcibly closed: %w: %w", rpc.ErrResultLost, context.Canceled), "rpcDoRequest")
+}
+
 // A query the connection dropped after Telegram acknowledged it comes back as a
-// bare "context canceled" that reads as the caller's own doing. Once the
-// middleware has resent it and lost it again, the tools layer must say what
-// happened and invite the retry the caller would otherwise not dare.
+// lost result that ends in "context canceled". Once the middleware has resent
+// it and lost it again, the tools layer must say what happened and invite the
+// retry the caller would otherwise not dare.
 func TestWrapTelegramError_LostInFlightResentSurfacesAsTransient(t *testing.T) {
-	lost := errors.Mark(errors.Wrap(context.Canceled, "rpcDoRequest: engine forcibly closed"), telegram.ErrLostInFlight)
+	lost := errors.Mark(lostResult(), telegram.ErrLostInFlight)
 
 	wrapped := wrapTelegramError(lost)
 	if !errors.Is(wrapped, ErrConnectionLost) {
@@ -246,8 +254,7 @@ func TestWrapTelegramError_DeadlineClaimsNoResend(t *testing.T) {
 // have run it. Inviting a repeat would create the duplicate the hold-back
 // exists to prevent, so the hint asks the caller to look first.
 func TestWrapTelegramError_LostInFlightNotResentAsksToCheck(t *testing.T) {
-	lost := errors.Mark(errors.Mark(errors.Wrap(context.Canceled, "rpcDoRequest: engine forcibly closed"),
-		telegram.ErrLostInFlight), telegram.ErrNotResent)
+	lost := errors.Mark(errors.Mark(lostResult(), telegram.ErrLostInFlight), telegram.ErrNotResent)
 
 	wrapped := wrapTelegramError(lost)
 	if !errors.Is(wrapped, ErrConnectionLost) {

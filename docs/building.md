@@ -22,6 +22,8 @@ go test -race ./...
 golangci-lint run
 ```
 
+CI runs the golangci-lint version pinned in `.tool-versions`. Use the same one locally: `.golangci.yml` turns on every linter it does not disable by name, so another release can report findings CI does not, or miss ones it does.
+
 ## Transport modes
 
 The server speaks MCP over stdio, Streamable HTTP, or both. Which one it runs is decided by `MCP_HTTP_PORT` and `MCP_HTTP_ONLY` (see [Configuration](getting-started/configuration.md)).

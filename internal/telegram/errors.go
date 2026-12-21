@@ -21,11 +21,11 @@ import (
 var ErrNotResent = errors.New("telegram query not resent")
 
 // ErrLostInFlight marks a query the connection to Telegram closed under after
-// the server had acknowledged it. gotd reports that case as the plain
-// cancellation of its own context (rpc.Engine.Do, "engine forcibly closed"),
-// so below the caller's context nothing names the connection; the marker
-// records the classification once LostInFlight has made it. It is set whether
-// or not the query was resent — ErrNotResent says which.
+// the server had acknowledged it. gotd reports that case as rpc.ErrResultLost
+// joined with the cancellation of its own context (rpc.Engine.Do, "engine
+// forcibly closed"); the marker records the classification once LostInFlight
+// has made it. It is set whether or not the query was resent — ErrNotResent
+// says which.
 var ErrLostInFlight = errors.New("telegram connection lost while the query was in flight")
 
 // LostInFlight reports whether err is a cancellation that came from below the

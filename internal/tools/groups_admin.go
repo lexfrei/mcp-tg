@@ -412,9 +412,9 @@ func NewGroupsAdminLogHandler(client telegram.Client) mcp.ToolHandlerFor[GroupsA
 }
 
 // adminLogOpts validates the paging parameters. maxId is a decimal string,
-// not a number: event IDs are 64-bit, and go-sdk round-trips JSON numbers
-// through float64, which would round one above 2^53 and make a page skip or
-// repeat events.
+// not a number: event IDs are 64-bit, and a client that parses JSON numbers
+// as float64 would round one above 2^53 and make a page skip or repeat
+// events.
 func adminLogOpts(params *GroupsAdminLogParams) (telegram.AdminLogOpts, error) {
 	opts := telegram.AdminLogOpts{Query: params.Query, Limit: params.Limit}
 

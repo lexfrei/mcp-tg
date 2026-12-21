@@ -3,12 +3,14 @@ package main
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"log/slog"
 	"strings"
 	"testing"
 
 	"github.com/cockroachdb/errors"
 	"github.com/gotd/td/bin"
+	"github.com/gotd/td/rpc"
 	"github.com/gotd/td/tg"
 	"github.com/gotd/td/tgerr"
 
@@ -16,11 +18,10 @@ import (
 )
 
 // lostInFlightError is what gotd hands back when the connection closes under a
-// query the server had already acknowledged: rpc.Engine wraps the plain
-// cancellation of its own context, so nothing in the chain names the
-// connection. Shape taken from a live daemon log.
+// query the server had already acknowledged: rpc.Engine joins rpc.ErrResultLost
+// with the cancellation of its own context.
 func lostInFlightError() error {
-	return errors.Wrap(errors.Wrap(context.Canceled, "engine forcibly closed"), "rpcDoRequest")
+	return errors.Wrap(fmt.Errorf("engine forcibly closed: %w: %w", rpc.ErrResultLost, context.Canceled), "rpcDoRequest")
 }
 
 func historyRequest() bin.Encoder {
@@ -208,7 +209,8 @@ func TestConnectionLoss_DoesNotResendCreatingRequests(t *testing.T) {
 // One resend, not a loop: a connection that dies twice under the same query
 // is a network that is not coming back fast enough for a blocked agent. The
 // second loss surfaces marked, so the tools layer can turn it into a hint
-// instead of a bare "context canceled" that reads as the caller's own doing.
+// instead of an error that ends in "context canceled" and reads as the
+// caller's own doing.
 func TestConnectionLoss_SecondLossSurfacesMarked(t *testing.T) {
 	var buf bytes.Buffer
 	next := &recordingInvoker{errs: []error{lostInFlightError(), lostInFlightError()}}

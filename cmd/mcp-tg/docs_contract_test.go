@@ -864,15 +864,16 @@ var mkdocsQuietFlag = regexp.MustCompile(`mkdocs build[^\n]*\s(--quiet|-q)\b`)
 // TestMkdocsBuild_IsNotQuiet pins the site build against --quiet, which
 // silently disables --strict: --strict fails on the WARNING COUNT, and
 // --quiet suppresses the warnings before they are counted. Verified on
-// 9.7.6, same dead anchor either way:
+// 9.7.6 and 9.8.3, same dead anchor either way:
 //
 //	mkdocs build --strict           -> exit 1
 //	mkdocs build --strict --quiet   -> exit 0
 //
 // The temptation is concrete rather than theoretical: mkdocs-material
-// prints a large red MkDocs 2.0 banner on every build, which is exactly
-// the noise somebody reaches for --quiet to silence — and the gate would
-// go on reporting success while checking nothing.
+// prints a large banner on every build (an end-of-life notice in 9.8.3),
+// which is exactly the noise somebody reaches for --quiet to silence — and
+// the gate would go on reporting success while checking nothing. --quiet
+// does not even remove that banner, only the warnings.
 //
 // TestDocsGates_RunOnPullRequests cannot see this: `mkdocs build --strict
 // --quiet` still contains the string it looks for.

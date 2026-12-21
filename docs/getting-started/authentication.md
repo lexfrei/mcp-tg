@@ -23,7 +23,7 @@ The recommended way to create or refresh the session is the `login` subcommand. 
 
 Telegram can also move an account to email login: it sends the login code to the account's login email, or first asks for a login email to be set up. `mcp-tg login` handles both. When Telegram asks for a login email, it reads the address, then the code Telegram mailed to it, and then goes on to the usual login code; when the code goes to the login email, it asks for that code and names the masked address it went to. The server's own login, whether it prompts in the client or reads `TELEGRAM_PHONE` and `TELEGRAM_AUTH_CODE`, has none of these steps yet, so an account in either state has to log in with `mcp-tg login`.
 
-Stop every server that uses the session before you run `mcp-tg login`, and start it again afterwards; for a stdio server that means quitting the MCP client. A running server keeps the key it connected with: it does not pick up the new session, and the next time it reconnects it saves its own key over it.
+Stop every mcp-tg process that uses the session before you run `mcp-tg login`, and start them again afterwards. A stdio server exits when its MCP client quits, unless `MCP_HTTP_PORT` keeps it running; stop a daemon through its service, or its service manager starts it again. A running server keeps the key it connected with: it does not pick up the new session, and the next time it reconnects it saves its own key over it.
 
 Native binary:
 
@@ -61,14 +61,14 @@ Where no keychain is reachable — a container, or a headless Linux host with no
 
 Telegram can invalidate a session's auth key server-side at any time — an account security event, or anti-abuse against a user-API session whose exit IP moved (a VPN switch, for example). This is not something the server triggers, and it can happen mid-run on a long-lived daemon. Afterwards every Telegram API call answers `AUTH_KEY_UNREGISTERED` (or a sibling: `SESSION_REVOKED`, `AUTH_KEY_INVALID`, …).
 
-When this happens the server logs one `ERROR` line — `Telegram session revoked — re-login required (run: mcp-tg login)` — instead of a stream of raw 401s, and every subsequent tool call fails fast with an explicit "logged out … run `mcp-tg login`" error rather than an opaque per-tool `AUTH_KEY_UNREGISTERED`. Read-only server-meta tools (`tg_server_version`) still answer, so a client can confirm the daemon itself is alive.
+When this happens the server logs one `ERROR` line — `Telegram session revoked — re-login required:` followed by the recovery steps below — instead of a stream of raw 401s, and every subsequent tool call fails fast with an explicit "logged out … run `mcp-tg login`" error rather than an opaque per-tool `AUTH_KEY_UNREGISTERED`. Read-only server-meta tools (`tg_server_version`) still answer, so a client can confirm the daemon itself is alive.
 
-A revoked key can also surface as a fatal connection error rather than a per-call reply — `AUTH_KEY_DUPLICATED` (the same key seen from two places) always does, and the others can when the failure lands during a reconnect. The connection cannot continue, so instead of staying up the daemon exits with the same `run mcp-tg login` guidance; under a supervisor (launchd/systemd) it restarts and exits again until you re-login. Either way the same code list is recognised and the fix is identical.
+A revoked key can also surface as a fatal connection error rather than a per-call reply — `AUTH_KEY_DUPLICATED` (the same key seen from two places) always does, and the others can when the failure lands during a reconnect. The connection cannot continue, so instead of staying up the daemon exits with the same `run mcp-tg login` guidance; under a supervisor (launchd/systemd) it restarts and exits again until you re-login, so stop the service before you do. Either way the same code list is recognised and the fix is identical.
 
-The daemon cannot re-authenticate itself, and it cannot be fixed from the MCP client — the `/mcp` re-authenticate action does not apply, since this server implements no OAuth. To recover:
+The server cannot re-authenticate itself, and it cannot be fixed from the MCP client — the `/mcp` re-authenticate action does not apply, since this server implements no OAuth. To recover:
 
-1. Stop the daemon.
+1. Stop every mcp-tg process that uses the session. Stop a daemon through its service, or its service manager starts it again.
 2. Run `mcp-tg login` in a terminal to refresh the stored session (it prompts for the phone, the code, and the 2FA password if set, and for the login email steps when Telegram asks for them).
-3. Start the daemon again; it reuses the refreshed session.
+3. Start them again; they reuse the refreshed session.
 
 MTProto connection, migration, and auth-key lifecycle events are logged, so if a revocation recurs the daemon log carries the surrounding context.

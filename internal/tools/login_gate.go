@@ -32,7 +32,8 @@ var ErrLoginDeclined = errors.New("the telegram login prompt was declined or lef
 // server asking.
 var ErrCannotPrompt = errors.New(
 	"cannot prompt for the telegram login through this client — " +
-		"run `mcp-tg login` in a terminal, then restart the server")
+		"stop every mcp-tg process that uses this session (for a daemon, stop its service), " +
+		"run `mcp-tg login` in a terminal, then start them again")
 
 // LoginGate runs the Telegram login on the first tool call that needs it.
 //

@@ -9,14 +9,15 @@ import (
 
 // ErrSessionRevoked is returned for tool/resource/prompt calls once the Telegram
 // session's auth key has been revoked server-side (AUTH_KEY_UNREGISTERED and
-// friends). In headless mode the daemon cannot recover on its own: it must be
-// re-logged-in in stdio mode. Surfacing one explicit error beats forwarding a
-// raw MTProto 401 from every tool.
+// friends). The server cannot recover on its own; the way back is
+// `mcp-tg login` while every server on the session is stopped. Surfacing one
+// explicit error beats forwarding a raw MTProto 401 from every tool.
 var ErrSessionRevoked = errors.New(
 	"Telegram session is no longer authorized (logged out server-side). " +
-		"The daemon cannot re-login itself, and this cannot be fixed from the MCP client " +
+		"This server cannot log in again by itself, and this cannot be fixed from the MCP client " +
 		"(the /mcp re-authenticate action does not apply — this server has no OAuth). " +
-		"Log in interactively in a terminal: run `mcp-tg login`, then restart the daemon. " +
+		"To log in again, stop every mcp-tg process that uses this session (for a daemon, stop its service), " +
+		"run `mcp-tg login` in a terminal, then start them again. " +
 		"See https://mcp-tg.lexfrei.dev/getting-started/authentication/#recovery-revoked-session",
 )
 

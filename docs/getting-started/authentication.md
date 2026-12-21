@@ -6,7 +6,7 @@ The server logs in on the first tool call that needs an account. Each credential
 
 1. Set `TELEGRAM_APP_ID` and `TELEGRAM_APP_HASH` (always required)
 2. Call any Telegram tool. Set `TELEGRAM_PHONE` beforehand, or answer the prompt
-3. Telegram sends a code to your device
+3. Telegram sends a code to your device. If it sends the code to your login email instead, or asks you to set up a login email, see [Logging in](#logging-in)
 4. Set `TELEGRAM_AUTH_CODE` beforehand, or answer the prompt
 5. If 2FA is enabled, set `TELEGRAM_PASSWORD` beforehand, or answer the prompt
 6. The session is saved to the OS keychain (or a file with insecure storage — see below)
@@ -19,7 +19,11 @@ How the prompt reaches you depends on your client's MCP protocol revision, and t
 
 ## Logging in
 
-The recommended way to create or refresh the session is the `login` subcommand. It runs an interactive terminal login: the phone, the code, and the 2FA password are read straight from the TTY and never touch MCP, elicitation, a tool call, or any transcript. It writes the session (to the keychain by default) and exits; the server then reuses it.
+The recommended way to create or refresh the session is the `login` subcommand. It runs an interactive terminal login: the phone, the code, and the 2FA password are read straight from the TTY and never touch MCP, elicitation, a tool call, or any transcript. It writes the session (to the keychain by default) and exits; a server started after it reuses it.
+
+Telegram can also move an account to email login: it sends the login code to the account's login email, or first asks for a login email to be set up. `mcp-tg login` handles both. When Telegram asks for a login email, it reads the address, then the code Telegram mailed to it, and then goes on to the usual login code; when the code goes to the login email, it asks for that code and names the masked address it went to. The server's own login, whether it prompts in the client or reads `TELEGRAM_PHONE` and `TELEGRAM_AUTH_CODE`, has none of these steps yet, so an account in either state has to log in with `mcp-tg login`.
+
+Stop every server that uses the session before you run `mcp-tg login`, and start it again afterwards; for a stdio server that means quitting the MCP client. A running server keeps the key it connected with: it does not pick up the new session, and the next time it reconnects it saves its own key over it.
 
 Native binary:
 
@@ -39,7 +43,7 @@ docker run --rm -it \
   ghcr.io/lexfrei/mcp-tg:latest login
 ```
 
-The login code is delivered by Telegram at runtime, so login is inherently interactive: it needs a real terminal and refuses to run on piped stdin (`docker run` without `-t`). A stdio server prompts through its connected client, so it needs none of this. `mcp-tg login` is for the headless HTTP daemon, which prompts nobody.
+The login code is delivered by Telegram at runtime, so login is inherently interactive: it needs a real terminal and refuses to run on piped stdin (`docker run` without `-t`). A stdio server prompts through its connected client, so it needs none of this unless Telegram moved the account to email login. `mcp-tg login` is for the headless HTTP daemon, which prompts nobody, and for such an account.
 
 ## Session storage
 
@@ -64,7 +68,7 @@ A revoked key can also surface as a fatal connection error rather than a per-cal
 The daemon cannot re-authenticate itself, and it cannot be fixed from the MCP client — the `/mcp` re-authenticate action does not apply, since this server implements no OAuth. To recover:
 
 1. Stop the daemon.
-2. Run `mcp-tg login` in a terminal to refresh the stored session (it prompts for the phone, the code, and the 2FA password if set).
+2. Run `mcp-tg login` in a terminal to refresh the stored session (it prompts for the phone, the code, and the 2FA password if set, and for the login email steps when Telegram asks for them).
 3. Start the daemon again; it reuses the refreshed session.
 
 MTProto connection, migration, and auth-key lifecycle events are logged, so if a revocation recurs the daemon log carries the surrounding context.

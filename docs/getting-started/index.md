@@ -53,6 +53,6 @@ claude mcp add mcp-tg --env TELEGRAM_APP_ID=12345 --env TELEGRAM_APP_HASH=your_a
 
 On Debian or Ubuntu, `sudo apt install mcp-tg` from [apt.lexfrei.dev](https://apt.lexfrei.dev) does the same job and brings a systemd user unit with it — the full commands are in [Installation](installation.md#apt-debian-ubuntu).
 
-On the first tool call that needs the account, the server asks for the phone and login code right in the client, and the session lands in the OS keychain (see [Authentication](authentication.md)).
+On the first tool call that needs the account, the server asks for the phone and login code right in the client, and the session lands in the OS keychain (see [Authentication](authentication.md); an account Telegram moved to email login needs [`mcp-tg login`](authentication.md#logging-in)).
 
 Running many agent sessions or several MCP clients? Run one shared HTTP daemon instead of a process each — see [Installation](installation.md#shared-daemon-many-sessions).

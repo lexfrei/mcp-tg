@@ -60,7 +60,7 @@ If the user's usage is unclear, ask how many MCP clients or parallel sessions th
 claude mcp add mcp-tg --env TELEGRAM_APP_ID=<api_id> --env TELEGRAM_APP_HASH=<api_hash> -- mcp-tg
 ```
 
-Done. On the first tool call that needs the account, the server asks for the phone number and login code through the client and stores the session in the OS keychain. Tell the user to expect that prompt; the code arrives in their Telegram app. If the user prefers the 2FA password never to pass through the MCP client, have them run `mcp-tg login` in a terminal first — see [Authentication](authentication.md).
+Done. On the first tool call that needs the account, the server asks for the phone number and login code through the client and stores the session in the OS keychain. Tell the user to expect that prompt; the code usually arrives in their Telegram app. If Telegram sends it to their login email instead, or asks them to set up a login email, the server cannot finish the login: have them quit the client, run `mcp-tg login` in a terminal, and start the client again. If the user prefers the 2FA password never to pass through the MCP client, have them run `mcp-tg login` in a terminal before the client starts the server, or restart the client after it — see [Logging in](authentication.md#logging-in).
 
 ### 4b. Shared daemon setup
 
@@ -81,7 +81,7 @@ chmod 600 ~/.mcp-tg/env
 $EDITOR ~/.mcp-tg/env
 ```
 
-The daemon runs headless and cannot prompt, so the session must exist before it starts. `mcp-tg login` needs a real TTY and reads the phone, code and 2FA password interactively — ask the user to run this themselves in a terminal, with the file from their install method:
+The daemon runs headless and cannot prompt, so the session must exist before it starts. `mcp-tg login` needs a real TTY and reads the phone, code and 2FA password interactively, plus the login email and the code sent to it when Telegram asks for them — ask the user to run this themselves in a terminal, with the file from their install method:
 
 ```bash
 set -a; . "$(brew --prefix)/etc/mcp-tg/mcp-tg.env"; set +a   # Homebrew

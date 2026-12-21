@@ -298,12 +298,10 @@ func TestExplainMTProtoCode_ChatAdminRequired(t *testing.T) {
 	}
 }
 
-// The MCP SDK unmarshals tool arguments into map[string]any, applies
-// schema defaults and re-marshals (go-sdk v1.6.1, mcp/tool.go). Any JSON
-// number therefore round-trips through float64, whose mantissa holds 53
-// bits. A sticker document id needs 63, so passing it as a JSON number
-// silently corrupts it: 5181593617004757506 arrives as 5181593617004758000.
-// The id is a decimal string for that reason and must stay one.
+// A sticker document id needs 63 bits and a float64 mantissa holds 53, so a
+// client that parses JSON numbers as float64 corrupts one passed as a number:
+// 5181593617004757506 becomes 5181593617004758000. The id is a decimal string
+// for that reason and must stay one.
 func TestStickersSendHandler_ParsesFileIDBeyondFloat64Precision(t *testing.T) {
 	const exact int64 = 5181593617004757506
 

@@ -11,11 +11,10 @@ import (
 
 // StickersSendParams defines the parameters for the tg_stickers_send tool.
 //
-// StickerFileID is a decimal string, not a number. The MCP SDK routes
-// tool arguments through map[string]any to apply schema defaults, so a
-// JSON number is parsed as float64 and re-marshalled. A sticker document
-// id needs 63 bits and a float64 mantissa holds 53, so the number form
-// silently arrives corrupted.
+// StickerFileID is a decimal string, not a number. A sticker document id
+// needs 63 bits and a float64 mantissa holds 53, so a client that parses
+// JSON numbers as float64 (JavaScript's JSON.parse) would deliver the
+// number form silently corrupted.
 type StickersSendParams struct {
 	Peer          string  `json:"peer"             jsonschema:"@username, t.me/ link, or numeric ID"`
 	StickerFileID string  `json:"stickerFileId"    jsonschema:"Sticker file ID as a decimal string, from tg_stickers_get_set"`

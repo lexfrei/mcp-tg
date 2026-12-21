@@ -102,10 +102,37 @@ jobs:
       - name: Run tests
         run: go test -race -count=1 ./...
 
+  # Decides whether this run pushes anything to ttl.sh. Runs right before the
+  # builds so the answer is as fresh as it can be; a hang that starts later is
+  # bounded by each push step's own timeout instead.
+  registry-probe:
+    name: Probe ttl.sh
+    needs: [lint, test]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      publish: ${{ steps.probe.outputs.publish }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: hack
+
+      # A red probe would skip the required builds, which then never report.
+      - name: Probe upload initiation
+        id: probe
+        continue-on-error: true
+        timeout-minutes: 3
+        run: hack/probe-ttlsh.sh
+
+  # Publishing cannot turn these required checks red: ttl.sh is an anonymous
+  # registry, so pushing to it is best-effort and reported as a status.
   build-and-push:
     name: Build (${{ matrix.arch }})
-    needs: [lint, test]
+    needs: [lint, test, registry-probe]
     runs-on: ${{ matrix.runner }}
+    # The build below gives up within 20 minutes, publishing within 19.
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -123,27 +150,82 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
-      - name: Build and push by digest
+      # Built whether or not ttl.sh takes uploads, so the Containerfile is
+      # checked either way. The image goes to a local OCI layout: the push
+      # below uploads that layout as it is and cannot build, so the
+      # continue-on-error on it hides a registry failure, a missing crane or
+      # a missing build digest, and never a build failure.
+      - name: Build
         id: build
+        timeout-minutes: 20
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           file: ./Containerfile
           platforms: ${{ matrix.platform }}
-          outputs: type=image,name=ttl.sh/mcp-tg,push-by-digest=true,name-canonical=true,push=true
+          outputs: type=oci,dest=/tmp/layout,tar=false
           cache-from: type=gha,scope=build-${{ matrix.arch }}
           cache-to: type=gha,scope=build-${{ matrix.arch }},mode=max
           build-args: |
             VERSION=pr-${{ github.event.pull_request.number }}
             REVISION=${{ github.sha }}
 
+      - name: Install crane
+        if: needs.registry-probe.outputs.publish == 'true'
+        continue-on-error: true
+        timeout-minutes: 3
+        run: |
+          set -euo pipefail
+          # Not Renovate-tracked: the shared preset's '# renovate:' manager
+          # would move the tag and leave the digest behind.
+          CRANE_IMAGE="gcr.io/go-containerregistry/crane:v0.22.1@sha256:1f968817b95790bed063f71175aa6b8ff879fa17064020415f3e18bb6e6a36e1"
+          docker create --name crane-tmp "${CRANE_IMAGE}"
+          sudo docker cp crane-tmp:/ko-app/crane /usr/local/bin/crane
+          docker rm crane-tmp
+          crane version
+
+      # Two attempts of at most 370 s, one probe round of at most 95 s and one
+      # pause of at most 30 s: 865 s.
+      - name: Push to ttl.sh by digest
+        id: publish
+        if: needs.registry-probe.outputs.publish == 'true'
+        continue-on-error: true
+        timeout-minutes: 16
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          set -euo pipefail
+          [[ "${DIGEST}" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::Build reported no digest (got '${DIGEST}')"; exit 1; }
+          PUBLISH_ATTEMPT_TIMEOUT=360 PUBLISH_LABEL="crane push" \
+            hack/publish.sh ttl.sh/mcp-tg crane push /tmp/layout "ttl.sh/mcp-tg@${DIGEST}"
+
+      - name: Record publish status
+        id: status
+        env:
+          ARCH: ${{ matrix.arch }}
+          PROBE: ${{ needs.registry-probe.outputs.publish }}
+          STATUS: ${{ steps.publish.outputs.status }}
+        run: hack/publish-status.sh record "${ARCH}" "${PROBE}" "${STATUS}"
+
+      - name: Upload publish status
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: publish-status-${{ matrix.arch }}
+          path: /tmp/publish-status/*
+          if-no-files-found: error
+          retention-days: 1
+
+      # Only what was pushed: merge-manifests assembles a list out of these.
       - name: Export digest
+        if: steps.status.outputs.status == 'published'
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
         run: |
           mkdir -p /tmp/digests
-          digest="${{ steps.build.outputs.digest }}"
-          touch "/tmp/digests/${digest#sha256:}"
+          touch "/tmp/digests/${DIGEST#sha256:}"
 
       - name: Upload digest
+        if: steps.status.outputs.status == 'published'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: digests-${{ matrix.arch }}
@@ -154,9 +236,28 @@ jobs:
   merge-manifests:
     name: Merge Manifests
     runs-on: ubuntu-latest
-    needs: build-and-push
+    needs: [registry-probe, build-and-push]
+    # The manifest push below gives up within 16 minutes, the read-back after
+    # it within 5.
+    timeout-minutes: 25
+    outputs:
+      status: ${{ steps.status.outputs.status }}
     steps:
+      # Only for the hack/ scripts the steps below run.
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: hack
+
+      - name: Download per-arch publish status
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: publish-status-*
+          path: /tmp/legs
+          merge-multiple: true
+
       - name: Download digests
+        if: needs.registry-probe.outputs.publish == 'true'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: digests-*
@@ -164,35 +265,56 @@ jobs:
           merge-multiple: true
 
       - name: Set up Docker Buildx
+        if: needs.registry-probe.outputs.publish == 'true'
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
+      # A list is assembled only out of both arches: when a leg did not push,
+      # its reason becomes the list's, and nothing is pushed. Otherwise two
+      # attempts of at most 370 s, one probe round of at most 95 s and one
+      # pause of at most 30 s: 865 s.
       - name: Create manifest list and push
-        working-directory: /tmp/digests
+        id: publish
+        if: needs.registry-probe.outputs.publish == 'true'
+        continue-on-error: true
+        timeout-minutes: 16
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
           set -euo pipefail
 
-          PR_NUMBER="${{ github.event.pull_request.number }}"
-          IMAGE_NAME="ttl.sh/mcp-tg"
-          TAG="pr-${PR_NUMBER}-1d"
-
-          images=()
-          for digest_file in *; do
-            [[ -f "$digest_file" ]] || continue
-            images+=("${IMAGE_NAME}@sha256:${digest_file}")
+          for arch in amd64 arm64; do
+            leg="$(cat "/tmp/legs/${arch}" 2>/dev/null || echo failed:error)"
+            if [[ "${leg}" != "published" ]]; then
+              echo "::warning::The ${arch} image was not pushed (${leg}), so no manifest list is pushed"
+              echo "status=${leg}" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
           done
 
-          docker buildx imagetools create \
-            --tag "${IMAGE_NAME}:${TAG}" \
-            "${images[@]}"
+          hack/push-manifest-list.sh ttl.sh/mcp-tg /tmp/digests "pr-${PR_NUMBER}-1d"
 
       - name: Inspect image
-        run: |
-          PR_NUMBER="${{ github.event.pull_request.number }}"
-          docker buildx imagetools inspect "ttl.sh/mcp-tg:pr-${PR_NUMBER}-1d"
+        id: inspect
+        if: needs.registry-probe.outputs.publish == 'true' && steps.publish.outputs.status == 'published'
+        continue-on-error: true
+        timeout-minutes: 5
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: docker buildx imagetools inspect "ttl.sh/mcp-tg:pr-${PR_NUMBER}-1d"
+
+      - name: Record publish status
+        id: status
+        env:
+          PROBE: ${{ needs.registry-probe.outputs.publish }}
+          STATUS: ${{ steps.publish.outputs.status }}
+          READ_BACK: ${{ steps.inspect.outcome }}
+        run: hack/publish-status.sh record manifest "${PROBE}" "${STATUS}" "${READ_BACK}"
 
       - name: Generate build summary
+        if: steps.status.outputs.status == 'published'
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
-          PR_NUMBER="${{ github.event.pull_request.number }}"
           IMAGE_TAG="ttl.sh/mcp-tg:pr-${PR_NUMBER}-1d"
 
           {
@@ -217,51 +339,101 @@ jobs:
     name: Notify PR
     runs-on: ubuntu-latest
     needs: merge-manifests
+    # Also after a failed build, so a comment offering an earlier head's image
+    # is rewritten rather than left up as current. A run cancelled by a newer
+    # push is superseded by that push's run, which updates the comment.
+    if: ${{ !cancelled() }}
+    timeout-minutes: 5
     # A pull_request event from a fork gets a read-only GITHUB_TOKEN whatever
-    # this file declares, so the two write steps below are skipped there. They
-    # are guarded per STEP rather than on the job: a skipped job reports no
-    # check at all, and a required check that never reports leaves the merge
-    # button blocked forever. This job is not required today, and guarding it
-    # this way keeps making it required a safe choice rather than a trap.
+    # this file declares, so the write step below is skipped there. It is
+    # guarded per STEP rather than on the job: a skipped job reports no check
+    # at all, and a required check that never reports leaves the merge button
+    # blocked forever. This job is not required today, and guarding it this
+    # way keeps making it required a safe choice rather than a trap.
     steps:
-      - name: Check if first build
-        id: first_build
-        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          result-encoding: string
+          sparse-checkout: hack
+
+      - name: Describe publish status
+        id: describe
+        env:
+          STATUS: ${{ needs.merge-manifests.outputs.status }}
+        run: echo "reason=$(hack/publish-status.sh describe "${STATUS}")" >> "$GITHUB_OUTPUT"
+
+      # One comment per PR, rewritten by every run: it offers a pull command
+      # only for an image this head published.
+      - name: Update the image comment and label
+        if: github.event.pull_request.head.repo.full_name == github.repository
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          STATUS: ${{ needs.merge-manifests.outputs.status }}
+          REASON: ${{ steps.describe.outputs.reason }}
+          BUILT: ${{ needs.merge-manifests.result == 'success' }}
+        with:
           script: |
-            const labels = await github.rest.issues.listLabelsOnIssue({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              issue_number: context.payload.pull_request.number
+            const { owner, repo } = context.repo;
+            const issue_number = context.payload.pull_request.number;
+            const sha = context.payload.pull_request.head.sha;
+            const runUrl = `${context.serverUrl}/${owner}/${repo}/actions/runs/${context.runId}`;
+            const imageTag = `ttl.sh/mcp-tg:pr-${issue_number}-1d`;
+            const published = process.env.STATUS === 'published';
+            const built = process.env.BUILT === 'true';
+            const fence = '```';
+
+            let body;
+            if (published) {
+              body = [
+                '## Container image available',
+                '',
+                `Built for ${sha} in [this run](${runUrl}).`,
+                '',
+                '**Multi-arch image (amd64 + arm64):**',
+                `${fence}bash`,
+                `docker pull ${imageTag}`,
+                fence,
+                '',
+                '> **Note:** Publishing to ttl.sh is best-effort, and every run rewrites this comment. The image expires after 24 hours (hosted on ttl.sh).',
+              ].join('\n');
+            } else if (built) {
+              body = [
+                '## Container image not published',
+                '',
+                `[This run](${runUrl}) for ${sha} built the image, but publishing to ttl.sh is best-effort and did not complete.`,
+                '',
+                `**Outcome:** ${process.env.REASON}`,
+                '',
+                `\`${imageTag}\` may still hold an earlier head's image. Re-run the workflow to publish this one.`,
+              ].join('\n');
+            } else {
+              body = [
+                '## Container image not published',
+                '',
+                `[This run](${runUrl}) for ${sha} did not get as far as publishing an image. \`${imageTag}\` may still hold an earlier head's image.`,
+              ].join('\n');
+            }
+
+            const comments = await github.paginate(github.rest.issues.listComments, {
+              owner, repo, issue_number, per_page: 100,
             });
+            const existing = comments.find(
+              (c) => c.user?.login === 'github-actions[bot]' && c.body?.startsWith('## Container image'),
+            );
 
-            const hasLabel = labels.data.some(label => label.name === 'Container Available');
-            return hasLabel ? 'false' : 'true';
+            if (existing) {
+              if (existing.body !== body) {
+                await github.rest.issues.updateComment({ owner, repo, comment_id: existing.id, body });
+              }
+            } else if (built) {
+              await github.rest.issues.createComment({ owner, repo, issue_number, body });
+            }
 
-      - name: Add label
-        if: steps.first_build.outputs.result == 'true' && github.event.pull_request.head.repo.full_name == github.repository
-        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
-        with:
-          script: |
-            github.rest.issues.addLabels({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              issue_number: context.payload.pull_request.number,
-              labels: ['Container Available']
-            })
-
-      - name: Comment on PR
-        if: steps.first_build.outputs.result == 'true' && github.event.pull_request.head.repo.full_name == github.repository
-        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
-        with:
-          script: |
-            const prNumber = context.payload.pull_request.number;
-            const imageTag = `ttl.sh/mcp-tg:pr-${prNumber}-1d`;
-
-            github.rest.issues.createComment({
-              issue_number: prNumber,
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              body: `## Container image available\n\n**Multi-arch image (amd64 + arm64):**\n\`\`\`bash\ndocker pull ${imageTag}\n\`\`\`\n\n> **Note:** Image is rebuilt on every push and expires after 24 hours (hosted on ttl.sh).`
-            })
+            const label = 'Container Available';
+            const labels = await github.rest.issues.listLabelsOnIssue({ owner, repo, issue_number });
+            const labelled = labels.data.some((l) => l.name === label);
+            if (published && !labelled) {
+              await github.rest.issues.addLabels({ owner, repo, issue_number, labels: [label] });
+            } else if (!published && labelled) {
+              await github.rest.issues.removeLabel({ owner, repo, issue_number, name: label });
+            }

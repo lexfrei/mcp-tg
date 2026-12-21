@@ -1392,7 +1392,7 @@ func (w *Wrapper) GetGroupInfo(ctx context.Context, peer InputPeer) (*GroupInfo,
 // JoinGroup joins a group or channel.
 func (w *Wrapper) JoinGroup(ctx context.Context, peer InputPeer) error {
 	if peer.Type == PeerChannel {
-		_, err := w.api.ChannelsJoinChannel(ctx, InputChannelFromPeer(peer))
+		_, err := w.api.ChannelsJoinChannel(ctx, &tg.ChannelsJoinChannelRequest{Channel: InputChannelFromPeer(peer)})
 
 		return errors.Wrap(err, "joining channel")
 	}

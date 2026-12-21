@@ -10,10 +10,13 @@ import (
 
 // ErrNotAuthenticated is returned for a resource or prompt requested before
 // the Telegram login completes. It names the way out, because nothing else
-// will: a tool call logs in, and a terminal login always works.
+// will: a tool call logs in, and a terminal login with every server stopped
+// always works.
 var ErrNotAuthenticated = errors.New(
 	"not logged in to Telegram yet — call any Telegram tool to log in " +
-		"(the client will prompt for the phone and code), or run `mcp-tg login` in a terminal")
+		"(the client will prompt for the phone and code), or stop every mcp-tg process that uses this session " +
+		"(for a daemon, stop its service), " +
+		"run `mcp-tg login` in a terminal, then start them again")
 
 // NewAuthGuard returns a middleware that holds back resource reads and prompt
 // expansions until the provided channel is closed, signalling that the

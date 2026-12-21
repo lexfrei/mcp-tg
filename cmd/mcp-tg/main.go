@@ -403,14 +403,23 @@ func settleLogin(ctx context.Context, login *tgclient.Login, logger *slog.Logger
 	case err == nil:
 		return nil
 	case errors.Is(err, tgclient.ErrLoginInputRequired):
-		logger.Info("no Telegram session — the first tool call will prompt for the login, " +
-			"or run `mcp-tg login` in a terminal")
+		logger.Info("no Telegram session — the first tool call will prompt for the login, or " + terminalLogin)
 
 		return nil
 	default:
 		return errors.Wrap(err, "logging in to Telegram")
 	}
 }
+
+// terminalLogin is how to replace the session from a terminal. A running server
+// keeps the auth key it connected with and gotd saves that key over the stored
+// session on every connection init, so a login written under it is overwritten
+// on its next reconnect; a service manager restarting an exited daemon does the
+// same. Stopping first and starting after is what makes the new session stick.
+// It names processes, not clients: with MCP_HTTP_PORT set, a stdio server keeps
+// running after its client quits.
+const terminalLogin = "stop every mcp-tg process that uses this session (for a daemon, stop its service), " +
+	"run `mcp-tg login` in a terminal, then start them again"
 
 // startupLogin probes the session and spends whatever credentials the
 // environment supplies, with the FLOOD_WAIT cap lifted (withUncappedFloodWait).
@@ -432,8 +441,7 @@ func startupLogin(ctx context.Context, login *tgclient.Login) error {
 // itself.
 func headlessLoginRequired(cause error) error {
 	return errors.Wrap(cause,
-		"no valid Telegram session and the headless daemon cannot log in by itself — "+
-			"run `mcp-tg login` in a terminal (outside any MCP client), then restart the daemon")
+		"no valid Telegram session and the headless daemon cannot log in by itself — "+terminalLogin)
 }
 
 // loginWouldFix reports whether a headless startup auth failure is one that
@@ -462,8 +470,7 @@ func loginWouldFix(err error) bool {
 func revokedExitError(err error) error {
 	if code, ok := revokedCode(err); ok {
 		return errors.Wrapf(err,
-			"Telegram session revoked (%s) — the daemon cannot recover on its own; "+
-				"run `mcp-tg login` in a terminal, then restart the daemon", code)
+			"Telegram session revoked (%s) — the server cannot recover on its own; "+terminalLogin, code)
 	}
 
 	return errors.Wrap(err, "telegram client stopped")

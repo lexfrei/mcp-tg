@@ -3,11 +3,16 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"context"
+	"crypto/rand"
 	"strings"
 	"testing"
 
 	"github.com/cockroachdb/errors"
+	"github.com/gotd/td/bin"
+	"github.com/gotd/td/telegram/auth"
 	"github.com/gotd/td/tg"
+	"github.com/gotd/td/tgerr"
 )
 
 func TestLoginDisplayName(t *testing.T) {
@@ -122,6 +127,38 @@ func TestTTYAuthenticator_PhoneAndCodeReadTrimmedLines(t *testing.T) {
 	}
 }
 
+func TestTTYAuthenticator_CodePromptNamesTheDelivery(t *testing.T) {
+	cases := []struct {
+		name string
+		typ  tg.AuthSentCodeTypeClass
+		want string
+	}{
+		{"app", &tg.AuthSentCodeTypeApp{}, "Login code (sent to your Telegram app): "},
+		{"sms", &tg.AuthSentCodeTypeSMS{}, "Login code (sent by SMS): "},
+		{"sms word", &tg.AuthSentCodeTypeSMSWord{}, "Login code (sent by SMS): "},
+		{"sms phrase", &tg.AuthSentCodeTypeSMSPhrase{}, "Login code (sent by SMS): "},
+		{"call", &tg.AuthSentCodeTypeCall{}, "Login code (dictated in a phone call): "},
+		{"fragment", &tg.AuthSentCodeTypeFragmentSMS{}, "Login code (sent via fragment.com): "},
+		{"unmapped", &tg.AuthSentCodeTypeFlashCall{}, "Login code: "},
+		{"no type", nil, "Login code: "},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			out := &bytes.Buffer{}
+			aut := &ttyAuthenticator{in: bufio.NewReader(strings.NewReader("1\n")), out: out}
+
+			if _, err := aut.Code(t.Context(), &tg.AuthSentCode{Type: tc.typ}); err != nil {
+				t.Fatalf("Code: %v", err)
+			}
+
+			if out.String() != tc.want {
+				t.Errorf("prompt = %q, want %q", out.String(), tc.want)
+			}
+		})
+	}
+}
+
 func TestTTYAuthenticator_PasswordReturnedExactly(t *testing.T) {
 	// A 2FA password must reach Telegram byte-for-byte: trimming would corrupt a
 	// password that intentionally has leading/trailing whitespace, and
@@ -189,5 +226,130 @@ func TestRunLogin_RequiresTTY(t *testing.T) {
 	err := runLogin()
 	if !errors.Is(err, errNotATTY) {
 		t.Errorf("runLogin without a TTY = %v, want errNotATTY", err)
+	}
+}
+
+// scriptedAPI answers each MTProto request with what its handler returns, sent
+// through the wire encoding the way Telegram's reply would be.
+type scriptedAPI func(req bin.Encoder) (bin.Encoder, error)
+
+func (f scriptedAPI) Invoke(_ context.Context, input bin.Encoder, output bin.Decoder) error {
+	resp, err := f(input)
+	if err != nil {
+		return err
+	}
+
+	buf := &bin.Buffer{}
+	if err := resp.Encode(buf); err != nil {
+		return errors.Wrap(err, "encode reply")
+	}
+
+	return errors.Wrap(output.Decode(buf), "decode reply")
+}
+
+// runTTYLogin drives gotd's real login flow, as runLogin builds it, over the
+// scripted API with input typed at the terminal.
+func runTTYLogin(t *testing.T, input string, api scriptedAPI) (string, error) {
+	t.Helper()
+
+	out := &bytes.Buffer{}
+	aut := &ttyAuthenticator{
+		in:       bufio.NewReader(strings.NewReader(input)),
+		out:      out,
+		readPass: func() (string, error) { return "", nil },
+	}
+
+	client := auth.NewClient(tg.NewClient(api), rand.Reader, 1, "hash")
+	err := auth.NewFlow(aut, auth.SendCodeOptions{}).Run(t.Context(), client)
+
+	return out.String(), err
+}
+
+func emailVerificationCode(t *testing.T, v tg.EmailVerificationClass) string {
+	t.Helper()
+
+	code, ok := v.(*tg.EmailVerificationCode)
+	if !ok {
+		t.Fatalf("verification = %T, want *tg.EmailVerificationCode", v)
+	}
+
+	return code.Code
+}
+
+func TestTTYLogin_SignsInWithTheCodeSentToTheLoginEmail(t *testing.T) {
+	const pattern = "a**@e******.com"
+
+	prompts, err := runTTYLogin(t, "+12025550123\n 24680 \n", func(req bin.Encoder) (bin.Encoder, error) {
+		switch r := req.(type) {
+		case *tg.AuthSendCodeRequest:
+			return &tg.AuthSentCode{
+				Type:          &tg.AuthSentCodeTypeEmailCode{EmailPattern: pattern, Length: 5},
+				PhoneCodeHash: "h1",
+			}, nil
+		case *tg.AuthSignInRequest:
+			verification, ok := r.GetEmailVerification()
+			if r.PhoneCode != "" || !ok {
+				t.Errorf("auth.signIn phone_code = %q, email_verification set = %v; want the code as email_verification",
+					r.PhoneCode, ok)
+
+				return nil, tgerr.New(400, "PHONE_CODE_INVALID")
+			}
+
+			if got := emailVerificationCode(t, verification); got != "24680" {
+				t.Errorf("email code = %q, want %q", got, "24680")
+			}
+
+			return &tg.AuthAuthorization{User: &tg.User{ID: 1}}, nil
+		}
+
+		return nil, errors.Newf("unexpected request %T", req)
+	})
+	if err != nil {
+		t.Fatalf("login: %v", err)
+	}
+
+	if !strings.Contains(prompts, pattern) {
+		t.Errorf("prompts %q do not name the mailbox %q the code went to", prompts, pattern)
+	}
+}
+
+func TestTTYLogin_SetsUpTheLoginEmailTelegramAsksFor(t *testing.T) {
+	input := "+12025550123\n user@example.com \n 13579 \n24680\n"
+
+	prompts, err := runTTYLogin(t, input, func(req bin.Encoder) (bin.Encoder, error) {
+		switch r := req.(type) {
+		case *tg.AuthSendCodeRequest:
+			return &tg.AuthSentCode{Type: &tg.AuthSentCodeTypeSetUpEmailRequired{}, PhoneCodeHash: "h1"}, nil
+		case *tg.AccountSendVerifyEmailCodeRequest:
+			if r.Email != "user@example.com" {
+				t.Errorf("account.sendVerifyEmailCode email = %q, want %q", r.Email, "user@example.com")
+			}
+
+			return &tg.AccountSentEmailCode{EmailPattern: "u***@example.com", Length: 5}, nil
+		case *tg.AccountVerifyEmailRequest:
+			if got := emailVerificationCode(t, r.Verification); got != "13579" {
+				t.Errorf("account.verifyEmail code = %q, want %q", got, "13579")
+			}
+
+			return &tg.AccountEmailVerifiedLogin{
+				Email:    "user@example.com",
+				SentCode: &tg.AuthSentCode{Type: &tg.AuthSentCodeTypeSMS{Length: 5}, PhoneCodeHash: "h2"},
+			}, nil
+		case *tg.AuthSignInRequest:
+			if r.PhoneCodeHash != "h2" || r.PhoneCode != "24680" {
+				t.Errorf("auth.signIn hash = %q, phone_code = %q; want h2, 24680", r.PhoneCodeHash, r.PhoneCode)
+			}
+
+			return &tg.AuthAuthorization{User: &tg.User{ID: 1}}, nil
+		}
+
+		return nil, errors.Newf("unexpected request %T", req)
+	})
+	if err != nil {
+		t.Fatalf("login: %v", err)
+	}
+
+	if !strings.Contains(prompts, "u***@example.com") {
+		t.Errorf("prompts %q do not name the mailbox the verification code went to", prompts)
 	}
 }

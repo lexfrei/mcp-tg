@@ -41,23 +41,54 @@ func hasInsecureFlag(args []string) bool {
 }
 
 // ttyAuthenticator implements auth.UserAuthenticator by reading credentials from
-// a terminal: the phone and the login code as plain lines, the 2FA password
-// without echo. Credentials never leave this process — nothing is routed through
-// MCP, elicitation, tool calls, or any transcript.
+// a terminal: the phone, the login code, the login email and its code as plain
+// lines, the 2FA password without echo. Credentials never leave this process —
+// nothing is routed through MCP, elicitation, tool calls, or any transcript.
 type ttyAuthenticator struct {
 	in       *bufio.Reader
 	out      io.Writer
 	readPass func() (string, error)
 }
 
-var _ auth.UserAuthenticator = (*ttyAuthenticator)(nil)
+var (
+	_ auth.UserAuthenticator = (*ttyAuthenticator)(nil)
+	// gotd looks for the email steps with a run-time type assertion; this makes
+	// a signature drift a build error.
+	_ auth.EmailAuthenticator = (*ttyAuthenticator)(nil)
+)
 
 func (a *ttyAuthenticator) Phone(_ context.Context) (string, error) {
 	return a.line("Telegram phone number (E.164, e.g. +12025550123): ")
 }
 
-func (a *ttyAuthenticator) Code(_ context.Context, _ *tg.AuthSentCode) (string, error) {
-	return a.line("Login code (sent to your Telegram): ")
+func (a *ttyAuthenticator) Code(_ context.Context, sent *tg.AuthSentCode) (string, error) {
+	return a.line(codePrompt(sent))
+}
+
+// codePrompt names where Telegram sent the code; a delivery it does not name
+// gets a plain prompt rather than a wrong place to look.
+func codePrompt(sent *tg.AuthSentCode) string {
+	switch sent.GetType().(type) {
+	case *tg.AuthSentCodeTypeApp:
+		return "Login code (sent to your Telegram app): "
+	case *tg.AuthSentCodeTypeSMS, *tg.AuthSentCodeTypeSMSWord, *tg.AuthSentCodeTypeSMSPhrase:
+		return "Login code (sent by SMS): "
+	case *tg.AuthSentCodeTypeCall:
+		return "Login code (dictated in a phone call): "
+	case *tg.AuthSentCodeTypeFragmentSMS:
+		return "Login code (sent via fragment.com): "
+	default:
+		return "Login code: "
+	}
+}
+
+func (a *ttyAuthenticator) Email(_ context.Context, _ auth.WaitEmailAddress) (string, error) {
+	return a.line("Telegram requires a login email before sign-in. Email address: ")
+}
+
+//nolint:gocritic // hugeParam: auth.EmailAuthenticator fixes the by-value signature.
+func (a *ttyAuthenticator) EmailCode(_ context.Context, st auth.WaitEmailCode) (string, error) {
+	return a.line("Code sent to the email " + st.Pattern + ": ")
 }
 
 func (a *ttyAuthenticator) Password(_ context.Context) (string, error) {

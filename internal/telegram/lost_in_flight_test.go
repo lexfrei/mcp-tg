@@ -2,17 +2,20 @@ package telegram
 
 import (
 	"context"
+	"fmt"
 	"testing"
 
 	"github.com/cockroachdb/errors"
+	"github.com/gotd/td/rpc"
 	"github.com/gotd/td/tgerr"
 )
 
-// gotd reports a connection closed under an acknowledged query as the plain
-// cancellation of its own context. The one thing that tells it apart from the
-// caller cancelling is that the caller's context is still live.
+// gotd reports a connection closed under an acknowledged query as
+// rpc.ErrResultLost joined with the cancellation of its own context. What tells
+// that cancellation apart from the caller's is that the caller's context is
+// still live.
 func TestLostInFlight_CancellationBelowALiveCaller(t *testing.T) {
-	err := errors.Wrap(errors.Wrap(context.Canceled, "engine forcibly closed"), "rpcDoRequest")
+	err := errors.Wrap(fmt.Errorf("engine forcibly closed: %w: %w", rpc.ErrResultLost, context.Canceled), "rpcDoRequest")
 
 	if !LostInFlight(context.Background(), err) {
 		t.Error("a cancellation under a live caller must classify as a lost query")

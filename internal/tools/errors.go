@@ -396,7 +396,8 @@ func wrapTelegramError(err error) error {
 	}
 
 	// A query the connection dropped after the server acknowledged it carries no
-	// rpc code at all, only context.Canceled. Checked before ErrNotResent: a
+	// rpc code at all, only gotd's lost-result error, which also matches
+	// context.Canceled. Checked before ErrNotResent: a
 	// creating request held back from the resend carries that mark too, and the
 	// server-error text below would then report a 500 that never happened.
 	if errors.Is(err, telegram.ErrLostInFlight) {

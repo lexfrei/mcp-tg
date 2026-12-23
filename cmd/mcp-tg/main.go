@@ -38,13 +38,6 @@ const (
 	readHeaderTimeout = 10 * time.Second
 	shutdownTimeout   = 5 * time.Second
 	httpIdleTimeout   = 60 * time.Second
-	// httpSessionTimeout closes an HTTP session that sent no request for this
-	// long. With no keepalive it is the only thing that notices a client that
-	// went away without a DELETE. go-sdk pauses the timer only while a POST is
-	// in flight, NOT for an open GET stream, so a subscriber that only listens
-	// is closed too once it has been quiet this long; hence an hour, not the
-	// minute a liveness check would want.
-	httpSessionTimeout = time.Hour
 )
 
 var (
@@ -562,6 +555,37 @@ func newLogger(level slog.Level) *slog.Logger {
 	}))
 }
 
+// sessionLifecycleQuieter moves the SDK's per-session bookkeeping records from
+// INFO to DEBUG. Over stateless HTTP a session lives for one request, so they
+// would add three records to every request. The SDK's own switch for this is the
+// MCPGODEBUG variable, which it reads before main runs.
+type sessionLifecycleQuieter struct {
+	slog.Handler
+}
+
+//nolint:gocritic // hugeParam: slog.Handler fixes the signature.
+func (quieter sessionLifecycleQuieter) Handle(ctx context.Context, rec slog.Record) error {
+	switch rec.Message {
+	case "server connecting", "server session connected", "server session disconnected":
+		if !quieter.Enabled(ctx, slog.LevelDebug) {
+			return nil
+		}
+
+		rec.Level = slog.LevelDebug
+	}
+
+	//nolint:wrapcheck // a slog.Handler passes the inner handler's error through.
+	return quieter.Handler.Handle(ctx, rec)
+}
+
+func (quieter sessionLifecycleQuieter) WithAttrs(attrs []slog.Attr) slog.Handler {
+	return sessionLifecycleQuieter{quieter.Handler.WithAttrs(attrs)}
+}
+
+func (quieter sessionLifecycleQuieter) WithGroup(name string) slog.Handler {
+	return sessionLifecycleQuieter{quieter.Handler.WithGroup(name)}
+}
+
 // zapLevel maps a slog.Level onto the nearest zapcore.Level so the gotd zap
 // logger honours the same --log-level / MCP_LOG_LEVEL as the slog logger.
 func zapLevel(level slog.Level) zapcore.Level {
@@ -643,7 +667,7 @@ func newServerOptions(
 ) *mcp.ServerOptions {
 	return &mcp.ServerOptions{
 		Instructions: serverInstructions(&policy),
-		Logger:       logger,
+		Logger:       slog.New(sessionLifecycleQuieter{logger.Handler()}),
 		// No KeepAlive: the SDK starts it before version negotiation and keeps
 		// sending server-to-client pings to 2026-07-28 clients, which reject them
 		// and drop the stdio connection.
@@ -834,8 +858,15 @@ func withoutOAuth(next http.Handler) http.Handler {
 	})
 }
 
+// streamableHTTPOptions makes the handler stateless: go-sdk serves protocol
+// 2026-07-28 over HTTP in no other mode. Every request runs in a temporary
+// session, so there is no Mcp-Session-Id, GET and DELETE answer 405, and
+// nothing reaches a client outside a request of its own. A 2026-07-28 request
+// is cancelled by closing it, hence PropagateRequestCancellation; an older
+// revision cancels with a separate notification, which lands in another
+// temporary session and is lost.
 func streamableHTTPOptions() *mcp.StreamableHTTPOptions {
-	return &mcp.StreamableHTTPOptions{SessionTimeout: httpSessionTimeout}
+	return &mcp.StreamableHTTPOptions{Stateless: true, PropagateRequestCancellation: true}
 }
 
 func runHTTPServer(ctx context.Context, server *mcp.Server, addr string, logger *slog.Logger) error {

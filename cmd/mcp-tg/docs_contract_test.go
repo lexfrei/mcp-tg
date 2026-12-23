@@ -1734,10 +1734,11 @@ var (
 // The prose label the protocol table uses for each middleware, keyed by
 // the constructor that installs it.
 var middlewareLabels = map[string]string{
-	"NewAuthGuard":    "auth guard",
-	"NewSessionGuard": "session guard",
-	"NewLogging":      "request logging",
-	"NewBoolCoercer":  "bool coercion",
+	"NewAuthGuard":     "auth guard",
+	"NewSessionGuard":  "session guard",
+	"NewLogging":       "request logging",
+	"NewBoolCoercer":   "bool coercion",
+	"NewProtocolGuard": "events protocol guard",
 }
 
 // installedMiddlewareNames recovers the constructor name behind each

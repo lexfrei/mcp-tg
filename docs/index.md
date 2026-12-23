@@ -24,7 +24,7 @@ Uses [gotd/td](https://github.com/gotd/td) for MTProto protocol — this is a **
 | Subscriptions | `resources/updated` on new messages in a subscribed chat |
 | Transports | stdio + Streamable HTTP |
 | HTTP sessions | None: the HTTP transport is stateless |
-| Middleware | Auth guard, session guard, request logging, bool coercion |
+| Middleware | Auth guard, session guard, request logging, bool coercion, events protocol guard |
 
 ## Telegram Protocol Features
 

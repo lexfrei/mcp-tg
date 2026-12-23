@@ -8,8 +8,8 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-// ErrNotAuthenticated is returned for a resource or prompt requested before
-// the Telegram login completes. It names the way out, because nothing else
+// ErrNotAuthenticated is returned for a resource, prompt or event poll
+// requested before the Telegram login completes. It names the way out, because nothing else
 // will: a tool call logs in, and a terminal login with every server stopped
 // always works.
 var ErrNotAuthenticated = errors.New(
@@ -18,9 +18,9 @@ var ErrNotAuthenticated = errors.New(
 		"(for a daemon, stop its service), " +
 		"run `mcp-tg login` in a terminal, then start them again")
 
-// NewAuthGuard returns a middleware that holds back resource reads and prompt
-// expansions until the provided channel is closed, signalling that the
-// Telegram login finished. Protocol methods (initialize, ping, etc.) are
+// NewAuthGuard returns a middleware that holds back resource reads, prompt
+// expansions and event polls until the provided channel is closed, signalling
+// that the Telegram login finished. Protocol methods (initialize, ping, etc.) are
 // always allowed through.
 //
 // Tool calls are NOT held back: the login itself runs inside a tool call, so
@@ -43,7 +43,7 @@ func NewAuthGuard(authDone <-chan struct{}) mcp.Middleware {
 }
 
 func requiresAuth(method string) bool {
-	// Allow listing tools/resources/prompts before auth — clients need
+	// Allow listing tools/resources/prompts/events before auth — clients need
 	// the catalog at connect time, and these don't call Telegram API.
 	if strings.HasSuffix(method, "/list") {
 		return false
@@ -51,5 +51,6 @@ func requiresAuth(method string) bool {
 
 	return strings.HasPrefix(method, "tools/") ||
 		strings.HasPrefix(method, "resources/") ||
-		strings.HasPrefix(method, "prompts/")
+		strings.HasPrefix(method, "prompts/") ||
+		strings.HasPrefix(method, "events/")
 }

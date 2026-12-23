@@ -25,6 +25,7 @@ import (
 
 	"github.com/lexfrei/mcp-tg/internal/completions"
 	"github.com/lexfrei/mcp-tg/internal/config"
+	"github.com/lexfrei/mcp-tg/internal/events"
 	mcpmw "github.com/lexfrei/mcp-tg/internal/middleware"
 	"github.com/lexfrei/mcp-tg/internal/prompts"
 	"github.com/lexfrei/mcp-tg/internal/resources"
@@ -327,6 +328,12 @@ func buildServer(
 
 	resources.Register(server, client)
 	prompts.Register(server, client)
+
+	err := events.Register(server, client)
+	if err != nil {
+		return nil, errors.Wrap(err, "registering events")
+	}
+
 	server.AddReceivingMiddleware(receivingMiddlewares(opts.Logger, registry.BoolFields, authDone, health)...)
 
 	return server, nil
@@ -361,6 +368,7 @@ func receivingMiddlewares(
 ) []mcp.Middleware {
 	return []mcp.Middleware{
 		mcpmw.NewLogging(logger),
+		events.NewProtocolGuard(),
 		mcpmw.NewBoolCoercer(boolFields),
 		mcpmw.NewAuthGuard(authDone),
 		mcpmw.NewSessionGuard(health, []string{tools.ServerVersionToolName}),

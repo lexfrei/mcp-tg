@@ -66,6 +66,7 @@ Everything lives at **[mcp-tg.lexfrei.dev](https://mcp-tg.lexfrei.dev)**:
 - [Peers](https://mcp-tg.lexfrei.dev/guides/peers/) — identifier format and resolution
 - [Search](https://mcp-tg.lexfrei.dev/guides/search/) — server-side filters and pagination
 - [Resources and prompts](https://mcp-tg.lexfrei.dev/guides/resources/) — including chat subscriptions
+- [Events](https://mcp-tg.lexfrei.dev/guides/events/) — new messages by poll, for clients with the MCP Events extension
 - [Posting as a channel](https://mcp-tg.lexfrei.dev/guides/send-as/) and [Reactions](https://mcp-tg.lexfrei.dev/guides/reactions/)
 - [Building](https://mcp-tg.lexfrei.dev/building/) — requirements, building from source, transport modes
 

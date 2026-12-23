@@ -387,18 +387,7 @@ func (w *Wrapper) GetPeerInfo(ctx context.Context, peer InputPeer) (*PeerInfo, e
 //
 //nolint:gocritic // unnamedResult: a named (msgs, total, hasMore, err) tuple adds no clarity.
 func (w *Wrapper) GetHistory(ctx context.Context, peer InputPeer, opts HistoryOpts) ([]Message, int, bool, error) {
-	return pageHistory(ctx, opts, func(
-		ctx context.Context, offsetID, offsetDate, limit int,
-	) (historyPageData, error) {
-		result, err := w.api.MessagesGetHistory(ctx, &tg.MessagesGetHistoryRequest{
-			Peer:       InputPeerToTG(peer),
-			Limit:      limit,
-			OffsetID:   offsetID,
-			OffsetDate: offsetDate,
-		})
-
-		return historyPageResult(result, err, peer, "getting history")
-	})
+	return pageHistory(ctx, opts, historyPages(w.api, peer))
 }
 
 // GetTopicMessages retrieves messages from a specific forum topic. It
@@ -409,10 +398,50 @@ func (w *Wrapper) GetHistory(ctx context.Context, peer InputPeer, opts HistoryOp
 func (w *Wrapper) GetTopicMessages(
 	ctx context.Context, peer InputPeer, topicID int, opts HistoryOpts,
 ) ([]Message, int, bool, error) {
-	return pageHistory(ctx, opts, func(
+	return pageHistory(ctx, opts, threadPages(w.api, peer, topicID))
+}
+
+// GetNewestPage reads the newest page of a chat, or of one forum topic or
+// reply thread when topicID is not 0.
+func (w *Wrapper) GetNewestPage(ctx context.Context, peer InputPeer, topicID int) (NewestPage, error) {
+	fetch := historyPages(w.api, peer)
+	if topicID != 0 {
+		fetch = threadPages(w.api, peer, topicID)
+	}
+
+	data, err := fetch(ctx, 0, 0, maxHistoryPage)
+	if err != nil {
+		return NewestPage{}, err
+	}
+
+	return NewestPage{
+		Messages: data.Messages,
+		Oldest:   data.NextOffset,
+		Newest:   data.Newest,
+		HasMore:  historyMayHaveMore(false, data.RawCount, maxHistoryPage, data.NextOffset),
+	}, nil
+}
+
+func historyPages(api *tg.Client, peer InputPeer) historyPageFunc {
+	return func(
 		ctx context.Context, offsetID, offsetDate, limit int,
 	) (historyPageData, error) {
-		result, err := w.api.MessagesGetReplies(ctx, &tg.MessagesGetRepliesRequest{
+		result, err := api.MessagesGetHistory(ctx, &tg.MessagesGetHistoryRequest{
+			Peer:       InputPeerToTG(peer),
+			Limit:      limit,
+			OffsetID:   offsetID,
+			OffsetDate: offsetDate,
+		})
+
+		return historyPageResult(result, err, peer, "getting history")
+	}
+}
+
+func threadPages(api *tg.Client, peer InputPeer, topicID int) historyPageFunc {
+	return func(
+		ctx context.Context, offsetID, offsetDate, limit int,
+	) (historyPageData, error) {
+		result, err := api.MessagesGetReplies(ctx, &tg.MessagesGetRepliesRequest{
 			Peer:       InputPeerToTG(peer),
 			MsgID:      topicID,
 			Limit:      limit,
@@ -421,7 +450,7 @@ func (w *Wrapper) GetTopicMessages(
 		})
 
 		return historyPageResult(result, err, peer, "getting topic messages")
-	})
+	}
 }
 
 // historyPageData is one fetched history page. Messages/Total come from
@@ -434,6 +463,7 @@ type historyPageData struct {
 	Total      int
 	RawCount   int
 	NextOffset int
+	Newest     int // largest raw ID, 0 for an empty page
 }
 
 // historyPageResult converts one raw history RPC reply into the shape
@@ -453,6 +483,7 @@ func historyPageResult(
 		Total:      total,
 		RawCount:   len(raw),
 		NextOffset: minRawMessageID(raw),
+		Newest:     maxRawMessageID(raw),
 	}, nil
 }
 
@@ -640,6 +671,15 @@ func minRawMessageID(raw []tg.MessageClass) int {
 	}
 
 	return next
+}
+
+func maxRawMessageID(raw []tg.MessageClass) int {
+	newest := 0
+	for _, msg := range raw {
+		newest = max(newest, msg.GetID())
+	}
+
+	return newest
 }
 
 // GetMessages retrieves specific messages by ID.

@@ -329,6 +329,16 @@ type Participant struct {
 	Username string `json:"username,omitempty"`
 }
 
+// NewestPage is one server page of a chat's newest messages. Oldest and Newest
+// bound the page as the server sent it, service messages included, which
+// Messages leaves out: a page of nothing but joins has no Messages and still
+// says how far it reached. Both are 0 for an empty chat.
+type NewestPage struct {
+	Messages       []Message
+	Oldest, Newest int
+	HasMore        bool // older messages remain below Oldest
+}
+
 // HistoryOpts configures message history retrieval.
 //
 // Limit may exceed the 100-message server page size: GetHistory and

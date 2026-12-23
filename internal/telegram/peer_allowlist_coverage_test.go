@@ -26,6 +26,7 @@ var allowlistPassThrough = map[string]string{
 	"GetMessages":             scopedByWrapper,
 	"GetHistory":              viaResolvePeer,
 	"GetTopicMessages":        viaResolvePeer,
+	"GetNewestPage":           viaResolvePeer,
 	"SearchMessages":          viaResolvePeer,
 	"GetScheduledMessages":    viaResolvePeer,
 	"GetReactions":            viaResolvePeer,

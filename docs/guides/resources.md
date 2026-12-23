@@ -11,11 +11,11 @@ The `{peer}` placeholder accepts the identifier formats described in [Peers](pee
 
 ## Subscriptions
 
-`tg://chat/{peer}/messages` is subscribable. After `resources/subscribe`, every new message in that chat pushes a `resources/updated` notification for the exact URI you subscribed with, so a client can re-read the resource instead of polling. Subscribe resolves the peer once; an unresolvable peer fails the subscribe. Only the `/messages` resource is watched — subscribing to the bare `tg://chat/{peer}` info resource is accepted but never pushes. A subscription ends with an unsubscribe or with the session that made it: on stdio when the client exits, over HTTP on a `DELETE` or the idle timeout below. Once the session has ended, nothing of it stays on the server.
+`tg://chat/{peer}/messages` is subscribable. After `resources/subscribe`, every new message in that chat pushes a `resources/updated` notification for the exact URI you subscribed with, so a client can re-read the resource instead of polling. Subscribe resolves the peer once; an unresolvable peer fails the subscribe. Only the `/messages` resource is watched — subscribing to the bare `tg://chat/{peer}` info resource is accepted but never pushes. A subscription ends with an unsubscribe or with the session that made it: on stdio when the client exits, over HTTP when the client closes its `subscriptions/listen` request. Once the session has ended, nothing of it stays on the server.
 
 Two known limitations:
 
-- Over HTTP, a session that sends no request for an hour is closed, and its subscriptions go with it. An open notification stream does not count as activity — the SDK pauses the timer only while a request is in flight — so a client that only listens must send something (a `ping` will do) within the hour, or subscribe again after a reconnect. Nothing else closes the session of a client that went away without ending it: the server sends no keepalive pings.
+- Over HTTP, subscriptions need a client on protocol revision `2026-07-28`, which holds them on a `subscriptions/listen` request and receives the updates there. The HTTP transport is stateless, so a `resources/subscribe` from a client on an older revision is accepted and then forgotten as soon as the request returns: there is no session to keep it, and nothing reaches such a client outside a request of its own. Over stdio every revision works.
 - The account's own outgoing messages (sent through this server) do not fire the notification: the self-send echo carries no peer. A message arriving from another device does fire it.
 
 ### Waiting without a subscription

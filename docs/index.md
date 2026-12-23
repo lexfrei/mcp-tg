@@ -19,11 +19,11 @@ Uses [gotd/td](https://github.com/gotd/td) for MTProto protocol — this is a **
 | Resources | 4 (dialogs, profile, chat info, chat messages) |
 | Prompts | 3 (reply, summarize, search and reply) |
 | Completions | Peer argument autocompletion from dialogs |
-| Elicitation | Login prompts (phone, code, 2FA password), by elicitation or input requests depending on the client's protocol revision |
+| Elicitation | Login prompts (phone, code, 2FA password), by elicitation or input requests depending on the client's protocol revision; over HTTP only by input requests (`2026-07-28`) |
 | Progress | File uploads, media albums, message search |
 | Subscriptions | `resources/updated` on new messages in a subscribed chat |
 | Transports | stdio + Streamable HTTP |
-| HTTP session timeout | 1 hour with no client request |
+| HTTP sessions | None: the HTTP transport is stateless |
 | Middleware | Auth guard, session guard, request logging, bool coercion |
 
 ## Telegram Protocol Features

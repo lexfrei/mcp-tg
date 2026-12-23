@@ -214,6 +214,8 @@ Secure by default: the session lives in the OS keychain via `github.com/lexfrei/
 
 The server sends no keepalive pings (`TestNewServerOptions_SendsNoKeepalive`): go-sdk starts them before version negotiation and keeps pinging `2026-07-28` clients, which reject the ping and drop stdio. Over HTTP that leaves `httpSessionTimeout` (`streamableHTTPOptions`) as the only thing that closes the session of a client that left without a DELETE. go-sdk pauses that timer only while a POST is in flight, NOT for an open GET stream, so a listen-only subscriber is closed too once it has been quiet that long — which is why the timeout is an hour rather than a liveness-check minute.
 
+The server has no OAuth. `withoutOAuth` answers `/register` and everything under `/.well-known/` with a plain-text 404, because a client that probes them on "sign in" prints the MCP handler's 400 as a rejected registration; every other path reaches the MCP handler (`TestNewHTTPHandler_AnswersOAuthRequestsWithNotFound`, `TestNewHTTPHandler_ServesMCPOnOtherPaths`).
+
 Both paths build the server through `buildServer`, which takes the `*tgclient.Login` and hands it to every tool via `tools.NewLoginGate`. Tests pass `nil` there and get unwrapped handlers.
 
 ### Resource subscriptions

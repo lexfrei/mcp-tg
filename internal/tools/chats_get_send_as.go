@@ -99,7 +99,7 @@ func sendAsItems(options []telegram.SendAsOption) []SendAsItem {
 			Type:            participantTypeLabel(opt.Peer.Type),
 			Name:            opt.Name,
 			Username:        opt.Username,
-			Peer:            formatPeer(opt.Peer),
+			Peer:            FormatPeer(opt.Peer),
 			PremiumRequired: opt.PremiumRequired,
 		}
 	}

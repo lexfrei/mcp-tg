@@ -347,7 +347,7 @@ func TestResolveReplyParents_Truncates(t *testing.T) {
 	}
 
 	runes := []rune(items[1].ReplyToMessage.Text)
-	// truncateText limits to 200 runes + ellipsis.
+	// TruncateText limits to 200 runes + ellipsis.
 	if len(runes) != replyParentTextLimit+1 {
 		t.Errorf("truncated length = %d runes, want %d", len(runes), replyParentTextLimit+1)
 	}

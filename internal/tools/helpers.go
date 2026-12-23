@@ -269,10 +269,10 @@ func validateIDCount(ids []int) error {
 	return nil
 }
 
-// formatPeer returns a bot-API style numeric ID that can be passed back
+// FormatPeer returns a bot-API style numeric ID that can be passed back
 // as a peer parameter to other tools. Positive = user, negative = chat,
 // -100xxx = channel.
-func formatPeer(peer telegram.InputPeer) string {
+func FormatPeer(peer telegram.InputPeer) string {
 	switch peer.Type {
 	case telegram.PeerUser:
 		return strconv.FormatInt(peer.ID, 10)
@@ -330,10 +330,10 @@ func validateParseMode(mode string) error {
 	}
 }
 
-// truncateText returns text shortened to at most maxRunes runes,
+// TruncateText returns text shortened to at most maxRunes runes,
 // appending an ellipsis when truncation happened. Operates on runes
 // to avoid splitting multi-byte sequences (Cyrillic, emoji, etc.).
-func truncateText(text string, maxRunes int) string {
+func TruncateText(text string, maxRunes int) string {
 	if maxRunes <= 0 {
 		return ""
 	}
@@ -419,7 +419,7 @@ func formatPeerRef(name, username string, peer telegram.InputPeer) string {
 //
 // The kind labels — user / group / channel — match the strings used by
 // ParticipantItem.Type and MessageItem.FromType. The number is the
-// bot-API ID formatPeer emits, the value a peer argument takes: a bare
+// bot-API ID FormatPeer emits, the value a peer argument takes: a bare
 // group or channel ID passed back would name a user. "channel" covers
 // both broadcast channels and supergroups (gotd represents both as
 // PeerChannel); "group" is only legacy basic groups.
@@ -432,7 +432,7 @@ func peerLabel(peer telegram.InputPeer, username string) string {
 		return ""
 	}
 
-	return participantTypeLabel(peer.Type) + ":" + formatPeer(peer)
+	return participantTypeLabel(peer.Type) + ":" + FormatPeer(peer)
 }
 
 // resolveMessageTarget validates a peer + message ID pair and resolves the

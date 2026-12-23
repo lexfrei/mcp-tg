@@ -95,9 +95,10 @@ internal/telegram/           Telegram abstraction layer
 internal/tools/              MCP tool handlers (113 tools)
   annotations.go             Tool annotation helpers (readOnly, idempotent, write, destructive)
   errors.go                  Error sentinels
-  helpers.go                 Shared helpers (deref, formatPeer, formatPeerRef, formatUserName, peerLabel)
+  helpers.go                 Shared helpers (deref, FormatPeer, formatPeerRef, formatUserName, peerLabel)
   format.go                  Output formatting (timestamps, messages, dialogs)
   file_roots.go              File path validation against the TELEGRAM_FILE_ROOTS allowlist
+  new_messages.go            One-page read of what is new in a chat or thread, behind tg_messages_wait
   progress.go                Progress notification helper
   result_types.go            Structured JSON result types (DialogItem, MessageItem, etc.)
   register.go                tools.AddTool wrapper (consults the Registry's policy, records bool fields into the coercer registry, applies the LoginGate) + inputSchemaWithEnum / withDefault for patched input schemas
@@ -279,7 +280,7 @@ Reading tools populate `MessageItem.forward` from `tg.MessageFwdHeader` so calle
 - `forward.fromName` — display name leaked through when `from` is nil (privacy-hidden forward).
 - `forward.date`, `forward.channelPost`, `forward.postAuthor` — original timestamp, ID of the source channel post, and the channel's signed-author byline.
 
-**Single helper, single shape, everywhere.** Every peer rendered to the user — sender, forward origin, reply target, dialog, group, channel, user, contact, reactor — goes through `formatPeerRef(name, username, peer)` and produces the same string: `Display Name [@username]` / `[user:N]` / `[channel:-100N]` / `[group:-N]` / `[hidden]` / `[unknown:N]`. The kind label (`user` / `group` / `channel` / `unknown`) matches the JSON `type` field on `ParticipantItem`, `MessageItem.fromType`, and every other peer-bearing JSON entry. The number is the bot-API ID `formatPeer` builds, the value a `peer` argument takes, while JSON `id` fields keep the raw ID next to their `type`: a bare positive group or channel ID passed back as a peer names a user. `group:` covers `PeerChat` only; supergroups label as `channel:` (gotd folds them into `PeerChannel`).
+**Single helper, single shape, everywhere.** Every peer rendered to the user — sender, forward origin, reply target, dialog, group, channel, user, contact, reactor — goes through `formatPeerRef(name, username, peer)` and produces the same string: `Display Name [@username]` / `[user:N]` / `[channel:-100N]` / `[group:-N]` / `[hidden]` / `[unknown:N]`. The kind label (`user` / `group` / `channel` / `unknown`) matches the JSON `type` field on `ParticipantItem`, `MessageItem.fromType`, and every other peer-bearing JSON entry. The number is the bot-API ID `FormatPeer` builds, the value a `peer` argument takes, while JSON `id` fields keep the raw ID next to their `type`: a bare positive group or channel ID passed back as a peer names a user. `group:` covers `PeerChat` only; supergroups label as `channel:` (gotd folds them into `PeerChannel`).
 
 `formatUserName(*telegram.User)` and `formatDialog(*telegram.Dialog)` are thin adapters that route their inputs into `formatPeerRef`, so a renamed `peer*` constant in `format.go` propagates to every surface. Resource `tg://chat/{peer}/messages` uses the exported `tools.FormatMessageList` so it shares the same multi-line block layout the read tools emit.
 

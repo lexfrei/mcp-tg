@@ -310,7 +310,7 @@ func TestWaiter_SignalsInARowCostBoundedReads(t *testing.T) {
 	}()
 
 	wait := waiter{
-		client: mock, peer: mock.peer, filter: &waitFilter{}, signal: signal,
+		client: mock, peer: mock.peer, filter: &NewMessageFilter{}, signal: signal,
 		timeout: 500 * time.Millisecond, poll: time.Hour, minGap: 100 * time.Millisecond,
 	}
 
@@ -457,7 +457,7 @@ func TestWaiter_BaselineReadIsTheFirstLook(t *testing.T) {
 	signal <- struct{}{}
 
 	wait := waiter{
-		client: mock, peer: mock.peer, filter: &waitFilter{}, signal: signal,
+		client: mock, peer: mock.peer, filter: &NewMessageFilter{}, signal: signal,
 		timeout: 500 * time.Millisecond, poll: time.Hour, minGap: 200 * time.Millisecond,
 	}
 
@@ -488,7 +488,7 @@ func TestWaiter_DeadlineDuringPauseMakesALastRead(t *testing.T) {
 	signal := make(chan struct{}, 1)
 
 	wait := waiter{
-		client: mock, peer: mock.peer, filter: &waitFilter{}, signal: signal,
+		client: mock, peer: mock.peer, filter: &NewMessageFilter{}, signal: signal,
 		timeout: 200 * time.Millisecond, poll: time.Hour, minGap: 5 * time.Second,
 	}
 
@@ -526,7 +526,7 @@ func TestWaiter_CancellationDuringPause(t *testing.T) {
 	defer cancel()
 
 	wait := waiter{
-		client: mock, peer: mock.peer, filter: &waitFilter{}, signal: signal,
+		client: mock, peer: mock.peer, filter: &NewMessageFilter{}, signal: signal,
 		timeout: time.Minute, poll: time.Hour, minGap: 5 * time.Second,
 	}
 

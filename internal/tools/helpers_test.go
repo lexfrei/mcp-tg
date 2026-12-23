@@ -51,41 +51,41 @@ func TestDeref_NilBool(t *testing.T) {
 
 func TestFormatPeer_User(t *testing.T) {
 	peer := telegram.InputPeer{Type: telegram.PeerUser, ID: 123}
-	got := formatPeer(peer)
+	got := FormatPeer(peer)
 	want := "123"
 
 	if got != want {
-		t.Errorf("formatPeer(user) = %q, want %q", got, want)
+		t.Errorf("FormatPeer(user) = %q, want %q", got, want)
 	}
 }
 
 func TestFormatPeer_Chat(t *testing.T) {
 	peer := telegram.InputPeer{Type: telegram.PeerChat, ID: 456}
-	got := formatPeer(peer)
+	got := FormatPeer(peer)
 	want := "-456"
 
 	if got != want {
-		t.Errorf("formatPeer(chat) = %q, want %q", got, want)
+		t.Errorf("FormatPeer(chat) = %q, want %q", got, want)
 	}
 }
 
 func TestFormatPeer_Channel(t *testing.T) {
 	peer := telegram.InputPeer{Type: telegram.PeerChannel, ID: 789}
-	got := formatPeer(peer)
+	got := FormatPeer(peer)
 	want := "-1000000000789"
 
 	if got != want {
-		t.Errorf("formatPeer(channel) = %q, want %q", got, want)
+		t.Errorf("FormatPeer(channel) = %q, want %q", got, want)
 	}
 }
 
 func TestFormatPeer_Unknown(t *testing.T) {
 	peer := telegram.InputPeer{Type: 99, ID: 111}
-	got := formatPeer(peer)
+	got := FormatPeer(peer)
 	want := "111"
 
 	if got != want {
-		t.Errorf("formatPeer(unknown) = %q, want %q", got, want)
+		t.Errorf("FormatPeer(unknown) = %q, want %q", got, want)
 	}
 }
 
@@ -158,51 +158,51 @@ func TestValidateIDCount_Empty(t *testing.T) {
 const truncateHello = "hello"
 
 func TestTruncateText_Short(t *testing.T) {
-	got := truncateText(truncateHello, 10)
+	got := TruncateText(truncateHello, 10)
 
 	if got != truncateHello {
-		t.Errorf("truncateText = %q, want %q", got, truncateHello)
+		t.Errorf("TruncateText = %q, want %q", got, truncateHello)
 	}
 }
 
 func TestTruncateText_ExactLength(t *testing.T) {
-	got := truncateText(truncateHello, 5)
+	got := TruncateText(truncateHello, 5)
 
 	if got != truncateHello {
-		t.Errorf("truncateText at exact length = %q, want no ellipsis", got)
+		t.Errorf("TruncateText at exact length = %q, want no ellipsis", got)
 	}
 }
 
 func TestTruncateText_Long(t *testing.T) {
-	got := truncateText("helloworld", 5)
+	got := TruncateText("helloworld", 5)
 
 	if got != "hello…" {
-		t.Errorf("truncateText = %q, want %q", got, "hello…")
+		t.Errorf("TruncateText = %q, want %q", got, "hello…")
 	}
 }
 
 func TestTruncateText_UTF8(t *testing.T) {
 	// Кириллица — 2 байта на рун, не должно биться по байтам.
-	got := truncateText("привет мир", 6)
+	got := TruncateText("привет мир", 6)
 
 	if got != "привет…" {
-		t.Errorf("truncateText (UTF-8) = %q, want %q", got, "привет…")
+		t.Errorf("TruncateText (UTF-8) = %q, want %q", got, "привет…")
 	}
 }
 
 func TestTruncateText_Emoji(t *testing.T) {
-	got := truncateText("ab🙂cd", 3)
+	got := TruncateText("ab🙂cd", 3)
 
 	if got != "ab🙂…" {
-		t.Errorf("truncateText (emoji) = %q, want %q", got, "ab🙂…")
+		t.Errorf("TruncateText (emoji) = %q, want %q", got, "ab🙂…")
 	}
 }
 
 func TestTruncateText_ZeroMax(t *testing.T) {
-	got := truncateText("anything", 0)
+	got := TruncateText("anything", 0)
 
 	if got != "" {
-		t.Errorf("truncateText with max=0 = %q, want empty", got)
+		t.Errorf("TruncateText with max=0 = %q, want empty", got)
 	}
 }
 
@@ -256,10 +256,10 @@ func TestValidateParseMode_Unknown(t *testing.T) {
 }
 
 func TestTruncateText_NegativeMax(t *testing.T) {
-	got := truncateText("anything", -1)
+	got := TruncateText("anything", -1)
 
 	if got != "" {
-		t.Errorf("truncateText with negative max = %q, want empty", got)
+		t.Errorf("TruncateText with negative max = %q, want empty", got)
 	}
 }
 

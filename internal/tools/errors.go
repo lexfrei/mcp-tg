@@ -377,6 +377,12 @@ func explainMTProtoCode(raw string) string {
 	}
 }
 
+// ExplainTelegramError gives err the readable wording a failed tool call
+// carries, for a surface that reports errors by other means than a tool result.
+func ExplainTelegramError(err error) error {
+	return wrapTelegramError(err)
+}
+
 // wrapTelegramError translates well-known MTProto error codes into
 // human-readable forms while leaving everything else untouched. The
 // original error is preserved as the cause so callers can still match

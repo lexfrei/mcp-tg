@@ -94,7 +94,7 @@ func NewMessagesSearchGlobalHandler(
 			result.HasMore = true
 			result.NextRate = page.NextRate
 			result.NextOffsetID = last.ID
-			result.NextOffsetPeer = formatPeer(last.PeerID)
+			result.NextOffsetPeer = FormatPeer(last.PeerID)
 		}
 
 		result.Messages = messagesForFormat(params.Format, result.Messages)

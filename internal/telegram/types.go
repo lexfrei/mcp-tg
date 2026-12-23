@@ -49,6 +49,7 @@ type Message struct {
 	FromName     string       `json:"fromName,omitempty"`
 	FromUsername string       `json:"fromUsername,omitempty"`
 	TopicID      int          `json:"topicId,omitempty"`
+	Out          bool         `json:"out,omitempty"` // Telegram's own mark on a message this account sent
 	Date         int          `json:"date"`
 	Text         string       `json:"text"`
 	Type         string       `json:"type"`
@@ -327,6 +328,16 @@ type Participant struct {
 	ID       int64  `json:"id"`
 	Name     string `json:"name"`
 	Username string `json:"username,omitempty"`
+}
+
+// NewestPage is one server page of a chat's newest messages. Oldest and Newest
+// bound the page as the server sent it, service messages included, which
+// Messages leaves out: a page of nothing but joins has no Messages and still
+// says how far it reached. Both are 0 for an empty chat.
+type NewestPage struct {
+	Messages       []Message
+	Oldest, Newest int
+	HasMore        bool // older messages remain below Oldest
 }
 
 // HistoryOpts configures message history retrieval.

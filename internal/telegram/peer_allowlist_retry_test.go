@@ -50,6 +50,22 @@ func checkFriend(ctx context.Context, list *PeerAllowlist) error {
 	return err
 }
 
+// A caller telling a bad argument from a bad configuration has only this mark
+// to go by: Telegram's code is the same for both.
+func TestPeerAllowlist_EntryFailureIsMarked(t *testing.T) {
+	broken := NewPeerAllowlist(&flakyResolver{errs: []error{errFakeUnknownUsername}}, []string{"@friend"})
+
+	err := checkFriend(t.Context(), broken)
+	if !errors.Is(err, ErrAllowlistEntry) || !errors.Is(err, errFakeUnknownUsername) {
+		t.Errorf("err = %v, want it marked ErrAllowlistEntry over the cause", err)
+	}
+
+	_, err = NewPeerAllowlist(&flakyResolver{}, []string{"@friend"}).ResolvePeer(t.Context(), "-100")
+	if !errors.Is(err, ErrPeerNotAllowed) || errors.Is(err, ErrAllowlistEntry) {
+		t.Errorf("err = %v, want a refusal of the peer, not of an entry", err)
+	}
+}
+
 // Each refusal doubles the wait before the next attempt, from
 // allowlistRetryFirst up to allowlistRetryMax, and no check in between
 // reaches the resolver.
@@ -217,7 +233,7 @@ func TestPeerAllowlist_OnlyARefusalGrowsTheWait(t *testing.T) {
 	}{
 		{name: "username not occupied", err: tgerr.New(400, "USERNAME_NOT_OCCUPIED"), refused: true},
 		{name: "invite expired", err: tgerr.New(406, "INVITE_HASH_EXPIRED"), refused: true},
-		{name: "invite not joined", err: errors.Wrap(errInviteNotJoined, "resolving peer"), refused: true},
+		{name: "invite not joined", err: errors.Wrap(ErrInviteNotJoined, "resolving peer"), refused: true},
 		{name: "no matching record", err: errors.Wrap(ErrPeerNotFound, "resolving peer"), refused: true},
 		{name: "connection layer", err: tgerr.New(400, "CONNECTION_LAYER_INVALID")},
 		{name: "connection not initialized", err: tgerr.New(400, "CONNECTION_NOT_INITED")},

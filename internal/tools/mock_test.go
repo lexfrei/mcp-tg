@@ -12,6 +12,7 @@ type mockClient struct {
 	lastDialogOpts telegram.DialogOpts
 	// Return values
 	messages       []telegram.Message
+	newestPage     *telegram.NewestPage
 	parentMessages []telegram.Message // see getMessages for selection rules
 	getMessagesFn  func(ids []int) []telegram.Message
 	// getMessagesErrFn fails a GetMessages call based on the request,
@@ -243,6 +244,29 @@ func (m *mockClient) GetHistory(
 	}
 
 	return m.messages, m.total, m.historyHasMore, m.err
+}
+
+// GetNewestPage serves newestPage when set, and otherwise the page GetHistory
+// would, with every message visible.
+func (m *mockClient) GetNewestPage(
+	ctx context.Context, peer telegram.InputPeer, _ int,
+) (telegram.NewestPage, error) {
+	if m.newestPage != nil {
+		return *m.newestPage, nil
+	}
+
+	msgs, _, hasMore, err := m.GetHistory(ctx, peer, telegram.HistoryOpts{Limit: telegram.DefaultLimit})
+	page := telegram.NewestPage{Messages: msgs, HasMore: hasMore}
+
+	for idx := range msgs {
+		page.Newest = max(page.Newest, msgs[idx].ID)
+
+		if page.Oldest == 0 || msgs[idx].ID < page.Oldest {
+			page.Oldest = msgs[idx].ID
+		}
+	}
+
+	return page, err
 }
 
 func (m *mockClient) GetTopicMessages(

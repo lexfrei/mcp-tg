@@ -41,7 +41,7 @@ The boundary is which peers may be addressed, not which identities may appear in
 
 `TELEGRAM_TOOLS` registers only the tools it names; `TELEGRAM_DISABLED_TOOLS` never registers the tools it names, and wins when a tool is on both lists. A name that matches no tool fails startup instead of being ignored — a misspelt entry in `TELEGRAM_DISABLED_TOOLS` would otherwise leave the tool it meant to disable enabled. The lists are checked before the server connects to Telegram, so the error appears even when Telegram or the proxy is unreachable. `tg_server_version` is offered whatever these lists say: it never touches Telegram and is how you check which build is answering.
 
-`TELEGRAM_TOOLS` and `TELEGRAM_DISABLED_TOOLS` govern only the tool list. Resources, prompts and argument completions are registered independently and are not filtered by these lists; they remain available within the peer boundary set by `TELEGRAM_ALLOWED_PEERS`.
+`TELEGRAM_TOOLS` and `TELEGRAM_DISABLED_TOOLS` govern only the tool list. Resources, prompts, argument completions and [events](../guides/events.md) are registered independently and are not filtered by these lists; they remain available within the peer boundary set by `TELEGRAM_ALLOWED_PEERS`.
 
 A tool that is not offered is not registered at all, so a client can neither list nor call it. The instructions the server sends a client when it connects follow these settings too: they name no tool that is not offered, explain `parseMode` only when a tool that takes it is offered, and leave invite links out of the peer forms when `TELEGRAM_ALLOWED_PEERS` is set. A list that is set but holds no entries, whether empty or only commas and blanks, fails configuration loading, for the same reason as `TELEGRAM_FILE_ROOTS`, and so does an empty `TELEGRAM_READ_ONLY`. An empty value never reads as unset: to drop a restriction, delete or comment out its line.
 
@@ -56,7 +56,7 @@ The allowlist narrows what the server will address on the operator's behalf; it 
 - At the 5000-dialog cap, or when a full page gives no cursor that advances (for example a last dialog without a date), a listing can come back short, or empty with `hasMore` true and no `lastMessageDate` to page from; a listed chat past that point can still be addressed by name.
 - A chat's saved default send-as identity that is not on the list (set from another client, or through this server before the list was configured) is left out of `tg_groups_info`, yet a message sent there without `sendAs`, and a reaction, still go out under that identity: Telegram applies the saved default on its side.
 - Upgrading a listed basic group with `tg_groups_upgrade` produces a supergroup with a new ID, which is not on the list until it is added.
-- `tg_messages_list` with `topicId` set to a post of a listed channel reads that post's comment thread, whose messages live in the channel's linked discussion group even when that group is not on the list; like participant identities, this is content reached through an allowed chat.
+- `tg_messages_list`, or an [events poll](../guides/events.md), with `topicId` set to a post of a listed channel reads that post's comment thread, whose messages live in the channel's linked discussion group even when that group is not on the list; like participant identities, this is content reached through an allowed chat.
 
 ## Proxy
 

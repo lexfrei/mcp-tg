@@ -3,7 +3,9 @@ package main
 import (
 	"bufio"
 	"encoding/json"
+	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -17,7 +19,9 @@ import (
 	"unicode/utf8"
 
 	"github.com/cockroachdb/errors"
+	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/lexfrei/mcp-tg/internal/config"
+	"github.com/lexfrei/mcp-tg/internal/events"
 	"github.com/lexfrei/mcp-tg/internal/middleware"
 	"github.com/lexfrei/mcp-tg/internal/telegram"
 	"github.com/lexfrei/mcp-tg/internal/testutil"
@@ -34,6 +38,7 @@ const (
 	docsToolsPage    = "../../docs/tools.md"
 	docsSearchPage   = "../../docs/guides/search.md"
 	docsMessagesPage = "../../docs/guides/messages.md"
+	docsEventsPage   = "../../docs/guides/events.md"
 	readmePage       = "../../README.md"
 	mkdocsConfig     = "../../mkdocs.yml"
 
@@ -1734,10 +1739,11 @@ var (
 // The prose label the protocol table uses for each middleware, keyed by
 // the constructor that installs it.
 var middlewareLabels = map[string]string{
-	"NewAuthGuard":    "auth guard",
-	"NewSessionGuard": "session guard",
-	"NewLogging":      "request logging",
-	"NewBoolCoercer":  "bool coercion",
+	"NewAuthGuard":     "auth guard",
+	"NewSessionGuard":  "session guard",
+	"NewLogging":       "request logging",
+	"NewBoolCoercer":   "bool coercion",
+	"NewProtocolGuard": "events protocol guard",
 }
 
 // installedMiddlewareNames recovers the constructor name behind each
@@ -1850,6 +1856,74 @@ func TestDocsResourcesAndPrompts_NameTheRegisteredOnes(t *testing.T) {
 }
 
 var docsFilterValues = regexp.MustCompile(`Values: ([^.]+)\.`)
+
+// TestDocsEvents_MatchTheRegisteredEvent pins the event a client is told about
+// on the page to the one events/list returns.
+func TestDocsEvents_MatchTheRegisteredEvent(t *testing.T) {
+	body := readDocsPage(t, docsEventsPage)
+	chat := &eventsChat{history: []telegram.Message{{ID: 10, FromID: 7}, {ID: 9, FromID: 7, Text: strings.Repeat("x", 5000)}}}
+	session := connectEventsInMemory(t, eventsServer(t, chat, loggedIn()), newestProtocol)
+
+	types := listEvents(t, session)
+	if len(types) != 1 {
+		t.Fatalf("the page describes one event type, the server lists %d", len(types))
+	}
+
+	event := types[0]
+
+	for _, claim := range []string{"- Name: `" + event.Name + "`", "- Delivery: `" + strings.Join(event.Delivery, "`, `") + "`"} {
+		if !strings.Contains(body, claim+"\n") {
+			t.Errorf("%s does not state %q", docsEventsPage, claim)
+		}
+	}
+
+	checkDocumentedProperties(t, docsFieldTable(t, body, "### Arguments"), event.InputSchema)
+	checkDocumentedProperties(t, docsFieldTable(t, body, "### Payload"), event.PayloadSchema)
+
+	required := regexp.MustCompile("(?m)^\\| `([a-zA-Z]+)` \\| yes \\|").FindAllStringSubmatch(body, -1)
+	if len(required) != 1 || !slices.Equal(event.InputSchema.Required, required[0][1:]) {
+		t.Errorf("%s marks %v required, the schema %v", docsEventsPage, required, event.InputSchema.Required)
+	}
+
+	if !strings.Contains(readDocsPage(t, docsIndexPage), "| Events | `"+event.Name+"` by "+strings.Join(event.Delivery, ", ")) {
+		t.Errorf("%s does not state the event and its delivery", docsIndexPage)
+	}
+
+	source, err := os.ReadFile("../../internal/events/poll.go")
+	if err != nil {
+		t.Fatalf("read the poller: %v", err)
+	}
+
+	if !strings.Contains(string(source), "peerTTL = time.Hour\n") || !strings.Contains(body, "reused for an hour") {
+		t.Errorf("%s and peerTTL disagree on how long a username lookup is reused", docsEventsPage)
+	}
+
+	cursor := "7:8"
+
+	result, err := pollEvents(session, events.MethodPoll, &cursor)
+	if err != nil {
+		t.Fatalf("poll: %v", err)
+	}
+
+	for _, claim := range []string{
+		fmt.Sprintf("`nextPollMs` suggests %d milliseconds", result.NextPollMs),
+		fmt.Sprintf("The first %d characters", utf8.RuneCountInString(strings.TrimSuffix(result.Events[0].Data.Text, "…"))),
+		fmt.Sprintf("the newest %d messages", telegram.DefaultLimit),
+	} {
+		if !strings.Contains(body, claim) {
+			t.Errorf("%s does not state %q", docsEventsPage, claim)
+		}
+	}
+}
+
+func checkDocumentedProperties(t *testing.T, documented []string, schema *jsonschema.Schema) {
+	t.Helper()
+
+	want := slices.Sorted(maps.Keys(schema.Properties))
+	if got := slices.Sorted(slices.Values(documented)); !slices.Equal(got, want) {
+		t.Errorf("%s documents %v, the schema has %v", docsEventsPage, got, want)
+	}
+}
 
 // TestDocsFilterValues_MatchSearchFilters pins the documented filter
 // value list against telegram.SearchFilters, the single source of

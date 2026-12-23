@@ -639,3 +639,11 @@ func TestConvertMessage_WithForward_FromChannel(t *testing.T) {
 		t.Errorf("Forward.PostAuthor = %q, want %q", got.Forward.PostAuthor, "Channel Signature")
 	}
 }
+
+func TestConvertMessage_KeepsTheOutgoingMark(t *testing.T) {
+	for _, out := range []bool{true, false} {
+		if got := ConvertMessage(&tg.Message{ID: 1, Out: out}).Out; got != out {
+			t.Errorf("Out = %v, want %v", got, out)
+		}
+	}
+}

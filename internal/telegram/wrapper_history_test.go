@@ -701,3 +701,69 @@ func TestGetTopicMessages_PagesAndWiresOffsetDate(t *testing.T) {
 			inv.requests[1].OffsetDate)
 	}
 }
+
+func servicePage(startID, n int) *tg.MessagesMessagesSlice {
+	msgs := make([]tg.MessageClass, n)
+	for i := range n {
+		msgs[i] = &tg.MessageService{
+			ID: startID - i, PeerID: &tg.PeerUser{UserID: 1}, Action: &tg.MessageActionPinMessage{},
+		}
+	}
+
+	return &tg.MessagesMessagesSlice{Count: 999, Messages: msgs}
+}
+
+func TestGetNewestPage_BoundsCountServiceMessages(t *testing.T) {
+	mixed := tgHistoryPage(999, 300, 40)
+	mixed.Messages = append(servicePage(302, 2).Messages, mixed.Messages...)
+
+	tests := map[string]struct {
+		reply   *tg.MessagesMessagesSlice
+		visible int
+		oldest  int
+		newest  int
+		hasMore bool
+	}{
+		"service messages only":  {reply: servicePage(300, 100), oldest: 201, newest: 300, hasMore: true},
+		"service message newest": {reply: mixed, visible: 40, oldest: 261, newest: 302},
+		"empty chat":             {reply: &tg.MessagesMessagesSlice{}},
+	}
+
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			inv := &historyInvoker{byOffset: map[int]*tg.MessagesMessagesSlice{0: tt.reply}}
+			wrapper := &Wrapper{api: tg.NewClient(inv), cache: NewPeerCache()}
+
+			page, err := wrapper.GetNewestPage(context.Background(), InputPeer{Type: PeerUser, ID: 1, AccessHash: 2}, 0)
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+
+			if len(page.Messages) != tt.visible || page.Oldest != tt.oldest || page.Newest != tt.newest || page.HasMore != tt.hasMore {
+				t.Errorf("page = %d messages, %d..%d, more %v; want %+v", len(page.Messages), page.Oldest, page.Newest, page.HasMore, tt)
+			}
+
+			if len(inv.requests) != 1 || inv.requests[0].Limit != maxHistoryPage {
+				t.Errorf("requests = %+v, want one of %d messages", inv.requests, maxHistoryPage)
+			}
+		})
+	}
+}
+
+func TestGetNewestPage_ReadsOneThread(t *testing.T) {
+	inv := &repliesInvoker{byOffset: map[int]*tg.MessagesMessagesSlice{0: servicePage(300, 100)}}
+	wrapper := &Wrapper{api: tg.NewClient(inv), cache: NewPeerCache()}
+
+	page, err := wrapper.GetNewestPage(context.Background(), InputPeer{Type: PeerChannel, ID: 1, AccessHash: 2}, 42)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if page.Oldest != 201 || page.Newest != 300 || !page.HasMore {
+		t.Errorf("page = %+v, want 201..300 with more", page)
+	}
+
+	if len(inv.requests) != 1 || inv.requests[0].MsgID != 42 {
+		t.Errorf("requests = %+v, want one for thread 42", inv.requests)
+	}
+}

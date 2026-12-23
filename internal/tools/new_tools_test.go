@@ -479,7 +479,7 @@ func TestMessagesSearchGlobalHandler_Happy(t *testing.T) {
 // TestMessagesSearchGlobalHandler_PeerIDPropagated pins the
 // PeerID-per-message contract that docs/guides/messages.md documents as the only
 // way callers of global search learn which chat a result came from.
-// A regression in messageToItem dropping msg.PeerID would silently
+// A regression in MessageToItem dropping msg.PeerID would silently
 // break cross-peer attribution; this test catches it.
 func TestMessagesSearchGlobalHandler_PeerIDPropagated(t *testing.T) {
 	mock := &mockClient{

@@ -375,7 +375,7 @@ func TestMessageFromUpdate_ShortSentMessageKeepsEntities(t *testing.T) {
 	// and it carries the entities the server accepted. Dropping them
 	// would blind any caller that wants to verify formatting parsed —
 	// entitiesParsed would read 0 after a perfectly rendered send.
-	short := &tg.UpdateShortSentMessage{ID: 42, Date: 100}
+	short := &tg.UpdateShortSentMessage{ID: 42, Date: 100, Out: true}
 	short.SetEntities([]tg.MessageEntityClass{
 		&tg.MessageEntityBold{Offset: 0, Length: 4},
 		&tg.MessageEntityCode{Offset: 5, Length: 3},
@@ -384,6 +384,10 @@ func TestMessageFromUpdate_ShortSentMessageKeepsEntities(t *testing.T) {
 	got := messageFromUpdate(short, InputPeer{}, 0, nil)
 	if got == nil {
 		t.Fatal("messageFromUpdate returned nil for *tg.UpdateShortSentMessage")
+	}
+
+	if !got.Out {
+		t.Error("the echo of our own send lost its outgoing mark")
 	}
 
 	if len(got.Entities) != 2 {

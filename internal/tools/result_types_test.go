@@ -47,7 +47,7 @@ func TestMessageToItem_FromTypeChannel(t *testing.T) {
 		Text:     "anonymous post",
 	}
 
-	item := messageToItem(msg)
+	item := MessageToItem(msg)
 
 	if item.FromType != peerChannel {
 		t.Errorf("item.FromType = %q, want %q — channel-shaped sender must surface in JSON",
@@ -57,7 +57,7 @@ func TestMessageToItem_FromTypeChannel(t *testing.T) {
 
 func TestMessageToItem_FromTypeOmittedForUnknownSender(t *testing.T) {
 	msg := &telegram.Message{ID: 7, Date: 1700000000} // FromID == 0
-	item := messageToItem(msg)
+	item := MessageToItem(msg)
 
 	if item.FromType != "" {
 		t.Errorf("item.FromType = %q, want empty when FromID==0", item.FromType)

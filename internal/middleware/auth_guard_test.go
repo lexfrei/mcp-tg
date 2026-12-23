@@ -84,6 +84,8 @@ func TestRequiresAuth(t *testing.T) {
 		{"resources/list", false},
 		{"prompts/get", true},
 		{"prompts/list", false},
+		{"events/poll", true},
+		{"events/list", false},
 		{"initialize", false},
 		{"ping", false},
 		{"notifications/initialized", false},

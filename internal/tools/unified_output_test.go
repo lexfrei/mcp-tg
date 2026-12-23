@@ -248,7 +248,7 @@ func TestUserItemFieldShape(t *testing.T) {
 	})
 }
 
-// TestMessageToItem_PeerIDPopulated pins that messageToItem copies
+// TestMessageToItem_PeerIDPopulated pins that MessageToItem copies
 // msg.PeerID into item.PeerID — critical for tg_messages_search_global
 // where results span arbitrary host peers and the caller has no other
 // way to learn which chat a message belongs to.
@@ -256,7 +256,7 @@ func TestMessageToItem_PeerIDPopulated(t *testing.T) {
 	host := telegram.InputPeer{Type: telegram.PeerChannel, ID: 1234567890}
 	msg := &telegram.Message{ID: 7, PeerID: host, Date: 1700000000, Text: "hi"}
 
-	item := messageToItem(msg)
+	item := MessageToItem(msg)
 
 	if item.PeerID != host {
 		t.Errorf("item.PeerID = %+v, want %+v — host peer must surface in MessageItem JSON",
@@ -267,7 +267,7 @@ func TestMessageToItem_PeerIDPopulated(t *testing.T) {
 func TestMessageToItem_CopiesType(t *testing.T) {
 	msg := &telegram.Message{ID: 7, Date: 1700000000, Text: "voice caption", Type: "voice"}
 
-	item := messageToItem(msg)
+	item := MessageToItem(msg)
 
 	if item.Type != "voice" {
 		t.Errorf("item.Type = %q, want voice", item.Type)

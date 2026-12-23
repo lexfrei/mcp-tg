@@ -210,23 +210,35 @@ func TestMessagesWait_EmptyPeer(t *testing.T) {
 	}
 }
 
-// A chat whose newest message is a service one reads as empty at Limit 1,
-// since the history drops service messages. The baseline must come from the
-// same 100-message read the wait makes, or that read hands back old messages
-// as new.
-func TestMessagesWait_BaselineSurvivesAServiceNewestMessage(t *testing.T) {
-	var old []telegram.Message
-	for id := 10; id >= 5; id-- {
-		old = append(old, waitMessage(id, waitFriendID))
-	}
+// Telegram marks what the account sent, whoever the message is credited to.
+func TestMessagesWait_OutgoingMarkMakesAMessageOwn(t *testing.T) {
+	noSender := telegram.Message{ID: 11, Out: true}
+	asChannel := telegram.Message{ID: 12, Out: true, FromID: 500, FromType: telegram.PeerChannel}
 
-	mock := newWaitMock(&historyScript{})
-	mock.getHistoryFn = func(_ telegram.InputPeer, opts telegram.HistoryOpts) ([]telegram.Message, int, error) {
-		if opts.Limit == 1 {
-			return nil, 0, nil
+	script := &historyScript{}
+	script.add(waitMessage(13, waitFriendID), asChannel, noSender)
+
+	handler := NewMessagesWaitHandler(newWaitMock(script), newFakeListener())
+
+	for _, includeOwn := range []bool{false, true} {
+		want := 1
+		if includeOwn {
+			want = 3
 		}
 
-		return old, len(old), nil
+		_, result, err := handler(context.Background(), nil,
+			MessagesWaitParams{Peer: "@friend", AfterMessageID: 10, IncludeOwn: &includeOwn, TimeoutSeconds: 1})
+		if err != nil || result.Count != want || result.LastMessageID != 13 {
+			t.Errorf("includeOwn %v: result = %+v, err = %v; want %d messages up to 13", includeOwn, result, err, want)
+		}
+	}
+}
+
+// A service message is not returned, but the baseline must count it.
+func TestMessagesWait_BaselineSurvivesAServiceNewestMessage(t *testing.T) {
+	mock := newWaitMock(&historyScript{})
+	mock.newestPage = &telegram.NewestPage{
+		Messages: []telegram.Message{waitMessage(10, waitFriendID), waitMessage(9, waitFriendID)}, Oldest: 9, Newest: 11,
 	}
 
 	_, result, err := NewMessagesWaitHandler(mock, newFakeListener())(
@@ -235,8 +247,33 @@ func TestMessagesWait_BaselineSurvivesAServiceNewestMessage(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
-	if !result.TimedOut || result.Count != 0 || result.LastMessageID != 10 {
-		t.Errorf("result = %+v, want a timeout at baseline 10, not old messages returned as new", result)
+	if !result.TimedOut || result.Count != 0 || result.LastMessageID != 11 {
+		t.Errorf("result = %+v, want a timeout at baseline 11", result)
+	}
+}
+
+// A hundred joins push the awaited message off the page and leave nothing on
+// it to return. The wait must say so, and not again from where it left off.
+func TestMessagesWait_FullPageOfServiceMessagesIsTruncated(t *testing.T) {
+	mock := newWaitMock(&historyScript{})
+	mock.newestPage = &telegram.NewestPage{Oldest: 52, Newest: 151, HasMore: true}
+
+	handler := NewMessagesWaitHandler(mock, newFakeListener())
+
+	_, result, err := handler(context.Background(), nil,
+		MessagesWaitParams{Peer: "@friend", AfterMessageID: 1, TimeoutSeconds: 1})
+	if err != nil || !result.Truncated || result.Count != 0 || result.LastMessageID != 151 {
+		t.Fatalf("result = %+v, err = %v; want truncated at 151 with no messages", result, err)
+	}
+
+	if !strings.Contains(result.Output, "tg_messages_list (offsetId 52)") {
+		t.Errorf("output = %q, want it to point below the page", result.Output)
+	}
+
+	_, result, err = handler(context.Background(), nil,
+		MessagesWaitParams{Peer: "@friend", AfterMessageID: result.LastMessageID, TimeoutSeconds: 1})
+	if err != nil || !result.TimedOut || result.Truncated {
+		t.Errorf("result = %+v, err = %v; want a timeout from the new position", result, err)
 	}
 }
 
@@ -310,7 +347,7 @@ func TestWaiter_SignalsInARowCostBoundedReads(t *testing.T) {
 	}()
 
 	wait := waiter{
-		client: mock, peer: mock.peer, filter: &waitFilter{}, signal: signal,
+		client: mock, peer: mock.peer, filter: &NewMessageFilter{}, signal: signal,
 		timeout: 500 * time.Millisecond, poll: time.Hour, minGap: 100 * time.Millisecond,
 	}
 
@@ -457,7 +494,7 @@ func TestWaiter_BaselineReadIsTheFirstLook(t *testing.T) {
 	signal <- struct{}{}
 
 	wait := waiter{
-		client: mock, peer: mock.peer, filter: &waitFilter{}, signal: signal,
+		client: mock, peer: mock.peer, filter: &NewMessageFilter{}, signal: signal,
 		timeout: 500 * time.Millisecond, poll: time.Hour, minGap: 200 * time.Millisecond,
 	}
 
@@ -488,7 +525,7 @@ func TestWaiter_DeadlineDuringPauseMakesALastRead(t *testing.T) {
 	signal := make(chan struct{}, 1)
 
 	wait := waiter{
-		client: mock, peer: mock.peer, filter: &waitFilter{}, signal: signal,
+		client: mock, peer: mock.peer, filter: &NewMessageFilter{}, signal: signal,
 		timeout: 200 * time.Millisecond, poll: time.Hour, minGap: 5 * time.Second,
 	}
 
@@ -526,7 +563,7 @@ func TestWaiter_CancellationDuringPause(t *testing.T) {
 	defer cancel()
 
 	wait := waiter{
-		client: mock, peer: mock.peer, filter: &waitFilter{}, signal: signal,
+		client: mock, peer: mock.peer, filter: &NewMessageFilter{}, signal: signal,
 		timeout: time.Minute, poll: time.Hour, minGap: 5 * time.Second,
 	}
 

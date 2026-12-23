@@ -256,7 +256,7 @@ func buildReplyToMessage(parent *telegram.Message, refByID map[senderKey]senderR
 	return &ReplyToMessage{
 		FromName:     name,
 		FromUsername: username,
-		Text:         truncateText(parent.Text, replyParentTextLimit),
+		Text:         TruncateText(parent.Text, replyParentTextLimit),
 	}
 }
 

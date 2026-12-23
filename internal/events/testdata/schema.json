@@ -1,0 +1,251 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$comment": "Subset of schema/beta/schema.json, descriptions removed, from https://github.com/modelcontextprotocol/ext-events at 537c03d0815f422ce2b347651185164d53abbd32 (Apache-2.0).",
+  "$defs": {
+    "ListEventsResult": {
+      "type": "object",
+      "properties": {
+        "events": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/EventType"
+          }
+        },
+        "nextCursor": {
+          "type": "string"
+        },
+        "_meta": {
+          "$ref": "#/$defs/ResultMetaObject"
+        },
+        "resultType": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "events",
+        "resultType"
+      ]
+    },
+    "EventType": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "delivery": {
+          "minItems": 1,
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/EventDeliveryMode"
+          }
+        },
+        "inputSchema": {
+          "type": "object",
+          "additionalProperties": {},
+          "properties": {
+            "$schema": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "object"
+            }
+          },
+          "required": [
+            "type"
+          ]
+        },
+        "payloadSchema": {
+          "type": "object",
+          "additionalProperties": {},
+          "properties": {
+            "$schema": {
+              "type": "string"
+            }
+          }
+        },
+        "_meta": {
+          "$ref": "#/$defs/MetaObject"
+        }
+      },
+      "required": [
+        "delivery",
+        "description",
+        "inputSchema",
+        "name",
+        "payloadSchema"
+      ]
+    },
+    "EventDeliveryMode": {
+      "enum": [
+        "poll",
+        "push",
+        "webhook"
+      ],
+      "type": "string"
+    },
+    "MetaObject": {
+      "type": "object"
+    },
+    "ResultMetaObject": {
+      "type": "object",
+      "properties": {
+        "io.modelcontextprotocol/serverInfo": {
+          "$ref": "#/$defs/Implementation"
+        }
+      }
+    },
+    "Implementation": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "websiteUrl": {
+          "format": "uri",
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "icons": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Icon"
+          }
+        }
+      },
+      "required": [
+        "name",
+        "version"
+      ]
+    },
+    "Icon": {
+      "type": "object",
+      "properties": {
+        "src": {
+          "format": "uri",
+          "type": "string"
+        },
+        "mimeType": {
+          "type": "string"
+        },
+        "sizes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "theme": {
+          "enum": [
+            "dark",
+            "light"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "src"
+      ]
+    },
+    "PollEventsResult": {
+      "type": "object",
+      "properties": {
+        "events": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/EventOccurrence"
+          }
+        },
+        "cursor": {
+          "$ref": "#/$defs/EventCursor"
+        },
+        "truncated": {
+          "type": "boolean"
+        },
+        "hasMore": {
+          "type": "boolean"
+        },
+        "nextPollMs": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "_meta": {
+          "$ref": "#/$defs/ResultMetaObject"
+        },
+        "resultType": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "cursor",
+        "events",
+        "hasMore",
+        "nextPollMs",
+        "resultType",
+        "truncated"
+      ]
+    },
+    "EventOccurrence": {
+      "type": "object",
+      "properties": {
+        "eventId": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "timestamp": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "data": {
+          "type": "object",
+          "additionalProperties": {}
+        },
+        "cursor": {
+          "type": [
+            "null",
+            "string"
+          ]
+        },
+        "_meta": {
+          "$ref": "#/$defs/MetaObject"
+        }
+      },
+      "required": [
+        "data",
+        "eventId",
+        "name",
+        "timestamp"
+      ]
+    },
+    "EventCursor": {
+      "type": [
+        "null",
+        "string"
+      ]
+    },
+    "EventsCapability": {
+      "type": "object",
+      "properties": {
+        "listChanged": {
+          "default": false,
+          "type": "boolean"
+        }
+      }
+    }
+  }
+}

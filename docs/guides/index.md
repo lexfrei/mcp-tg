@@ -38,6 +38,14 @@ The behaviour behind the [tool reference](../tools.md): the shapes tools return,
 
     [:octicons-arrow-right-24: Resources and Prompts](resources.md)
 
+-   :material-bell-ring:{ .lg .middle } **Events**
+
+    ---
+
+    New messages in a chat by poll, for clients that support the MCP Events extension.
+
+    [:octicons-arrow-right-24: Events](events.md)
+
 -   :material-bullhorn:{ .lg .middle } **Posting as a channel**
 
     ---

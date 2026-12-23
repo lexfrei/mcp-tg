@@ -13,6 +13,10 @@ import (
 // ErrPeerNotAllowed is returned when a peer is outside TELEGRAM_ALLOWED_PEERS.
 var ErrPeerNotAllowed = errors.New("peer is not in TELEGRAM_ALLOWED_PEERS")
 
+// ErrAllowlistEntry marks a check that failed because an entry of the list
+// did not resolve: the failure is about the configuration, not the peer asked for.
+var ErrAllowlistEntry = errors.New("TELEGRAM_ALLOWED_PEERS entry did not resolve")
+
 // ErrAccountWideDisabled is returned by operations the allowlist cannot
 // scope: they span every chat of the account, or reach or create a chat
 // without naming a listed peer.
@@ -556,7 +560,8 @@ func (list *PeerAllowlist) resolveEntries(ctx context.Context) error {
 	for idx, entry := range list.entries {
 		err := list.settleEntry(ctx, idx, entry)
 		if err != nil {
-			return errors.Wrapf(err, "resolving TELEGRAM_ALLOWED_PEERS entry %q", entry)
+			//nolint:wrapcheck // Mark adds the sentinel category; Wrapf supplies the context.
+			return errors.Mark(errors.Wrapf(err, "resolving TELEGRAM_ALLOWED_PEERS entry %q", entry), ErrAllowlistEntry)
 		}
 	}
 
@@ -659,7 +664,7 @@ const (
 // with the same parameters fails again", less the two connection-setup codes
 // a client answers by sending initConnection again; so does this.
 func entryRefused(err error) bool {
-	if errors.Is(err, errInviteNotJoined) || errors.Is(err, ErrPeerNotFound) {
+	if errors.Is(err, ErrInviteNotJoined) || errors.Is(err, ErrPeerNotFound) {
 		return true
 	}
 

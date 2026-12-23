@@ -7,7 +7,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-// ErrSessionRevoked is returned for tool/resource/prompt calls once the Telegram
+// ErrSessionRevoked is returned for tool/resource/prompt/event calls once the Telegram
 // session's auth key has been revoked server-side (AUTH_KEY_UNREGISTERED and
 // friends). The server cannot recover on its own; the way back is
 // `mcp-tg login` while every server on the session is stopped. Surfacing one
@@ -21,7 +21,7 @@ var ErrSessionRevoked = errors.New(
 		"See https://mcp-tg.lexfrei.dev/getting-started/authentication/#recovery-revoked-session",
 )
 
-// NewSessionGuard returns a middleware that fast-fails tool/resource/prompt
+// NewSessionGuard returns a middleware that fast-fails tool/resource/prompt/event
 // calls with ErrSessionRevoked once health reports the session revoked, instead
 // of forwarding to a handler that would emit a raw AUTH_KEY_UNREGISTERED per
 // call. Protocol methods and the `*/list` MCP methods always pass through, and

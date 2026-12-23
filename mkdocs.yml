@@ -175,6 +175,7 @@ nav:
       - Peers: guides/peers.md
       - Search: guides/search.md
       - Resources and Prompts: guides/resources.md
+      - Events: guides/events.md
       - Posting as a channel: guides/send-as.md
       - Reactions: guides/reactions.md
       - Privacy: guides/privacy.md

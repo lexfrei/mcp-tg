@@ -31,7 +31,7 @@ type DialogItem struct {
 
 func dialogToItem(dlg *telegram.Dialog) DialogItem {
 	return DialogItem{
-		Peer:            formatPeer(dlg.Peer),
+		Peer:            FormatPeer(dlg.Peer),
 		Title:           dlg.Title,
 		Username:        dlg.Username,
 		Type:            dialogPeerType(dlg),
@@ -266,7 +266,8 @@ type PhotoItem struct {
 	Date int   `json:"date"`
 }
 
-func messageToItem(msg *telegram.Message) MessageItem {
+// MessageToItem converts a message to the shape every read tool returns it in.
+func MessageToItem(msg *telegram.Message) MessageItem {
 	item := MessageItem{
 		ID:           msg.ID,
 		PeerID:       msg.PeerID,
@@ -295,7 +296,7 @@ func messageToItem(msg *telegram.Message) MessageItem {
 func messagesToItems(msgs []telegram.Message) []MessageItem {
 	items := make([]MessageItem, len(msgs))
 	for idx := range msgs {
-		items[idx] = messageToItem(&msgs[idx])
+		items[idx] = MessageToItem(&msgs[idx])
 	}
 
 	return items
@@ -359,7 +360,7 @@ func formatPeers(peers []telegram.InputPeer) []string {
 
 	formatted := make([]string, len(peers))
 	for idx, peer := range peers {
-		formatted[idx] = formatPeer(peer)
+		formatted[idx] = FormatPeer(peer)
 	}
 
 	return formatted

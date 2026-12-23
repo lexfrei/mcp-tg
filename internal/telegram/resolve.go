@@ -31,16 +31,20 @@ var ErrPeerNotFound = errors.New("peer not found")
 // rescans instead of trusting an incomplete scan.
 var ErrDialogScanLimit = errors.New("dialog list is larger than the numeric-ID resolver scans")
 
-// errInviteNotJoined is Resolve's answer for an invite to a chat the
+// ErrInviteNotJoined is Resolve's answer for an invite to a chat the
 // account has not joined: the link checks out, yet names no peer.
-var errInviteNotJoined = errors.New("invite link: you must join this chat first")
+var ErrInviteNotJoined = errors.New("invite link: you must join this chat first")
+
+// ErrEmptyPeer is Resolve's answer for an identifier with nothing left once
+// its prefix and spaces are gone.
+var ErrEmptyPeer = errors.New("empty peer identifier")
 
 // Resolve resolves a string identifier to an InputPeer.
 // Accepts: numeric ID, @username, bare username, t.me/username URL.
 func Resolve(ctx context.Context, api *tg.Client, identifier string) (InputPeer, error) {
 	identifier = canonicalPeerIdentifier(identifier)
 	if identifier == "" {
-		return InputPeer{}, errors.New("empty peer identifier")
+		return InputPeer{}, ErrEmptyPeer
 	}
 
 	if hash := extractInviteHash(identifier); hash != "" {
@@ -129,7 +133,7 @@ func resolveByInvite(ctx context.Context, api *tg.Client, hash string) (InputPee
 func peerFromInvite(invite tg.ChatInviteClass) (InputPeer, error) {
 	already, ok := invite.(*tg.ChatInviteAlready)
 	if !ok {
-		return InputPeer{}, errInviteNotJoined
+		return InputPeer{}, ErrInviteNotJoined
 	}
 
 	return peerFromChat(already.Chat)

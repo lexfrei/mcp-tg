@@ -49,6 +49,7 @@ type Message struct {
 	FromName     string       `json:"fromName,omitempty"`
 	FromUsername string       `json:"fromUsername,omitempty"`
 	TopicID      int          `json:"topicId,omitempty"`
+	Out          bool         `json:"out,omitempty"` // Telegram's own mark on a message this account sent
 	Date         int          `json:"date"`
 	Text         string       `json:"text"`
 	Type         string       `json:"type"`

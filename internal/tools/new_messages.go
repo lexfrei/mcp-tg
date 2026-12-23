@@ -20,7 +20,8 @@ func (filter *NewMessageFilter) admits(msg *telegram.Message) bool {
 		return false
 	}
 
-	ownMessage := msg.FromType == telegram.PeerUser && msg.FromID == filter.SelfID
+	// The sender alone misses a message sent under a channel identity.
+	ownMessage := msg.Out || msg.FromType == telegram.PeerUser && msg.FromID == filter.SelfID
 
 	return filter.IncludeOwn || !ownMessage
 }

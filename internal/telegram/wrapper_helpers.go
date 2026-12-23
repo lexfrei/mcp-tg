@@ -1072,6 +1072,7 @@ func messageFromUpdate(
 	if upd, ok := result.(*tg.UpdateShortSentMessage); ok {
 		return &Message{
 			ID:       upd.ID,
+			Out:      upd.Out,
 			Date:     upd.Date,
 			Entities: shortSentEntities(upd, submitted),
 		}

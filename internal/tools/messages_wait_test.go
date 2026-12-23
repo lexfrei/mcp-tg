@@ -210,6 +210,30 @@ func TestMessagesWait_EmptyPeer(t *testing.T) {
 	}
 }
 
+// Telegram marks what the account sent, whoever the message is credited to.
+func TestMessagesWait_OutgoingMarkMakesAMessageOwn(t *testing.T) {
+	noSender := telegram.Message{ID: 11, Out: true}
+	asChannel := telegram.Message{ID: 12, Out: true, FromID: 500, FromType: telegram.PeerChannel}
+
+	script := &historyScript{}
+	script.add(waitMessage(13, waitFriendID), asChannel, noSender)
+
+	handler := NewMessagesWaitHandler(newWaitMock(script), newFakeListener())
+
+	for _, includeOwn := range []bool{false, true} {
+		want := 1
+		if includeOwn {
+			want = 3
+		}
+
+		_, result, err := handler(context.Background(), nil,
+			MessagesWaitParams{Peer: "@friend", AfterMessageID: 10, IncludeOwn: &includeOwn, TimeoutSeconds: 1})
+		if err != nil || result.Count != want || result.LastMessageID != 13 {
+			t.Errorf("includeOwn %v: result = %+v, err = %v; want %d messages up to 13", includeOwn, result, err, want)
+		}
+	}
+}
+
 // A service message is not returned, but the baseline must count it.
 func TestMessagesWait_BaselineSurvivesAServiceNewestMessage(t *testing.T) {
 	mock := newWaitMock(&historyScript{})

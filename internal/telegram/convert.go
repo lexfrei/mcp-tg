@@ -30,6 +30,7 @@ func ConvertMessage(raw *tg.Message) Message {
 
 	msg := Message{
 		ID:       raw.ID,
+		Out:      raw.Out,
 		Date:     raw.Date,
 		Text:     raw.Message,
 		Type:     MessageType(raw),

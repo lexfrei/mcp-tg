@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"log/slog"
 	"net/http"
@@ -336,18 +337,35 @@ func assertToolPresent(t *testing.T, res *mcp.ListToolsResult, name string) {
 	t.Errorf("tool %q missing from headless server (got %d tools)", name, len(res.Tools))
 }
 
-// TestNewServerOptions_UsesThreadedLogger pins that the server options carry the
-// logger threaded in from run(), not a freshly built one. newServerOptions used
-// to call newLogger() a second time, so the request-logging middleware ignored
-// --log-level / MCP_LOG_LEVEL and always logged at info — this test fails if
-// that second logger ever comes back.
+// TestNewServerOptions_UsesThreadedLogger pins that the SDK logs through the
+// logger threaded in from run(), at its level, and not through a freshly built
+// one: newServerOptions used to call newLogger() a second time, so
+// --log-level / MCP_LOG_LEVEL was ignored. The per-session bookkeeping records
+// are the one thing moved, from INFO to DEBUG.
 func TestNewServerOptions_UsesThreadedLogger(t *testing.T) {
-	logger := discardLogger()
+	for _, tc := range []struct {
+		level         slog.Level
+		wantLifecycle bool
+	}{{slog.LevelInfo, false}, {slog.LevelDebug, true}} {
+		var buf bytes.Buffer
 
-	opts := newServerOptions(testutil.NoopClient{}, tgclient.NewSubscriptionBroker(), tools.ToolPolicy{}, logger)
+		logger := slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: tc.level}))
+		opts := newServerOptions(testutil.NoopClient{}, tgclient.NewSubscriptionBroker(), tools.ToolPolicy{}, logger)
 
-	if opts.Logger != logger {
-		t.Error("newServerOptions must reuse the threaded logger, not build its own")
+		opts.Logger.Info("resource subscribed")
+		opts.Logger.Info("server session connected")
+
+		if !strings.Contains(buf.String(), "resource subscribed") {
+			t.Errorf("level %v: an SDK INFO record did not reach the threaded logger", tc.level)
+		}
+
+		if got := strings.Contains(buf.String(), "level=DEBUG msg=\"server session connected\""); got != tc.wantLifecycle {
+			t.Errorf("level %v: lifecycle record logged at DEBUG = %v, want %v\n%s", tc.level, got, tc.wantLifecycle, &buf)
+		}
+
+		if strings.Contains(buf.String(), "level=INFO msg=\"server session connected\"") {
+			t.Errorf("level %v: lifecycle record still logged at INFO", tc.level)
+		}
 	}
 }
 
@@ -361,11 +379,10 @@ func TestNewServerOptions_SendsNoKeepalive(t *testing.T) {
 	}
 }
 
-// With no keepalive, the session timeout is the only thing that closes an
-// HTTP session whose client went away without a DELETE.
-func TestStreamableHTTPOptions_SetASessionTimeout(t *testing.T) {
-	if opts := streamableHTTPOptions(); opts == nil || opts.SessionTimeout <= 0 {
-		t.Errorf("streamableHTTPOptions() = %+v, want a positive SessionTimeout", opts)
+// go-sdk serves protocol 2026-07-28 over HTTP only from a stateless handler.
+func TestStreamableHTTPOptions_AreStateless(t *testing.T) {
+	if opts := streamableHTTPOptions(); opts == nil || !opts.Stateless {
+		t.Errorf("streamableHTTPOptions() = %+v, want Stateless", opts)
 	}
 }
 

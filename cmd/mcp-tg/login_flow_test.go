@@ -72,11 +72,20 @@ func (*scriptedAuth) Password(context.Context, string) (*tg.AuthAuthorization, e
 //
 // This drives the input-request half of the gate: the call comes back asking
 // for the phone, the client answers and retries, and so on until the tool
-// runs. The elicitation half cannot be reached from here — the SDK gives no
-// way to hold a client to an older revision, since server/discover always
-// succeeds and marks the session initialized — so the branch itself is pinned
-// in internal/tools instead.
+// runs.
 func TestToolCall_LogsInOnTheCurrentProtocolRevision(t *testing.T) {
+	logInThroughAToolCall(t, newestProtocol)
+}
+
+// TestToolCall_LogsInByElicitationOnAnOlderRevision drives the other half of
+// the gate: a client held to a revision before 2026-07-28 is asked mid-call.
+func TestToolCall_LogsInByElicitationOnAnOlderRevision(t *testing.T) {
+	logInThroughAToolCall(t, legacyProtocol)
+}
+
+func logInThroughAToolCall(t *testing.T, protocol string) {
+	t.Helper()
+
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
@@ -107,16 +116,15 @@ func TestToolCall_LogsInOnTheCurrentProtocolRevision(t *testing.T) {
 		ElicitationHandler: answerLoginPrompt,
 	})
 
-	cs, connErr := client.Connect(ctx, ct, nil)
+	cs, connErr := client.Connect(ctx, ct, &mcp.ClientSessionOptions{ProtocolVersion: protocol})
 	if connErr != nil {
 		t.Fatalf("client connect: %v", connErr)
 	}
 
 	defer func() { _ = cs.Close() }()
 
-	// The revision that broke the old design: no initialize, no initialized.
-	if got := cs.InitializeResult().ProtocolVersion; got != "2026-07-28" {
-		t.Fatalf("negotiated %q, want 2026-07-28", got)
+	if got := cs.InitializeResult().ProtocolVersion; got != protocol {
+		t.Fatalf("negotiated %q, want %q", got, protocol)
 	}
 
 	select {

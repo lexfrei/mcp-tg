@@ -4,13 +4,13 @@ import (
 	"context"
 	"log/slog"
 	"net/http"
+	"net/http/httptest"
 	"runtime"
 	"strconv"
 	"strings"
 	"sync"
 	"testing"
 	"testing/synctest"
-	"time"
 
 	"github.com/gotd/td/tg"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -121,27 +121,121 @@ func sessionWaiters() int {
 	return count
 }
 
-// TestSubscribe_TimedOutSessionIsPruned pins that a session the HTTP session
-// timeout closes takes its broker entries with it, through the real handler
-// and the SDK's own session lifecycle, and that a session gets one waiter
-// however often it subscribes, and none before it does.
-func TestSubscribe_TimedOutSessionIsPruned(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		handler, broker, updater := newPruneTestHandler(resolvingClient{peer: pruneTestPeer}, discardLogger())
-		sessionID := openSession(t, handler)
+// postStateless sends one request the way a client without a session does.
+// The handler is stateless, so the request runs in a session of its own.
+func postStateless(ctx context.Context, handler http.Handler, body string) *httptest.ResponseRecorder {
+	req := httptest.NewRequestWithContext(ctx, http.MethodPost, "/", strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json, text/event-stream")
 
-		defer func() {
-			deleteSession(handler, sessionID)
-			synctest.Wait()
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	return rec
+}
+
+// TestSubscribe_RequestSessionIsPruned pins that the temporary session of a
+// resources/subscribe request takes its watch with it. The SDK closes that
+// session without calling UnsubscribeHandler, so only the prune removes the
+// broker entry. The SDK logs "resource subscribed" once the handler returned
+// without error, which is what shows the watch was registered at all.
+func TestSubscribe_RequestSessionIsPruned(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		events := make(chan string, 16)
+		logger := slog.New(sdkEventHandler{uri: pruneTestURI, events: events})
+		handler, broker, updater := newPruneTestHandler(resolvingClient{peer: pruneTestPeer}, logger)
+
+		if rec := postStateless(t.Context(), handler, subscribeBody(1)); rec.Code != http.StatusOK {
+			t.Fatalf("subscribe: status %d, want 200: %s", rec.Code, rec.Body)
+		}
+
+		synctest.Wait()
+		waitForSDKEvent(t, events, "resource subscribed")
+		fireAtPruneTestPeer(t, broker)
+
+		if got := updater.pushes(); got != 0 {
+			t.Fatalf("pushes after the request ended = %d, want 0", got)
+		}
+
+		if n := sessionWaiters(); n != 0 {
+			t.Fatalf("%d waiter(s) left after the request ended, want 0", n)
+		}
+	})
+}
+
+// TestSubscribe_InFlightWhenTheRequestIsAbortedIsPruned pins the race the
+// prune must survive: a subscribe still resolving its peer when its client
+// goes away registers the watch only after the session began closing. The
+// SDK's Close waits for that request to finish, and ServerSession.Wait
+// returns only after it, so the watch is pruned and not left behind.
+func TestSubscribe_InFlightWhenTheRequestIsAbortedIsPruned(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		release := make(chan struct{})
+		events := make(chan string, 16)
+		logger := slog.New(sdkEventHandler{uri: pruneTestURI, events: events})
+		handler, broker, updater := newPruneTestHandler(blockingResolver{release: release}, logger)
+
+		ctx, abort := context.WithCancel(t.Context())
+		done := make(chan struct{})
+
+		go func() {
+			postStateless(ctx, handler, subscribeBody(1))
+			close(done)
 		}()
+
+		synctest.Wait()
+		abort()
+		synctest.Wait()
+		close(release)
+		<-done
+		synctest.Wait()
+
+		waitForSDKEvent(t, events, "resource subscribed")
+		fireAtPruneTestPeer(t, broker)
+
+		if got := updater.pushes(); got != 0 {
+			t.Fatalf("pushes after the request was aborted = %d, want 0", got)
+		}
+
+		if n := sessionWaiters(); n != 0 {
+			t.Fatalf("%d waiter(s) left after the request was aborted, want 0", n)
+		}
+	})
+}
+
+// TestSubscribe_OneWaiterPerSession pins that a session gets one prune waiter
+// however often it subscribes, none before it does, and none once it closed.
+func TestSubscribe_OneWaiterPerSession(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx := t.Context()
+		server := mcp.NewServer(
+			&mcp.Implementation{Name: "mcp-tg", Version: "test"},
+			newServerOptions(resolvingClient{peer: pruneTestPeer}, tgclient.NewSubscriptionBroker(), tools.ToolPolicy{}, discardLogger()),
+		)
+		clientTransport, serverTransport := mcp.NewInMemoryTransports()
+
+		serverSession, err := server.Connect(ctx, serverTransport, nil)
+		if err != nil {
+			t.Fatalf("server connect: %v", err)
+		}
+
+		// resources/subscribe exists only before 2026-07-28.
+		session, err := mcp.NewClient(&mcp.Implementation{Name: "test-client", Version: "0"}, nil).Connect(
+			ctx, clientTransport, &mcp.ClientSessionOptions{ProtocolVersion: legacyProtocol},
+		)
+		if err != nil {
+			t.Fatalf("client connect: %v", err)
+		}
+
+		synctest.Wait()
 
 		if n := sessionWaiters(); n != 0 {
 			t.Fatalf("a session that never subscribed has %d waiter(s), want 0", n)
 		}
 
-		for id := 2; id <= 4; id++ {
-			if rec := postSession(handler, sessionID, subscribeBody(id)); rec.Code != http.StatusOK {
-				t.Fatalf("subscribe %d: status %d, want 200", id, rec.Code)
+		for range 3 {
+			if subErr := session.Subscribe(ctx, &mcp.SubscribeParams{URI: pruneTestURI}); subErr != nil {
+				t.Fatalf("subscribe: %v", subErr)
 			}
 		}
 
@@ -151,77 +245,9 @@ func TestSubscribe_TimedOutSessionIsPruned(t *testing.T) {
 			t.Fatalf("three subscribes from one session started %d waiter(s), want 1", n)
 		}
 
-		fireAtPruneTestPeer(t, broker)
-
-		if got := updater.pushes(); got != 1 {
-			t.Fatalf("pushes with the session subscribed = %d, want 1", got)
-		}
-
-		time.Sleep(httpSessionTimeout + time.Second)
+		_ = session.Close()
+		_ = serverSession.Wait()
 		synctest.Wait()
-
-		fireAtPruneTestPeer(t, broker)
-
-		if got := updater.pushes(); got != 1 {
-			t.Fatalf("pushes after the session timed out = %d, want still 1", got)
-		}
-
-		if n := sessionWaiters(); n != 0 {
-			t.Fatalf("%d waiter(s) left after the session closed, want 0", n)
-		}
-	})
-}
-
-// TestSubscribe_InFlightWhenTheSessionClosesIsPruned pins the race the prune
-// must survive: a subscribe still resolving its peer when the session is
-// closed registers its watch only after the close began. The SDK's Close
-// waits for that request to finish, and ServerSession.Wait returns only after
-// it, so the watch is pruned rather than left behind. The SDK logs "resource
-// subscribed" only once the handler has returned without error, which is what
-// shows the watch was registered at all.
-func TestSubscribe_InFlightWhenTheSessionClosesIsPruned(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		release := make(chan struct{})
-		unblock := sync.OnceFunc(func() { close(release) })
-		events := make(chan string, 16)
-		logger := slog.New(sdkEventHandler{uri: pruneTestURI, events: events})
-		handler, broker, updater := newPruneTestHandler(blockingResolver{release: release}, logger)
-		sessionID := openSession(t, handler)
-
-		defer func() {
-			unblock()
-			deleteSession(handler, sessionID)
-			synctest.Wait()
-		}()
-
-		go postSession(handler, sessionID, subscribeBody(2))
-
-		synctest.Wait()
-
-		closed := make(chan struct{})
-
-		go func() {
-			deleteSession(handler, sessionID)
-			close(closed)
-		}()
-
-		synctest.Wait()
-
-		select {
-		case <-closed:
-			t.Fatal("DELETE returned with a subscribe still in flight")
-		default:
-		}
-
-		unblock()
-		synctest.Wait()
-
-		waitForSDKEvent(t, events, "resource subscribed")
-		fireAtPruneTestPeer(t, broker)
-
-		if got := updater.pushes(); got != 0 {
-			t.Fatalf("pushes after the session closed = %d, want 0", got)
-		}
 
 		if n := sessionWaiters(); n != 0 {
 			t.Fatalf("%d waiter(s) left after the session closed, want 0", n)

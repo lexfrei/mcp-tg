@@ -1,6 +1,10 @@
 package telegram
 
-import "strings"
+import (
+	"strconv"
+	"strings"
+	"unicode/utf8"
+)
 
 // inlineMarker defines a Markdown inline marker pattern.
 type inlineMarker struct {
@@ -64,6 +68,12 @@ func parseInline(text string) (string, []rawEntity) {
 		}
 
 		if handled, newPos := tryAutolink(text, pos, &result, &entities); handled {
+			pos = newPos
+
+			continue
+		}
+
+		if handled, newPos := tryCustomEmoji(text, pos, &result, &entities); handled {
 			pos = newPos
 
 			continue
@@ -183,6 +193,124 @@ func tryLink(
 	})
 
 	return true, closeParen + 1
+}
+
+// Custom emoji use the spelling the Bot API's MarkdownV2 gave them: an
+// image whose target is tg://emoji?id=<document id>. The text between the
+// brackets is the placeholder the entity sits on — what a client that
+// cannot draw the custom emoji shows instead, and what a notification
+// preview prints.
+const (
+	customEmojiOpen      = "!["
+	customEmojiURLPrefix = "tg://emoji?id="
+
+	// defaultCustomEmojiAlt stands in for an empty placeholder
+	// (`![](tg://emoji?id=...)`). Telegram rejects a zero-length entity,
+	// so the entity needs SOME text to sit on, and the parser cannot ask
+	// the server for the emoji the pack's author assigned. A neutral face
+	// reads as "an emoji was here" wherever the custom one is not drawn.
+	defaultCustomEmojiAlt = "\U0001F642"
+
+	// kindCustomEmojiBadID marks a tg://emoji target whose id is not a
+	// document id, and kindCustomEmojiBadAlt one whose placeholder cannot
+	// be an emoji. Neither converts to an entity; ValidateMarkdown
+	// reports them.
+	kindCustomEmojiBadID  = "custom_emoji_bad_id"
+	kindCustomEmojiBadAlt = "custom_emoji_bad_alt"
+)
+
+// tryCustomEmoji attempts to parse `![alt](tg://emoji?id=<id>)` at
+// position. An image with any other target is left to the rest of the
+// parser, which has no image syntax and treats it as "!" plus a link.
+//
+//nolint:gocritic // unnamedResult conflicts with nonamedreturns linter.
+func tryCustomEmoji(
+	text string, pos int,
+	result *strings.Builder, entities *[]rawEntity,
+) (bool, int) {
+	if !strings.HasPrefix(text[pos:], customEmojiOpen) {
+		return false, pos
+	}
+
+	altStart := pos + len(customEmojiOpen)
+
+	closeBracket := strings.Index(text[altStart:], "](")
+	if closeBracket == -1 {
+		return false, pos
+	}
+
+	closeBracket += altStart
+	targetStart := closeBracket + len("](")
+
+	closeParen := strings.IndexByte(text[targetStart:], ')')
+	if closeParen == -1 {
+		return false, pos
+	}
+
+	closeParen += targetStart
+
+	documentID, isEmoji := strings.CutPrefix(text[targetStart:closeParen], customEmojiURLPrefix)
+	if !isEmoji {
+		return false, pos
+	}
+
+	alt := text[altStart:closeBracket]
+	if alt == "" {
+		alt = defaultCustomEmojiAlt
+	}
+
+	start := utf16Len(result.String())
+
+	result.WriteString(alt)
+	*entities = append(*entities, rawEntity{
+		start: start, length: utf16Len(alt),
+		kind: customEmojiKind(alt, documentID), extra: documentID,
+	})
+
+	return true, closeParen + 1
+}
+
+// customEmojiKind decides what a parsed custom emoji becomes: the entity,
+// or one of the two mistakes ValidateMarkdown names.
+//
+// Telegram keeps the entity only on a placeholder that is exactly one
+// emoji and silently drops it otherwise — observed on a live account, where
+// "x", a word and two emoji in a row each came back as bare text. Telling
+// one emoji from two needs Unicode's emoji tables, which the standard
+// library does not carry, so only the half that needs no table is caught:
+// no emoji is made of ASCII alone. That is also the likely mistake, an
+// image-style description where the emoji belongs.
+func customEmojiKind(alt, documentID string) string {
+	switch {
+	case !isCustomEmojiID(documentID):
+		return kindCustomEmojiBadID
+	case isASCII(alt):
+		return kindCustomEmojiBadAlt
+	default:
+		return EntityTypeCustomEmoji
+	}
+}
+
+func isASCII(s string) bool {
+	for idx := range len(s) {
+		if s[idx] >= utf8.RuneSelf {
+			return false
+		}
+	}
+
+	return true
+}
+
+// isCustomEmojiID reports whether s is a custom emoji document id: a
+// positive decimal that fits int64, digits only.
+func isCustomEmojiID(s string) bool {
+	if s == "" || strings.TrimLeft(s, "0123456789") != "" {
+		return false
+	}
+
+	id, err := strconv.ParseInt(s, 10, 64)
+
+	return err == nil && id > 0
 }
 
 // isAlphanumeric reports whether the byte is an ASCII letter or digit.

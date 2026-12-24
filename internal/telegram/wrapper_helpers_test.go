@@ -465,6 +465,35 @@ func TestShortSentEntities_FallsBackToSubmitted(t *testing.T) {
 	}
 }
 
+// TestShortSentEntities_FallbackDoesNotVouchForCustomEmoji pins the one
+// kind left out of that fallback. Telegram drops a custom emoji it will
+// not apply instead of refusing the send, so a silent echo is no evidence
+// that the submitted ones landed.
+func TestShortSentEntities_FallbackDoesNotVouchForCustomEmoji(t *testing.T) {
+	submitted := []tg.MessageEntityClass{
+		&tg.MessageEntityBold{Offset: 0, Length: 4},
+		&tg.MessageEntityCustomEmoji{Offset: 5, Length: 2, DocumentID: 7},
+	}
+
+	got := messageFromUpdate(&tg.UpdateShortSentMessage{ID: 1, Date: 100}, InputPeer{}, 0, submitted)
+	if got == nil || len(got.Entities) != 1 || got.Entities[0].Type != EntityTypeBold {
+		t.Errorf("a silent short echo must report the bold alone, got %+v", got)
+	}
+
+	if len(submitted) != 2 {
+		t.Errorf("the fallback changed the submitted set: %v", submitted)
+	}
+
+	// An echo that carries the custom emoji is the server saying it kept it.
+	echoed := &tg.UpdateShortSentMessage{ID: 1, Date: 100}
+	echoed.SetEntities(submitted)
+
+	got = messageFromUpdate(echoed, InputPeer{}, 0, submitted)
+	if got == nil || len(got.Entities) != 2 {
+		t.Errorf("an echoed custom emoji must be reported, got %+v", got)
+	}
+}
+
 // TestMessageFromUpdate_FullEchoZeroIsAuthoritative pins the scope of
 // that fallback: on the full-updates path the server sends its own
 // message, so a zero there means the server applied no entities — the

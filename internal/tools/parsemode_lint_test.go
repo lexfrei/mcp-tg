@@ -129,3 +129,68 @@ func TestValidatePlainText_Matrix(t *testing.T) {
 		}
 	}
 }
+
+// A custom emoji whose id is not a document id is refused before any
+// request, in each of the four text tools: the parser would otherwise
+// send the placeholder alone and nothing would say why.
+func TestTextTools_CommonmarkRejectsABadCustomEmojiID(t *testing.T) {
+	bad := "done ![\U0001F916](tg://emoji?id=not-a-number)"
+	ctx := context.Background()
+
+	_, _, sendErr := NewMessagesSendHandler(&mockClient{})(ctx, nil, MessagesSendParams{
+		Peer: "@chat", Text: bad, ParseMode: "commonmark",
+	})
+	_, _, editErr := NewMessagesEditHandler(&mockClient{})(ctx, nil, MessagesEditParams{
+		Peer: "@chat", MessageID: 5, Text: bad, ParseMode: "commonmark",
+	})
+	_, _, fileErr := NewMessagesSendFileHandler(&mockClient{}, nil)(ctx, emptyToolRequest(), MessagesSendFileParams{
+		Peer: "@chat", Path: "/tmp/f", Caption: &bad, ParseMode: "commonmark",
+	})
+	_, _, albumErr := NewMediaSendAlbumHandler(&mockClient{}, nil)(ctx, emptyToolRequest(), MediaSendAlbumParams{
+		Peer: "@chat", Paths: []string{"/tmp/a"}, Caption: &bad, ParseMode: "commonmark",
+	})
+
+	for tool, err := range map[string]error{
+		"tg_messages_send": sendErr, "tg_messages_edit": editErr,
+		"tg_messages_send_file": fileErr, "tg_media_send_album": albumErr,
+	} {
+		if !errors.Is(err, telegram.ErrCustomEmojiID) {
+			t.Errorf("%s: err = %v, want ErrCustomEmojiID", tool, err)
+		}
+
+		if !errors.Is(err, ErrValidation) {
+			t.Errorf("%s: err = %v is not marked as a validation error", tool, err)
+		}
+	}
+}
+
+// A placeholder that is a description rather than an emoji would be sent
+// as that word alone: Telegram drops the custom emoji without an error.
+func TestMessagesSendHandler_CommonmarkRejectsAWordAsCustomEmojiPlaceholder(t *testing.T) {
+	_, _, err := NewMessagesSendHandler(&mockClient{})(context.Background(), nil, MessagesSendParams{
+		Peer: "@chat", Text: "done ![robot](tg://emoji?id=5384247740446315685)", ParseMode: "commonmark",
+	})
+	if !errors.Is(err, telegram.ErrCustomEmojiPlaceholder) || !errors.Is(err, ErrValidation) {
+		t.Errorf("err = %v, want a validation error wrapping ErrCustomEmojiPlaceholder", err)
+	}
+}
+
+func TestMessagesSendHandler_CommonmarkAcceptsACustomEmoji(t *testing.T) {
+	mock := &mockClient{peer: telegram.InputPeer{Type: telegram.PeerUser, ID: 1}}
+
+	_, _, err := NewMessagesSendHandler(mock)(context.Background(), nil, MessagesSendParams{
+		Peer: "@chat", Text: "done ![\U0001F916](tg://emoji?id=5384247740446315685)", ParseMode: "commonmark",
+	})
+	if err != nil {
+		t.Fatalf("a well-formed custom emoji must pass, got: %v", err)
+	}
+}
+
+func TestMessagesSendHandler_PlainLintCatchesACustomEmoji(t *testing.T) {
+	_, _, err := NewMessagesSendHandler(&mockClient{})(context.Background(), nil, MessagesSendParams{
+		Peer: "@chat", Text: "done![\U0001F916](tg://emoji?id=5384247740446315685)", ParseMode: "plain",
+	})
+	if !errors.Is(err, ErrPlainLooksLikeMarkdown) {
+		t.Errorf("err = %v, want ErrPlainLooksLikeMarkdown", err)
+	}
+}

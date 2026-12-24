@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"mime"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -946,7 +947,8 @@ func echoOrSubmitted(msg *Message, id int, submitted []tg.MessageEntityClass) *M
 // safe because Telegram rejects malformed entities outright
 // (ENTITY_BOUND_INVALID and friends) instead of dropping them silently,
 // so a request that returned successfully applied every entity it
-// carried.
+// carried. Custom emoji are the exception and are left out of the
+// fallback — see withoutCustomEmoji.
 //
 // The fallback is deliberately scoped to THIS shape. On the full-updates
 // path the server sends back its own message, and a zero there is a real
@@ -957,7 +959,22 @@ func shortSentEntities(upd *tg.UpdateShortSentMessage, submitted []tg.MessageEnt
 		return echoed
 	}
 
-	return ConvertEntities(submitted)
+	return ConvertEntities(withoutCustomEmoji(submitted))
+}
+
+// withoutCustomEmoji drops the one entity kind the fallback above cannot
+// vouch for. Telegram does not reject a custom emoji it will not apply:
+// on a live account one whose placeholder was not a single emoji came
+// back as bare text from a send that succeeded. So an echo that carries
+// no entities says nothing about the custom emoji the request submitted,
+// and counting them would report as applied what the server may have
+// removed.
+func withoutCustomEmoji(entities []tg.MessageEntityClass) []tg.MessageEntityClass {
+	return slices.DeleteFunc(slices.Clone(entities), func(ent tg.MessageEntityClass) bool {
+		_, isCustomEmoji := ent.(*tg.MessageEntityCustomEmoji)
+
+		return isCustomEmoji
+	})
 }
 
 func messagesFromUpdates(result tg.UpdatesClass, peer InputPeer, randIDs ...int64) []Message {

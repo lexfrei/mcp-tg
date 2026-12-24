@@ -1,6 +1,7 @@
 package telegram
 
 import (
+	"strconv"
 	"strings"
 	"unicode/utf16"
 
@@ -162,8 +163,8 @@ func toTelegramEntities(
 }
 
 // convertEntity maps a rawEntity to the corresponding tg entity type.
-//
-//nolint:cyclop // switch over entity kinds is inherently branchy but straightforward.
+// Kinds that carry nothing but a range are handled here; the ones with a
+// URL, a language or a document id go through convertEntityWithExtra.
 func convertEntity(ent rawEntity) tg.MessageEntityClass {
 	switch ent.kind {
 	case EntityTypeBold:
@@ -178,11 +179,6 @@ func convertEntity(ent rawEntity) tg.MessageEntityClass {
 		return &tg.MessageEntityCode{
 			Offset: ent.start, Length: ent.length,
 		}
-	case EntityTypePre:
-		return &tg.MessageEntityPre{
-			Offset: ent.start, Length: ent.length,
-			Language: ent.extra,
-		}
 	case EntityTypeStrike:
 		return &tg.MessageEntityStrike{
 			Offset: ent.start, Length: ent.length,
@@ -195,16 +191,46 @@ func convertEntity(ent rawEntity) tg.MessageEntityClass {
 		return &tg.MessageEntitySpoiler{
 			Offset: ent.start, Length: ent.length,
 		}
-	case EntityTypeTextURL, kindAutolink:
-		return &tg.MessageEntityTextURL{
-			Offset: ent.start, Length: ent.length,
-			URL: ent.extra,
-		}
 	case EntityTypeBlockquote:
 		return &tg.MessageEntityBlockquote{
 			Offset: ent.start, Length: ent.length,
 		}
 	default:
+		return convertEntityWithExtra(ent)
+	}
+}
+
+// convertEntityWithExtra maps the kinds whose entity carries metadata
+// beyond its range. An unknown kind converts to no entity.
+func convertEntityWithExtra(ent rawEntity) tg.MessageEntityClass {
+	switch ent.kind {
+	case EntityTypePre:
+		return &tg.MessageEntityPre{
+			Offset: ent.start, Length: ent.length,
+			Language: ent.extra,
+		}
+	case EntityTypeTextURL, kindAutolink:
+		return &tg.MessageEntityTextURL{
+			Offset: ent.start, Length: ent.length,
+			URL: ent.extra,
+		}
+	case EntityTypeCustomEmoji:
+		return customEmojiEntity(ent)
+	default:
 		return nil
+	}
+}
+
+// customEmojiEntity builds the entity for a parsed custom emoji. The id
+// was checked by isCustomEmojiID when the entity was parsed.
+func customEmojiEntity(ent rawEntity) tg.MessageEntityClass {
+	documentID, err := strconv.ParseInt(ent.extra, 10, 64)
+	if err != nil {
+		return nil
+	}
+
+	return &tg.MessageEntityCustomEmoji{
+		Offset: ent.start, Length: ent.length,
+		DocumentID: documentID,
 	}
 }

@@ -45,18 +45,22 @@ func NewStickersSearchHandler(client telegram.Client) mcp.ToolHandlerFor[Sticker
 				telegramErr("failed to search sticker sets", err)
 		}
 
-		var buf strings.Builder
-
-		for _, set := range sets {
-			fmt.Fprintf(&buf, "[%s] %s (%d stickers)\n", set.Name, set.Title, set.Count)
-		}
-
 		return nil, StickersSearchResult{
 			Count:  len(sets),
 			Sets:   stickerSetsToItems(sets),
-			Output: buf.String(),
+			Output: formatStickerSets(sets),
 		}, nil
 	}
+}
+
+func formatStickerSets(sets []telegram.StickerSet) string {
+	var buf strings.Builder
+
+	for _, set := range sets {
+		fmt.Fprintf(&buf, "[%s] %s (%d stickers)\n", set.Name, set.Title, set.Count)
+	}
+
+	return buf.String()
 }
 
 // stickerKindEnum locks a tool's type schema property to the known kinds.

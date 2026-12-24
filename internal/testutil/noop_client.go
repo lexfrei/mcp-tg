@@ -203,6 +203,10 @@ func (NoopClient) SearchStickerSets(_ context.Context, _ telegram.StickerKind, _
 	return nil, nil
 }
 
+func (NoopClient) ListStickerSets(_ context.Context, _ telegram.StickerKind, _ bool) ([]telegram.StickerSet, error) {
+	return nil, nil
+}
+
 func (NoopClient) GetStickerSet(_ context.Context, _ string) (*telegram.StickerSetFull, error) {
 	return &telegram.StickerSetFull{}, nil
 }

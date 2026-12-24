@@ -80,3 +80,45 @@ func TestStickersSearch_RejectsAnUnknownType(t *testing.T) {
 		t.Errorf("error = %v, want ErrInvalidStickerType", err)
 	}
 }
+
+func TestStickersListSets_PassesTypeAndSource(t *testing.T) {
+	for name, tc := range map[string]struct {
+		params   StickersListSetsParams
+		kind     telegram.StickerKind
+		featured bool
+	}{
+		"defaults": {StickersListSetsParams{}, telegram.StickerKindSticker, false},
+		"featured emoji": {
+			StickersListSetsParams{Type: "custom_emoji", Source: "featured"}, telegram.StickerKindCustomEmoji, true,
+		},
+		"installed": {StickersListSetsParams{Source: "installed"}, telegram.StickerKindSticker, false},
+	} {
+		mock := &mockClient{sets: []telegram.StickerSet{{ID: 9, Title: "Mascot", Name: "mascot", Count: 5}}}
+
+		_, result, err := NewStickersListSetsHandler(mock)(context.Background(), nil, tc.params)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+
+		if mock.lastStickerKind != tc.kind || mock.lastStickerFeatured != tc.featured {
+			t.Errorf("%s: listed %q, featured %v", name, mock.lastStickerKind, mock.lastStickerFeatured)
+		}
+
+		if result.Count != 1 || result.Sets[0] != (StickerSetItem{Name: "mascot", Title: "Mascot", Count: 5}) ||
+			result.Output != "[mascot] Mascot (5 stickers)\n" {
+			t.Errorf("%s: result = %+v", name, result)
+		}
+	}
+}
+
+func TestStickersListSets_RejectsUnknownValues(t *testing.T) {
+	for want, params := range map[error]StickersListSetsParams{
+		ErrInvalidStickerType:   {Type: "masks"},
+		ErrInvalidStickerSource: {Source: "archived"},
+	} {
+		_, _, err := NewStickersListSetsHandler(&mockClient{})(context.Background(), nil, params)
+		if !errors.Is(err, want) || !errors.Is(err, ErrValidation) {
+			t.Errorf("params %+v: error = %v, want %v", params, err, want)
+		}
+	}
+}

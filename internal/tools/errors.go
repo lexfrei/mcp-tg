@@ -124,6 +124,9 @@ var ErrInvalidStickerFileID = errors.New(
 // ErrInvalidStickerType is returned for an unknown sticker set type.
 var ErrInvalidStickerType = errors.New("type must be stickers or custom_emoji")
 
+// ErrInvalidStickerSource is returned for an unknown sticker set source.
+var ErrInvalidStickerSource = errors.New("source must be installed or featured")
+
 // ErrEmojiRequired is returned when an emoji parameter is missing.
 var ErrEmojiRequired = errors.New("emoji is required")
 

@@ -2,7 +2,7 @@
 
 ## What is this
 
-MCP server for Telegram Client API (MTProto, not Bot API). Uses gotd/td for protocol, exposes 113 tools + resources + prompts via MCP.
+MCP server for Telegram Client API (MTProto, not Bot API). Uses gotd/td for protocol, exposes 114 tools + resources + prompts via MCP.
 
 ## Build & Test
 
@@ -99,7 +99,7 @@ internal/telegram/           Telegram abstraction layer
   group_admin.go             Bans, invite preview/join, supergroup upgrade, forum toggle, topic delete, admin log, chat photo removal, public username
   subscriptions.go           SubscriptionBroker: routes new-message updates to watching resource URIs (ResourceUpdater sink) and wakes tg_messages_wait listeners
   peer_allowlist.go          PeerAllowlist: Client decorator enforcing TELEGRAM_ALLOWED_PEERS
-internal/tools/              MCP tool handlers (113 tools)
+internal/tools/              MCP tool handlers (114 tools)
   annotations.go             Tool annotation helpers (readOnly, idempotent, write, destructive)
   errors.go                  Error sentinels
   helpers.go                 Shared helpers (deref, FormatPeer, formatPeerRef, formatUserName, peerLabel)
@@ -139,7 +139,7 @@ internal/testutil/           NoopClient for registration tests
 
 ### Tool annotations
 
-- `readOnlyAnnotations()` — tools that only read data (47 tools)
+- `readOnlyAnnotations()` — tools that only read data (48 tools)
 - `idempotentAnnotations()` — tools that modify state but are safe to retry (34 tools)
 - `writeAnnotations()` — tools that create new entities, not idempotent (17 tools)
 - `destructiveAnnotations()` — tools that delete/remove things (15 tools)
@@ -402,6 +402,10 @@ Also verified: a channel that is the chat default reacts as itself, and `message
 `inputDocument` needs id + access hash + file reference. Only the id is public and stable; the other two arrive with `messages.getStickerSet` and cannot be derived. `GetStickerSet` therefore seeds `StickerCache`, and `SendSticker` looks the document up there, failing with `ErrStickerNotCached` before the RPC when it is absent. Sending a bare id (which is what the code did until this cache existed) answers `MEDIA_EMPTY` on every call. Same shape as the send-as peer cache: read the listing tool once, then the id works.
 
 **`stickerFileId` is a string, and must stay one.** A sticker document id needs 63 bits and a `float64` mantissa holds 53, so the id cannot travel as a JSON number through anything that parses numbers as `float64`. go-sdk v1.6.1 did: `mcp/tool.go` unmarshalled the arguments into `map[string]any` to apply defaults, and `5181593617004757506` reached the wrapper as `5181593617004758000`. Since v1.9.0 the SDK decodes the arguments with `UseNumber` and hands that id over intact, so the server no longer rounds. A client that parses JSON numbers as `float64` (JavaScript's `JSON.parse`) still does, before the request leaves, and a rounded id is still a valid `int64`, so nothing here could tell. Any tool parameter above 2^53 must be a decimal string for that reason. Telegram user IDs are well under the limit and are safe as numbers.
+
+### Finding sticker sets and custom emoji (`sticker_sets.go`)
+
+Telegram keeps stickers and custom emoji apart by METHOD: each listing and each set search exists twice, and asking the wrong one finds nothing of the other kind. `StickerKind` picks the method and is the `type` parameter of the tools. The listings send hash 0, so a "not modified" answer is an error rather than an empty list. `PeerAllowlist` passes these methods through because a sticker set is not a peer, and the tools do not surface `StickerSet.ID`: third-party tools read the owner's user ID out of its upper 32 bits (Telegram documents no such thing), and that would name a person the caller never asked about.
 
 ### Telegram protocol details
 

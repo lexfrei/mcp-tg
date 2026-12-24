@@ -2936,10 +2936,12 @@ func (w *Wrapper) paginateWarmDialogs(ctx context.Context) (bool, error) {
 
 // warmFolder paginates one peer folder into the cache. It succeeds (nil)
 // only when the folder is scanned to exhaustion — the server returns a
-// complete *tg.MessagesDialogs or a page yields no cursor. Every other
-// exit is an error: a page fetch that fails, or the safety bound reached
-// with the folder still not exhausted (ErrDialogScanLimit), both leave the
-// scan incomplete, and only a completed scan may latch the throttle —
+// complete *tg.MessagesDialogs, or a page shorter than asked for with no
+// place to go on from. Every other exit is an error: a page fetch that
+// fails, a full page with no such place (ErrDialogScanStalled), or the
+// safety bound reached with the folder still not exhausted
+// (ErrDialogScanLimit) leaves the scan incomplete, and only a completed
+// scan may latch the throttle —
 // otherwise a partial view of the dialog list would be treated as the
 // whole one for the rest of the window. Peers cached by earlier pages
 // still help; ResolvePeer consults the cache either way.
@@ -2960,11 +2962,7 @@ func (w *Wrapper) warmFolder(ctx context.Context, folderID int) error {
 			return nil
 		}
 
-		next, ok := w.nextDialogOffset(slice)
-		if !ok {
-			return nil
-		}
-
+		next := w.lastDialogPlace(slice)
 		if next.pinned && cursor.date == 0 {
 			_, err = w.pinnedDialogs(ctx, archived)
 			if err != nil {
@@ -2974,10 +2972,33 @@ func (w *Wrapper) warmFolder(ctx context.Context, folderID int) error {
 			next = afterPinned()
 		}
 
-		cursor = next
+		if next.advancesFrom(cursor) {
+			cursor = next
+
+			continue
+		}
+
+		if len(slice.Dialogs) < warmDialogsPageLimit {
+			return nil
+		}
+
+		return errors.Wrapf(ErrDialogScanStalled, "folder %d", folderID)
 	}
 
 	return errors.Wrapf(ErrDialogScanLimit, "folder %d", folderID)
+}
+
+// lastDialogPlace returns the offset of the last dialog on the page that is
+// dated or pinned, or a zero one. The next page repeats the dialogs after it.
+func (w *Wrapper) lastDialogPlace(slice *tg.MessagesDialogsSlice) dialogOffset {
+	for end := len(slice.Dialogs); end > 0; end-- {
+		offset, ok := w.nextDialogOffset(&tg.MessagesDialogsSlice{Dialogs: slice.Dialogs[:end], Messages: slice.Messages})
+		if ok && (offset.date != 0 || offset.pinned) {
+			return offset
+		}
+	}
+
+	return dialogOffset{}
 }
 
 type dialogOffset struct {
@@ -2991,8 +3012,7 @@ type dialogOffset struct {
 	pinned bool
 }
 
-// advancesFrom reports whether next is a place in the list to page from, and
-// another one than cursor.
+// advancesFrom reports whether next can be paged from and differs from cursor.
 func (next dialogOffset) advancesFrom(cursor dialogOffset) bool {
 	if next.date == 0 || next.pinned {
 		return false

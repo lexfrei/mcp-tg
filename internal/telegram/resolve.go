@@ -31,6 +31,10 @@ var ErrPeerNotFound = errors.New("peer not found")
 // the next scan for the throttle window.
 var ErrDialogScanLimit = errors.New("dialog list is larger than the numeric-ID resolver scans")
 
+// ErrDialogScanStalled marks a dialog warm that met a full page with no dialog
+// to page from. Like ErrDialogScanLimit it never reaches a caller.
+var ErrDialogScanStalled = errors.New("a full page of the dialog list has no dated dialog to continue from")
+
 // ErrDialogCursorLost is returned for a dialog-list cursor of a peer
 // alone whose chat is not pinned any more.
 var ErrDialogCursorLost = errors.New(

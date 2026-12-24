@@ -2,6 +2,7 @@ package tools
 
 import (
 	"context"
+	"slices"
 
 	"github.com/cockroachdb/errors"
 	"github.com/lexfrei/mcp-tg/v2/internal/telegram"
@@ -13,10 +14,13 @@ type MessagesListParams struct {
 	Peer           string `json:"peer"                     jsonschema:"@username, t.me/ link, or numeric ID"`
 	TopicID        *int   `json:"topicId,omitempty"        jsonschema:"Forum topic or thread root (e.g. a channel post) to read"`
 	Limit          *int   `json:"limit,omitempty"          jsonschema:"Max messages; pages internally beyond 100, max 1000 (default 100)"`
-	OffsetID       *int   `json:"offsetId,omitempty"       jsonschema:"Message ID to start from"`
+	OffsetID       *int   `json:"offsetId,omitempty"       jsonschema:"Message ID to start from; to continue, pass nextOffsetId, drop toDate"`
 	FromDate       *int   `json:"fromDate,omitempty"       jsonschema:"Only messages at or after this unix timestamp; still capped at limit"`
 	ToDate         *int   `json:"toDate,omitempty"         jsonschema:"Start from the newest message at or before this unix timestamp"`
 	Type           string `json:"type,omitempty"           jsonschema:"Optional message type filter"`
+	OnlyReplies    *bool  `json:"onlyReplies,omitempty"    jsonschema:"Only messages that carry replyTo (default false)"`
+	RepliesTo      *int   `json:"repliesTo,omitempty"      jsonschema:"Only direct replies to this message ID"`
+	ReplyChain     *int   `json:"replyChain,omitempty"     jsonschema:"Read this message and the chain it answers (limit: default 20, max 50)"`
 	IncludeService *bool  `json:"includeService,omitempty" jsonschema:"Also return service messages: joins, pins, calls... (default false)"`
 	Format         string `json:"format,omitempty"         jsonschema:"Output shape: full (default), json (messages only), text (output only)"`
 	ResolveReplies *bool  `json:"resolveReplies,omitempty" jsonschema:"Fetch reply parent text (default false; one call per 200 unseen)"`
@@ -27,6 +31,7 @@ type MessagesListResult struct {
 	Count        int               `json:"count"`
 	Total        int               `json:"total"`
 	HasMore      bool              `json:"hasMore"`
+	NextOffsetID int               `json:"nextOffsetId,omitempty"`
 	Participants []ParticipantItem `json:"participants,omitempty"`
 	Messages     []MessageItem     `json:"messages,omitempty"`
 	Output       string            `json:"output,omitempty"`
@@ -96,15 +101,23 @@ func validateMessagesListParams(params *MessagesListParams) error {
 		return ErrNegativeTopicID
 	}
 
-	return nil
+	if deref(params.RepliesTo) < 0 || deref(params.ReplyChain) < 0 {
+		return ErrNegativeReplyTarget
+	}
+
+	return validateReplyChain(params)
 }
 
 func fetchMessages(
 	ctx context.Context, client telegram.Client,
 	peer telegram.InputPeer, params *MessagesListParams,
 ) (MessagesListResult, []telegram.Message, error) {
-	if params.Type != "" {
-		return fetchMessagesByType(ctx, client, peer, params)
+	if deref(params.ReplyChain) != 0 {
+		return fetchReplyChain(ctx, client, peer, params)
+	}
+
+	if params.filtersHistory() {
+		return fetchFilteredMessages(ctx, client, peer, params)
 	}
 
 	return fetchMessagePage(ctx, client, peer, params, telegram.HistoryOpts{
@@ -140,6 +153,11 @@ func fetchMessagePage(
 		return MessagesListResult{}, nil, telegramErr("failed to get messages", err)
 	}
 
+	nextOffsetID := 0
+	if hasMore {
+		nextOffsetID = nextHistoryOffsetID(msgs)
+	}
+
 	return MessagesListResult{
 		Count: len(msgs),
 		Total: total,
@@ -147,13 +165,48 @@ func fetchMessagePage(
 		// when the scan cap stops the walk with the limit unfilled, which
 		// a len-vs-limit compare would misreport as "no more".
 		HasMore:      hasMore,
+		NextOffsetID: nextOffsetID,
 		Participants: participantsFromMessages(msgs),
 		Messages:     messagesToItems(msgs),
 		Output:       formatMessages(msgs),
 	}, msgs, nil
 }
 
-const maxTypeFilterScan = 5000
+// maxFilterScan bounds how many messages, service ones included, a filtered
+// read scans in one call.
+const maxFilterScan = 5000
+
+// filtersHistory reports whether the caller asked for a filter Telegram does
+// not apply, so matches have to be picked out of the history here.
+func (params *MessagesListParams) filtersHistory() bool {
+	return params.Type != "" || deref(params.OnlyReplies) || deref(params.RepliesTo) != 0
+}
+
+// keeps reports whether msg passes every filter the caller set.
+func (params *MessagesListParams) keeps(msg *telegram.Message) bool {
+	msgType := messageTypeOrText(msg.Type)
+
+	if params.Type != "" && msgType != params.Type {
+		return false
+	}
+
+	if params.Type == "" && msgType == telegram.MessageTypeService && !deref(params.IncludeService) {
+		return false
+	}
+
+	if target := deref(params.RepliesTo); target != 0 && !isDirectReply(msg, target) {
+		return false
+	}
+
+	return !deref(params.OnlyReplies) || msg.ReplyTo != nil
+}
+
+// isDirectReply reports whether msg answers message target of its own chat. The
+// chat is the message's, not the one being read: a channel post's comments live
+// in the discussion group.
+func isDirectReply(msg *telegram.Message, target int) bool {
+	return msg.ReplyTo != nil && msg.ReplyTo.MessageID == target && !isCrossChatReply(msg.ReplyTo, msg.PeerID)
+}
 
 // maxMessagesListLimit caps how many messages a single tg_messages_list
 // call fetches. Requests above one server page are paged internally, so
@@ -174,12 +227,12 @@ func validateMessagesListLimit(limit int) error {
 	return nil
 }
 
-func fetchMessagesByType(
+func fetchFilteredMessages(
 	ctx context.Context, client telegram.Client,
 	peer telegram.InputPeer, params *MessagesListParams,
 ) (MessagesListResult, []telegram.Message, error) {
 	effectiveLimit := messageListEffectiveLimit(deref(params.Limit))
-	state := newMessageTypeFilterState(deref(params.OffsetID))
+	state := newMessageFilterState(deref(params.OffsetID))
 
 	for state.shouldFetch(effectiveLimit) {
 		// offset_date anchors the first page only; later pages advance
@@ -190,12 +243,12 @@ func fetchMessagesByType(
 			offsetDate = deref(params.ToDate)
 		}
 
-		page, err := fetchMessageTypeFilterPage(ctx, client, peer, params, state.offsetID, offsetDate)
+		page, err := fetchMessageFilterPage(ctx, client, peer, params, state.offsetID, offsetDate)
 		if err != nil {
 			return MessagesListResult{}, nil, telegramErr("failed to get messages", err)
 		}
 
-		state.applyPage(page, params.Type, effectiveLimit)
+		state.applyPage(page, params.keeps, effectiveLimit)
 
 		if !page.hasNext(state.offsetID) {
 			break
@@ -204,19 +257,18 @@ func fetchMessagesByType(
 		state.offsetID = page.nextOffsetID
 	}
 
-	state.applyScanLimit(effectiveLimit)
-
 	return MessagesListResult{
 		Count:        len(state.filtered),
 		Total:        state.total,
 		HasMore:      state.hasMore,
+		NextOffsetID: state.resumeOffsetID(effectiveLimit),
 		Participants: participantsFromMessages(state.filtered),
 		Messages:     messagesToItems(state.filtered),
 		Output:       formatMessages(state.filtered),
 	}, state.filtered, nil
 }
 
-type messageTypeFilterState struct {
+type messageFilterState struct {
 	filtered []telegram.Message
 	total    int
 	scanned  int
@@ -224,23 +276,19 @@ type messageTypeFilterState struct {
 	offsetID int
 }
 
-func newMessageTypeFilterState(offsetID int) messageTypeFilterState {
-	return messageTypeFilterState{offsetID: offsetID}
+func newMessageFilterState(offsetID int) messageFilterState {
+	return messageFilterState{offsetID: offsetID}
 }
 
-func (state *messageTypeFilterState) shouldFetch(effectiveLimit int) bool {
-	return len(state.filtered) < effectiveLimit && state.scanned < maxTypeFilterScan
+func (state *messageFilterState) shouldFetch(effectiveLimit int) bool {
+	return len(state.filtered) < effectiveLimit && state.scanned < maxFilterScan
 }
 
-func (state *messageTypeFilterState) applyPage(page messageTypeFilterPage, messageType string, effectiveLimit int) {
+func (state *messageFilterState) applyPage(
+	page messageFilterPage, keeps func(*telegram.Message) bool, effectiveLimit int,
+) {
 	if state.total == 0 {
 		state.total = page.total
-	}
-
-	if len(page.messages) == 0 {
-		state.hasMore = false
-
-		return
 	}
 
 	state.scanned += len(page.messages)
@@ -248,97 +296,106 @@ func (state *messageTypeFilterState) applyPage(page messageTypeFilterPage, messa
 
 	for idx := range page.messages {
 		msg := &page.messages[idx]
-		if messageTypeOrText(msg.Type) != messageType {
+		if !keeps(msg) {
 			continue
 		}
 
-		state.filtered = append(state.filtered, *msg)
 		if len(state.filtered) >= effectiveLimit {
+			state.hasMore = true
+
 			return
 		}
+
+		state.filtered = append(state.filtered, *msg)
 	}
 }
 
-func (state *messageTypeFilterState) applyScanLimit(effectiveLimit int) {
-	if state.scanned >= maxTypeFilterScan && len(state.filtered) < effectiveLimit {
-		state.hasMore = true
+// resumeOffsetID is where the next call goes on from. A scan that filled the
+// limit may have left matches behind in its last page, so it resumes after the
+// last match returned; one that stopped short resumes after everything it read.
+func (state *messageFilterState) resumeOffsetID(effectiveLimit int) int {
+	if !state.hasMore {
+		return 0
 	}
+
+	if len(state.filtered) >= effectiveLimit {
+		return nextHistoryOffsetID(state.filtered)
+	}
+
+	return state.offsetID
 }
 
-type messageTypeFilterPage struct {
+type messageFilterPage struct {
 	messages     []telegram.Message
 	total        int
 	hasMore      bool
 	nextOffsetID int
 }
 
-func fetchMessageTypeFilterPage(
+func fetchMessageFilterPage(
 	ctx context.Context,
 	client telegram.Client,
 	peer telegram.InputPeer,
 	params *MessagesListParams,
 	offsetID int,
 	offsetDate int,
-) (messageTypeFilterPage, error) {
-	// Bound each call to one VISIBLE page (DefaultLimit=100), not
-	// effectiveLimit: the outer loop drives its own pagination and counts
-	// filtered matches against effectiveLimit, so a larger Limit here
-	// would page far beyond one outer step against GetHistory's internal
-	// pager. This is "one visible page per call", NOT literally one server
-	// page — GetHistory may itself issue several server RPCs to fill 100
-	// visible messages in a service-message-heavy chat (bounded by
-	// maxHistoryScan). Do NOT set SinglePage to make that literal: it would
-	// break the outer loop's hasMorePage(visible, 100) signal when service
-	// messages thin a page. The fromDate floor rides every page;
-	// offset_date only the first.
+) (messageFilterPage, error) {
+	// Each call is bounded to one page (DefaultLimit), not effectiveLimit:
+	// the outer loop drives its own pagination and counts matches against
+	// effectiveLimit, so a larger Limit here would page far beyond one
+	// outer step against GetHistory's internal pager. Service messages are
+	// always read and dropped by the filter: left out by the pager, a
+	// stretch of them would hand back a page with no cursor to go on from.
+	// The fromDate floor rides every page; offset_date only the first.
 	opts := telegram.HistoryOpts{
 		Limit:      telegram.DefaultLimit,
 		OffsetID:   offsetID,
 		OffsetDate: offsetDate,
 		MinDate:    deref(params.FromDate),
 
-		IncludeService: params.Type == telegram.MessageTypeService,
+		IncludeService: true,
 	}
 
-	msgs, total, err := getMessageHistoryPage(ctx, client, peer, deref(params.TopicID), opts)
+	msgs, total, hasMore, err := getMessageHistoryPage(ctx, client, peer, deref(params.TopicID), opts)
 	if err != nil {
-		return messageTypeFilterPage{}, err
+		return messageFilterPage{}, err
 	}
 
-	return messageTypeFilterPage{
+	// A reply is always newer than the message it answers, so nothing at or
+	// below the target can match.
+	target := deref(params.RepliesTo)
+
+	reached := slices.IndexFunc(msgs, func(msg telegram.Message) bool { return msg.ID <= target })
+	if reached >= 0 {
+		msgs, hasMore = msgs[:reached], false
+	}
+
+	return messageFilterPage{
 		messages:     msgs,
 		total:        total,
-		hasMore:      hasMorePage(len(msgs), opts.Limit),
+		hasMore:      hasMore,
 		nextOffsetID: nextHistoryOffsetID(msgs),
 	}, nil
 }
 
-func (p messageTypeFilterPage) hasNext(currentOffsetID int) bool {
+func (p messageFilterPage) hasNext(currentOffsetID int) bool {
 	return p.hasMore && p.nextOffsetID != 0 && p.nextOffsetID != currentOffsetID
 }
 
+//nolint:gocritic // unnamedResult: a named (msgs, total, hasMore, err) tuple adds no clarity.
 func getMessageHistoryPage(
 	ctx context.Context, client telegram.Client,
 	peer telegram.InputPeer, topicID int, opts telegram.HistoryOpts,
-) ([]telegram.Message, int, error) {
-	// The type-filter path drives its own outer scan loop and derives
-	// hasMore from maxTypeFilterScan (applyScanLimit), so the wrapper's
-	// per-call hasMore is not used here.
+) ([]telegram.Message, int, bool, error) {
 	if topicID > 0 {
-		msgs, total, _, err := client.GetTopicMessages(ctx, peer, topicID, opts)
-		if err != nil {
-			return nil, 0, errors.Wrap(err, "getting topic messages")
-		}
+		msgs, total, hasMore, err := client.GetTopicMessages(ctx, peer, topicID, opts)
 
-		return msgs, total, nil
+		return msgs, total, hasMore, errors.Wrap(err, "getting topic messages")
 	}
 
-	msgs, total, _, err := client.GetHistory(ctx, peer, opts)
-	if err != nil {
-		return nil, 0, errors.Wrap(err, "getting message history")
-	}
+	msgs, total, hasMore, err := client.GetHistory(ctx, peer, opts)
 
-	return msgs, total, nil
+	return msgs, total, hasMore, errors.Wrap(err, "getting message history")
 }
 
 func messageListEffectiveLimit(requestedLimit int) int {
@@ -370,7 +427,7 @@ func nextHistoryOffsetID(msgs []telegram.Message) int {
 func MessagesListTool() *mcp.Tool {
 	return &mcp.Tool{
 		Name:        "tg_messages_list",
-		Description: "List messages in a Telegram chat",
+		Description: "List messages in a Telegram chat, only the replies among them, or the reply chain above one message",
 		InputSchema: inputSchemaWithEnum[MessagesListParams]("format", formatEnum()),
 		Annotations: readOnlyAnnotations(),
 	}

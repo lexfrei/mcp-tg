@@ -136,6 +136,15 @@ var ErrTopicIDRequired = errors.New("topic ID is required")
 // ErrNegativeTopicID is returned when topicId is negative.
 var ErrNegativeTopicID = errors.New("topicId must not be negative")
 
+// ErrNegativeReplyTarget is returned when repliesTo or replyChain is negative.
+var ErrNegativeReplyTarget = errors.New("repliesTo and replyChain must not be negative")
+
+// ErrReplyChainCombined is returned when replyChain comes with a parameter that
+// selects messages from the history.
+var ErrReplyChainCombined = errors.New(
+	"replyChain reads one chain, not the history; leave out topicId, type, onlyReplies, repliesTo, offsetId, fromDate and toDate",
+)
+
 // ErrTopicIDOnNonForum is returned when topicId is supplied for a chat
 // that is not a forum-enabled supergroup.
 var ErrTopicIDOnNonForum = errors.New(

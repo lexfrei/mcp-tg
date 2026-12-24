@@ -1247,7 +1247,7 @@ func (w *Wrapper) DownloadMedia(ctx context.Context, peer InputPeer, msgID int, 
 
 	location, fileName := extractMediaLocation(media)
 	if location == nil {
-		return "", errors.New("message has no downloadable media")
+		return "", ErrNoDownloadableMedia
 	}
 
 	mkdirErr := os.MkdirAll(outputDir, outputDirPerms)

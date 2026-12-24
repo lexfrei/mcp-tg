@@ -30,7 +30,7 @@ It is woken by the same update stream as subscriptions, and re-reads the chat ev
 
 A client that asks for completions of a `peer` argument gets up to 20 dialogs whose username or title starts with the typed text, ignoring case and a leading `@`. With nothing typed it gets the first dialogs of the list, pinned ones first. A suggestion is the chat's `@username`, or its bot-API numeric ID when it has none, because a title is not a form a `peer` argument accepts. A client that filters suggestions by the typed text may hide a numeric one; this has not been checked against a client.
 
-Suggestions come from the first 500 dialogs of the main chat list; archived chats are not suggested. The listing is reused for a minute, so a new chat can take up to a minute to appear. `hasMore` is set when more than 20 dialogs match or the listing was partial. With `TELEGRAM_ALLOWED_PEERS` set, only listed chats are suggested, and the 500 counts listed chats only, wherever they are in the list.
+Suggestions come from the first 500 dialogs of the main chat list and then the first 500 of the archive. The listing is reused for a minute, so a new chat can take up to a minute to appear. `hasMore` is set when more than 20 dialogs match, when either listing was partial, or when the archive could not be read. With `TELEGRAM_ALLOWED_PEERS` set, only listed chats are suggested, and each 500 counts listed chats only, wherever they are in the list.
 
 ## Prompts
 

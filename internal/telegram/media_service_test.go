@@ -3,7 +3,6 @@ package telegram
 import (
 	"context"
 	"os"
-	"strings"
 	"testing"
 
 	"github.com/cockroachdb/errors"
@@ -93,8 +92,8 @@ func TestMedia_ServiceMessageWithoutAPhoto(t *testing.T) {
 		}
 
 		_, err = wrapper.DownloadMedia(t.Context(), mediaPeer, 10, t.TempDir())
-		if err == nil || !strings.Contains(err.Error(), "no downloadable media") {
-			t.Errorf("%s: DownloadMedia err = %v, want no downloadable media", name, err)
+		if !errors.Is(err, ErrNoDownloadableMedia) {
+			t.Errorf("%s: DownloadMedia err = %v, want ErrNoDownloadableMedia", name, err)
 		}
 	}
 }

@@ -37,6 +37,9 @@ var ErrViewTooLarge = errors.New("image is larger than the viewing limit; downlo
 // ErrNoMedia is returned when a message carries no media at all.
 var ErrNoMedia = errors.New("message has no media")
 
+// ErrNoDownloadableMedia is returned when a message has no file to download.
+var ErrNoDownloadableMedia = errors.New("message has no downloadable media")
+
 // MediaInfo describes a message's media without downloading it.
 type MediaInfo struct {
 	Type      string  `json:"type"`

@@ -1,8 +1,10 @@
 package telegram
 
 import (
+	"regexp"
 	"strconv"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -369,33 +371,40 @@ func tryCustomEmoji(
 
 // customEmojiKind decides what a parsed custom emoji becomes: the entity,
 // or one of the two mistakes ValidateMarkdown names.
-//
-// Telegram keeps the entity only on a placeholder that is exactly one
-// emoji and silently drops it otherwise — observed on a live account, where
-// "x", a word and two emoji in a row each came back as bare text. Telling
-// one emoji from two needs Unicode's emoji tables, which the standard
-// library does not carry, so only the half that needs no table is caught:
-// no emoji is made of ASCII alone. That is also the likely mistake, an
-// image-style description where the emoji belongs.
 func customEmojiKind(alt, documentID string) string {
 	switch {
 	case !isCustomEmojiID(documentID):
 		return kindCustomEmojiBadID
-	case isASCII(alt):
+	case !maybeEmoji(alt):
 		return kindCustomEmojiBadAlt
 	default:
 		return EntityTypeCustomEmoji
 	}
 }
 
-func isASCII(s string) bool {
-	for idx := range len(s) {
-		if s[idx] >= utf8.RuneSelf {
-			return false
-		}
-	}
+// keycapEmoji matches the only emoji that contain ASCII, such as 1\uFE0F\u20E3.
+var keycapEmoji = regexp.MustCompile(`^[0-9#*]\x{FE0F}?\x{20E3}$`)
 
-	return true
+// maybeEmoji reports whether a placeholder could be exactly one emoji.
+//
+// Telegram keeps the entity only on such a placeholder and silently drops
+// it otherwise — observed on a live account, where "x", a word and two
+// emoji in a row each came back as bare text. Telling one emoji from two
+// needs Unicode's emoji tables, which the standard library does not carry,
+// so that is left to the server. What needs no table is caught: ASCII
+// (markup included), whitespace, letters and code blocks.
+func maybeEmoji(alt string) bool {
+	sent, _ := removeEscapes(alt, nil)
+
+	return keycapEmoji.MatchString(sent) || !strings.ContainsFunc(sent, neverInEmoji)
+}
+
+func neverInEmoji(char rune) bool {
+	// The information sign is an emoji and a letter by its Unicode category.
+	const informationSign = '\u2139'
+
+	return char < utf8.RuneSelf || char == preHolder || unicode.IsSpace(char) ||
+		(unicode.IsLetter(char) && char != informationSign)
 }
 
 // isCustomEmojiID reports whether s is a custom emoji document id: a

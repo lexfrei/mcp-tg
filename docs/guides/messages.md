@@ -125,7 +125,7 @@ The id is the `fileID` that `tg_stickers_get_set` lists for a custom emoji pack,
 
 The emoji between the brackets is the placeholder: what a client that cannot draw the custom emoji shows, and what a notification preview prints. The rules for it were observed on a live account (2026-12), in Saved Messages:
 
-- It must be exactly one emoji. Telegram's documentation says the entity "must wrap exactly one regular emoji", and the server enforced that silently: a letter, a word and two emoji in a row each arrived as bare text, the send succeeded, and `entitiesParsed` did not count them. A placeholder made of ASCII alone can never be an emoji, so that case is rejected before the request; telling one emoji from two is left to Telegram.
+- It must be exactly one emoji. Telegram's documentation says the entity "must wrap exactly one regular emoji", and the server enforced that silently: a letter, a word and two emoji in a row each arrived as bare text, the send succeeded, and `entitiesParsed` did not count them. A placeholder that holds a letter, a space, ASCII text or markup is therefore rejected before the request, with exceptions for the emoji that contain such characters, `ℹ️` and keycaps such as `1️⃣`. A complete `[text](url)` link between the brackets is not refused: it is sent as that link, and the characters around it as text. Telling one emoji from two is left to Telegram.
 - It does not have to be the emoji the pack assigns. The documentation asks for that one, but an unrelated emoji kept its entity.
 - An empty placeholder, `![](tg://emoji?id=…)`, is sent as `🙂`: Telegram rejects an entity of zero length.
 

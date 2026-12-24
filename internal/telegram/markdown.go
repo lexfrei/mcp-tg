@@ -57,7 +57,7 @@ var ErrCustomEmojiID = errors.New(
 )
 
 // ErrCustomEmojiPlaceholder is returned for a custom emoji whose
-// placeholder is plain ASCII text.
+// placeholder holds text or markup instead of an emoji.
 var ErrCustomEmojiPlaceholder = errors.New(
 	"custom emoji placeholder must be exactly one emoji, as in ![\U0001F642](tg://emoji?id=5384247740446315685): " +
 		"Telegram drops the custom emoji from any other text and sends that text alone",

@@ -2,6 +2,7 @@ package telegram
 
 import (
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/gotd/td/tg"
@@ -360,10 +361,16 @@ func TestValidateMarkdown_RejectsAnInvalidCustomEmojiID(t *testing.T) {
 }
 
 // Telegram keeps a custom emoji only on a single emoji and drops it from
-// anything else without an error. ASCII is the part of "anything else"
+// anything else without an error. These are the kinds of "anything else"
 // that can be told apart without emoji tables.
-func TestParseMarkdown_CustomEmoji_ASCIIPlaceholderSendsTheTextAlone(t *testing.T) {
-	for _, alt := range []string{"x", "robot", "a b", ":)", "42"} {
+func TestParseMarkdown_CustomEmoji_TextPlaceholderSendsTheTextAlone(t *testing.T) {
+	for _, alt := range []string{
+		"x", "robot", "a b", ":)", "42", "1", "*",
+		"\u0440\u043e\u0431\u043e\u0442", "\u044f", "\u65e5",
+		" " + robot + " ", robot + " ", "\u00a0" + robot, robot + "\n",
+		"**" + robot + "**", "_" + robot + "_", "`" + robot + "`", robot + "x",
+		"2" + robot, "12\uFE0F\u20E3",
+	} {
 		plain, entities := ParseMarkdown("hi " + emojiMarkup(alt, mascot))
 		if plain != "hi "+alt {
 			t.Errorf("alt %q: plain = %q", alt, plain)
@@ -377,6 +384,47 @@ func TestParseMarkdown_CustomEmoji_ASCIIPlaceholderSendsTheTextAlone(t *testing.
 		if !errors.Is(err, ErrCustomEmojiPlaceholder) {
 			t.Errorf("alt %q: ValidateMarkdown = %v, want ErrCustomEmojiPlaceholder", alt, err)
 		}
+	}
+}
+
+func TestValidateMarkdown_RejectsAFencedBlockAsPlaceholder(t *testing.T) {
+	err := ValidateMarkdown(emojiMarkup("```\n"+robot+"\n```", mascot))
+	if !errors.Is(err, ErrCustomEmojiPlaceholder) {
+		t.Errorf("ValidateMarkdown = %v, want ErrCustomEmojiPlaceholder", err)
+	}
+}
+
+// Emoji that a check for letters, ASCII or symbols could mistake for text.
+func TestValidateMarkdown_AcceptsEveryKindOfEmoji(t *testing.T) {
+	for _, alt := range []string{
+		robot, star,
+		"\u2139", "\u2139\uFE0F", // a letter by Unicode category
+		"\u24C2\uFE0F", "\u3299\uFE0F", "\u2122\uFE0F",
+		"\u203C\uFE0F", "\u3030\uFE0F", // punctuation
+		"1\uFE0F\u20E3", "#\uFE0F\u20E3", "*\uFE0F\u20E3", "1\u20E3", // keycaps
+		"\U0001F1E8\U0001F1FF",
+		"\U0001F44D\U0001F3FD",
+		"\U0001F469\u200D\U0001F469\u200D\U0001F467",
+		"\U0001F3F4\U000E0067\U000E0062\U000E0065\U000E006E\U000E0067\U000E007F",
+		`\` + robot, `\*` + "\uFE0F\u20E3", // an escape leaves the emoji itself
+	} {
+		text := "hi " + emojiMarkup(alt, mascot)
+
+		err := ValidateMarkdown(text)
+		if err != nil {
+			t.Errorf("alt %q: ValidateMarkdown = %v, want nil", alt, err)
+		}
+
+		plain, entities := ParseMarkdown(text)
+
+		emojis := customEmojis(entities)
+		if len(emojis) != 1 {
+			t.Errorf("alt %q: got %d custom emoji, want 1", alt, len(emojis))
+
+			continue
+		}
+
+		assertEmoji(t, plain, emojis[0], strings.TrimPrefix(alt, `\`), mascotID)
 	}
 }
 

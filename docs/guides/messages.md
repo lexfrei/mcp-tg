@@ -165,6 +165,8 @@ In plain mode, text or captions that look like markdown — code fences, `` `inl
 
 Every result reports `entitiesParsed` — how many FORMATTING entities the sent message carries (bold, code, `[text](url)` links, …), present even when 0. Entities Telegram detects on its own — a bare URL, an `@mention`, a `#hashtag` — are excluded, so they cannot masquerade as parsed markdown in a plain send. The self-correction recipe: if a `commonmark` send returns `entitiesParsed: 0` despite formatting in the text, the markdown did not parse — fix the text and call `tg_messages_edit` with `parseMode: "commonmark"`. The exception is a text whose only formatting is custom emoji: Telegram drops one it does not accept without an error, so a 0 there says nothing about the markup — see [Custom Emoji](#custom-emoji).
 
+A `commonmark` text or caption may hold at most 16384 characters including its markup, and a longer one is refused before it is parsed: split it into several messages. This is separate from Telegram's own limits on messages and captions, which count the text without the markup.
+
 ### Custom Emoji
 
 In `commonmark` mode a custom emoji is written the way the Bot API's MarkdownV2 writes it, as an image whose target is the emoji's document id:
@@ -187,6 +189,8 @@ The emoji between the brackets is the placeholder: what a client that cannot dra
 
 A custom emoji cannot be part of a link's text: `[![🤖](tg://emoji?id=…) docs](https://example.com)` is rejected before the request, because the Bot API's nesting rules let neither contain the other. Put the emoji before or after the link.
 
+A link to a custom emoji, the same spelling without the `!` or with the `!` escaped, is rejected too: `tg://emoji` means nothing outside an image. To show the spelling itself, escape the bracket, as in `!\[🤖](tg://emoji?id=…)`, or put it in a code span.
+
 An id that is not a positive decimal number is rejected before the request. A well-formed id that names no custom emoji fails the whole send with Telegram's `DOCUMENT_INVALID`.
 
 Telegram limits how many custom emoji one message may carry and publishes the number in its client configuration as `message_animated_emoji_max`; the example in its documentation says 100. This server does not check the limit, and what happens to a message above it was not observed.
@@ -202,5 +206,5 @@ Reactions spell a custom emoji differently, as `custom:<document_id>` — see [R
 The CommonMark subset supported via `parseMode: "commonmark"` covers most everyday formatting, but a handful of CommonMark spec features are intentionally not implemented. Each is captured as a commented-out test in `internal/telegram/markdown_audit_test.go` ready to be unblocked when work begins.
 
 - **Nested blockquotes** (`> > x`). The inner `>` is treated as literal content of the outer blockquote rather than producing a nested level. Telegram renders any depth of `>` as a single quote bar visually, so the practical loss is minor.
-- **Nested emphasis** (`**bold *italic***`). The inner italic is dropped and its asterisks are kept as literal characters. Implementing the full delimiter-run algorithm from CommonMark §6.4 would be a rewrite of the inline parser.
+- **Nested emphasis** (`**bold *italic***`). The inner italic is dropped and its asterisks are kept as literal characters. The other way round, `*a **b***` comes out as two italics, `a` and `b`, with `**` left after them. Implementing the full delimiter-run algorithm from CommonMark §6.4 would be a rewrite of the inline parser.
 - **Hard line breaks via two trailing spaces or `\`** (CommonMark §6.7). Telegram has no break entity; a plain `\n` already renders as a line break. Stripping the trailing whitespace would be silent data corruption when the user did not intend a hard break, so the parser passes both forms through unchanged.

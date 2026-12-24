@@ -2167,6 +2167,14 @@ func TestDocsCustomEmoji_ExamplesParse(t *testing.T) {
 	}
 }
 
+func TestDocsMarkdownSourceCap_MatchesTheCode(t *testing.T) {
+	want := fmt.Sprintf("may hold at most %d characters including its markup", telegram.MaxMarkdownSource)
+
+	if !strings.Contains(readDocsPage(t, docsMessagesPage), want) {
+		t.Errorf("%s does not say that a commonmark text %s", docsMessagesPage, want)
+	}
+}
+
 // customEmojiRule returns the sentence of the messages page that rule
 // matches, failing when the page no longer states it.
 func customEmojiRule(t *testing.T, rule string) []string {

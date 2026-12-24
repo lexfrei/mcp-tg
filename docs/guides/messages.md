@@ -161,6 +161,8 @@ The emoji between the brackets is the placeholder: what a client that cannot dra
 
 A custom emoji cannot be part of a link's text: `[![🤖](tg://emoji?id=…) docs](https://example.com)` is rejected before the request, because the Bot API's nesting rules let neither contain the other. Put the emoji before or after the link.
 
+A link to a custom emoji, the same spelling without the `!` or with the `!` escaped, is rejected too: `tg://emoji` means nothing outside an image. To show the spelling itself, escape the bracket, as in `!\[🤖](tg://emoji?id=…)`, or put it in a code span.
+
 An id that is not a positive decimal number is rejected before the request. A well-formed id that names no custom emoji fails the whole send with Telegram's `DOCUMENT_INVALID`.
 
 Telegram limits how many custom emoji one message may carry and publishes the number in its client configuration as `message_animated_emoji_max`; the example in its documentation says 100. This server does not check the limit, and what happens to a message above it was not observed.
@@ -174,5 +176,5 @@ Reactions spell a custom emoji differently, as `custom:<document_id>` — see [R
 The CommonMark subset supported via `parseMode: "commonmark"` covers most everyday formatting, but a handful of CommonMark spec features are intentionally not implemented. Each is captured as a commented-out test in `internal/telegram/markdown_audit_test.go` ready to be unblocked when work begins.
 
 - **Nested blockquotes** (`> > x`). The inner `>` is treated as literal content of the outer blockquote rather than producing a nested level. Telegram renders any depth of `>` as a single quote bar visually, so the practical loss is minor.
-- **Nested emphasis** (`**bold *italic***`). The inner italic is dropped and its asterisks are kept as literal characters. Implementing the full delimiter-run algorithm from CommonMark §6.4 would be a rewrite of the inline parser.
+- **Nested emphasis** (`**bold *italic***`). The inner italic is dropped and its asterisks are kept as literal characters. The other way round, `*a **b***` comes out as two italics, `a` and `b`, with `**` left after them. Implementing the full delimiter-run algorithm from CommonMark §6.4 would be a rewrite of the inline parser.
 - **Hard line breaks via two trailing spaces or `\`** (CommonMark §6.7). Telegram has no break entity; a plain `\n` already renders as a line break. Stripping the trailing whitespace would be silent data corruption when the user did not intend a hard break, so the parser passes both forms through unchanged.

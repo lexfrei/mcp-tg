@@ -87,6 +87,15 @@ func TestParseMarkdown_BracketsPairWithTheirOwnTarget(t *testing.T) {
 			"closing bracket inside an autolink", "[see <https://example.com/?q=](x)>", "[see https://example.com/?q=](x)",
 			[]string{"url[https://example.com/?q=](x)]https://example.com/?q=](x)"},
 		},
+		{
+			"no autolink from an earlier bracket", "a <b and <https://example.com>", "a <b and https://example.com",
+			[]string{"url[https://example.com]https://example.com"},
+		},
+		{
+			"no autolink across another bracket", "a<b<https://example.com>", "a<bhttps://example.com",
+			[]string{"url[https://example.com]https://example.com"},
+		},
+		{"no autolink across a space", "a <b https://example.com>", "a <b https://example.com>", nil},
 		{"link over several lines", "[a\nb](https://example.com)", "a\nb", []string{"url[a\nb]https://example.com"}},
 	}
 
@@ -158,8 +167,6 @@ func TestCustomEmojiNextToALinkIsAccepted(t *testing.T) {
 		"[INFO " + emoji + " [docs](https://example.com)",
 		"[INFO " + emoji + "] [docs](https://example.com)",
 		"[`" + emoji + "`](https://example.com)",
-		"[a [b](tg://emoji?id=5)](https://example.com)",
-		`[a \![b](tg://emoji?id=5)](https://example.com)`,
 	} {
 		err := ValidateMarkdown(input)
 		if err != nil {

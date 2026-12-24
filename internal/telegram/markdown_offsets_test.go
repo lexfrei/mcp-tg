@@ -1,8 +1,12 @@
 package telegram
 
 import (
+	"errors"
+	"math/rand/v2"
 	"slices"
+	"strings"
 	"testing"
+	"unicode/utf16"
 )
 
 func TestParseMarkdown_EntityAroundAFencedBlockCoversAllOfIt(t *testing.T) {
@@ -32,5 +36,144 @@ func TestParseMarkdown_EntityAroundAFencedBlockCoversAllOfIt(t *testing.T) {
 				t.Errorf("entities = %q, want %q", got, test.want)
 			}
 		})
+	}
+}
+
+func TestParseMarkdown_MarkupAroundNothingStaysAsWritten(t *testing.T) {
+	for _, text := range []string{
+		"a ** b", "2 ** 3", "****", "a **** b", "a __ b", "____", "a || b", "||||", "~~", "a `` b", "``code``",
+		"__init", "**bold no close", "a **", "[](https://example.com)",
+	} {
+		plain, entities := ParseMarkdown(text)
+		if plain != text || len(entities) != 0 {
+			t.Errorf("ParseMarkdown(%q) = %q with %v, want the text alone", text, plain, entities)
+		}
+	}
+}
+
+func TestParseMarkdown_UnpairedMarkerLeavesLaterMarkupAlone(t *testing.T) {
+	cases := []struct {
+		input, plain string
+		want         []string
+	}{
+		{"[a **b](https://example.com) c**", "a **b c**", []string{"url[a **b]https://example.com"}},
+		{"a ** b *c*", "a ** b c", []string{"italic[c]"}},
+		{"a `` b `c`", "a `` b c", []string{"code[c]"}},
+	}
+
+	for _, test := range cases {
+		plain, entities := ParseMarkdown(test.input)
+		if plain != test.plain {
+			t.Errorf("%q: plain = %q, want %q", test.input, plain, test.plain)
+		}
+
+		if got := describeEntities(t, plain, entities); !slices.Equal(got, test.want) {
+			t.Errorf("%q: entities = %q, want %q", test.input, got, test.want)
+		}
+	}
+}
+
+// Telegram rejects an entity of length zero, so none may leave the parser
+// whatever the input: later passes can also empty a span that held text.
+func TestParseMarkdown_RandomMarkupNeverYieldsAnEmptyEntity(t *testing.T) {
+	tokens := []string{
+		"*", "**", "_", "__", "~~", "||", "`", "```", "```\n\n```", "```\nx\n```", "~~~\n~~~",
+		"[", "]", "](", "![", "(", ")", "<", ">", "\n> ", "\n>", "> ", "\n", "\n\n    ", " ", `\`,
+		"a", robot, "https://example.com", "tg://emoji?id=5", "<https://example.com>", emojiMarkup(robot, "7"), "[](u)",
+	}
+
+	rng := rand.New(rand.NewPCG(3, 4))
+
+	for range 200000 {
+		var source strings.Builder
+
+		for range 1 + rng.IntN(12) {
+			source.WriteString(tokens[rng.IntN(len(tokens))])
+		}
+
+		plain, entities := ParseMarkdown(source.String())
+		units := len(utf16.Encode([]rune(plain)))
+
+		for _, ent := range entities {
+			if ent.GetLength() <= 0 || ent.GetOffset() < 0 || ent.GetOffset()+ent.GetLength() > units {
+				t.Fatalf("%q -> %q: entity %+v is empty or outside the text", source.String(), plain, ent)
+			}
+		}
+	}
+}
+
+func TestValidateMarkdown_RefusesACustomEmojiTargetOnALink(t *testing.T) {
+	for _, text := range []string{
+		`\` + emojiMarkup(robot, "5"),
+		"[" + robot + "](tg://emoji?id=5)",
+		"[a [b](tg://emoji?id=5)](https://example.com)",
+		`[a \![b](tg://emoji?id=5)](https://example.com)`,
+		"![" + robot + "](tg://emoji?x=1&id=5)",
+		"[](tg://emoji?id=5)",
+		`\![](tg://emoji?id=5)`,
+	} {
+		err := ValidateMarkdown(text)
+		if !errors.Is(err, ErrCustomEmojiNotImage) {
+			t.Errorf("ValidateMarkdown(%q) = %v, want ErrCustomEmojiNotImage", text, err)
+		}
+
+		_, entities := ParseMarkdown(text)
+		if len(entities) != 0 {
+			t.Errorf("ParseMarkdown(%q) = %v, want no entity", text, entities)
+		}
+	}
+
+	literal := `!\[` + robot + "](tg://emoji?id=5)"
+
+	err := ValidateMarkdown(literal)
+	if err != nil {
+		t.Errorf("ValidateMarkdown(%q) = %v, want nil", literal, err)
+	}
+
+	if plain, entities := ParseMarkdown(literal); plain != emojiMarkup(robot, "5") || len(entities) != 0 {
+		t.Errorf("ParseMarkdown(%q) = %q with %v, want the markup as text", literal, plain, entities)
+	}
+}
+
+// The conversion to Telegram entities drops an empty one whatever produced
+// it, which would hide a parser that builds them again.
+func TestParseMarkdown_EmptyMarkupYieldsNoRawEntity(t *testing.T) {
+	for _, input := range []string{
+		"2 ** 3", "a**b", "****", "**", "__", "____", "~~~~", "||||", "``code``", "**a** ** b",
+		"[](https://example.com)", "a [](https://example.com/_b_) c", `[](https://example.com/\_b)`,
+	} {
+		_, entities := parseMarkdown(input)
+
+		for _, ent := range entities {
+			if ent.length <= 0 {
+				t.Errorf("%q: raw entity %+v is empty", input, ent)
+			}
+		}
+	}
+}
+
+func TestParseMarkdown_ALinkWithNoTextStaysAsWritten(t *testing.T) {
+	const input = "a [](https://example.com/_b_) *c*"
+
+	plain, entities := ParseMarkdown(input)
+	if want := "a [](https://example.com/_b_) c"; plain != want {
+		t.Errorf("plain = %q, want %q", plain, want)
+	}
+
+	if got, want := describeEntities(t, plain, entities), []string{"italic[c]"}; !slices.Equal(got, want) {
+		t.Errorf("entities = %q, want %q", got, want)
+	}
+}
+
+func TestParseMarkdown_ADoubledUnderscoreMayOpenAnItalic(t *testing.T) {
+	for input, want := range map[string]string{"__a_": "_a", "__foo and bar_": "_foo and bar"} {
+		plain, entities := ParseMarkdown(input)
+		if plain != want {
+			t.Errorf("%q: plain = %q, want %q", input, plain, want)
+		}
+
+		if got := describeEntities(t, plain, entities); !slices.Equal(got, []string{"italic[" + want[1:] + "]"}) {
+			t.Errorf("%q: entities = %q, want the italic", input, got)
+		}
 	}
 }

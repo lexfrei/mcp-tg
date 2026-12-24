@@ -143,6 +143,7 @@ func remapEntity(ent rawEntity, mapping []int) rawEntity {
 }
 
 // toTelegramEntities converts rawEntity slice to Telegram entity types.
+// An entity left with no text is dropped: Telegram rejects length zero.
 func toTelegramEntities(
 	entities []rawEntity,
 ) []tg.MessageEntityClass {
@@ -153,6 +154,10 @@ func toTelegramEntities(
 	result := make([]tg.MessageEntityClass, 0, len(entities))
 
 	for _, ent := range entities {
+		if ent.length <= 0 {
+			continue
+		}
+
 		tgEnt := convertEntity(ent)
 		if tgEnt != nil {
 			result = append(result, tgEnt)

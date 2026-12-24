@@ -2,6 +2,7 @@ package tools
 
 import (
 	"context"
+	"slices"
 	"testing"
 
 	"github.com/cockroachdb/errors"
@@ -403,5 +404,104 @@ func TestMessagesListHandler_ThreadInANonForumChannel(t *testing.T) {
 
 	if mock.groupInfoCalls != 0 {
 		t.Errorf("groupInfoCalls = %d, want 0 (no forum check on a read)", mock.groupInfoCalls)
+	}
+}
+
+// chatHistory serves pages of a chat numbered newest down to 1 the way the
+// wrapper does, so a test can page through it with real cursors. Service
+// messages use up a page's slots even when they are left out of it.
+func chatHistory(mock *mockClient, newest int, build func(id int) telegram.Message) {
+	mock.getHistoryFn = func(_ telegram.InputPeer, opts telegram.HistoryOpts) ([]telegram.Message, int, error) {
+		start := newest
+		if opts.OffsetID != 0 {
+			start = opts.OffsetID - 1
+		}
+
+		limit := opts.Limit
+		if limit == 0 {
+			limit = telegram.DefaultLimit
+		}
+
+		oldest := max(start-limit+1, 1)
+		mock.historyHasMore = oldest > 1
+
+		var msgs []telegram.Message
+
+		for id := start; id >= oldest; id-- {
+			msg := build(id)
+			msg.ID = id
+
+			if msg.Type != telegram.MessageTypeService || opts.IncludeService {
+				msgs = append(msgs, msg)
+			}
+		}
+
+		return msgs, newest, nil
+	}
+}
+
+// listAllPages follows nextOffsetId until hasMore is false.
+func listAllPages(t *testing.T, mock *mockClient, params MessagesListParams) ([]int, int) {
+	t.Helper()
+
+	var ids []int
+
+	for call := 1; call <= 20; call++ {
+		_, res, err := NewMessagesListHandler(mock)(context.Background(), nil, params)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+
+		for idx := range res.Messages {
+			ids = append(ids, res.Messages[idx].ID)
+		}
+
+		if !res.HasMore {
+			if res.NextOffsetID != 0 {
+				t.Errorf("nextOffsetId = %d on the last page, want none", res.NextOffsetID)
+			}
+
+			return ids, call
+		}
+
+		params.OffsetID = &res.NextOffsetID
+	}
+
+	t.Fatal("nextOffsetId never reached the end of the history")
+
+	return nil, 0
+}
+
+func TestMessagesListHandler_NextOffsetIDWalksTheWholeHistory(t *testing.T) {
+	mock := &mockClient{}
+	chatHistory(mock, 25, func(int) telegram.Message { return telegram.Message{Type: "text"} })
+
+	limit := 10
+
+	ids, calls := listAllPages(t, mock, MessagesListParams{Peer: "@x", Limit: &limit})
+	if len(ids) != 25 || ids[0] != 25 || ids[24] != 1 || calls != 3 {
+		t.Errorf("walk returned %v in %d calls, want 25 down to 1 in 3", ids, calls)
+	}
+}
+
+// Matches packed closer than the limit, and a stretch longer than the scan
+// cap without any, both have to be passed without a loss or a repeat.
+func TestMessagesListHandler_NextOffsetIDWalksEveryMatch(t *testing.T) {
+	mock := &mockClient{}
+	chatHistory(mock, 12000, func(id int) telegram.Message {
+		if id > 11990 || id == 40 {
+			return telegram.Message{Type: "photo"}
+		}
+
+		return telegram.Message{Type: "text"}
+	})
+
+	limit := 4
+
+	ids, _ := listAllPages(t, mock, MessagesListParams{Peer: "@x", Type: "photo", Limit: &limit})
+
+	want := []int{12000, 11999, 11998, 11997, 11996, 11995, 11994, 11993, 11992, 11991, 40}
+	if !slices.Equal(ids, want) {
+		t.Errorf("walk returned %v, want %v", ids, want)
 	}
 }

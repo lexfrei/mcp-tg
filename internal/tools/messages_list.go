@@ -13,7 +13,7 @@ type MessagesListParams struct {
 	Peer           string `json:"peer"                     jsonschema:"@username, t.me/ link, or numeric ID"`
 	TopicID        *int   `json:"topicId,omitempty"        jsonschema:"Forum topic or thread root (e.g. a channel post) to read"`
 	Limit          *int   `json:"limit,omitempty"          jsonschema:"Max messages; pages internally beyond 100, max 1000 (default 100)"`
-	OffsetID       *int   `json:"offsetId,omitempty"       jsonschema:"Message ID to start from"`
+	OffsetID       *int   `json:"offsetId,omitempty"       jsonschema:"Message ID to start from; to continue, pass nextOffsetId, drop toDate"`
 	FromDate       *int   `json:"fromDate,omitempty"       jsonschema:"Only messages at or after this unix timestamp; still capped at limit"`
 	ToDate         *int   `json:"toDate,omitempty"         jsonschema:"Start from the newest message at or before this unix timestamp"`
 	Type           string `json:"type,omitempty"           jsonschema:"Optional message type filter"`
@@ -27,6 +27,7 @@ type MessagesListResult struct {
 	Count        int               `json:"count"`
 	Total        int               `json:"total"`
 	HasMore      bool              `json:"hasMore"`
+	NextOffsetID int               `json:"nextOffsetId,omitempty"`
 	Participants []ParticipantItem `json:"participants,omitempty"`
 	Messages     []MessageItem     `json:"messages,omitempty"`
 	Output       string            `json:"output,omitempty"`
@@ -140,6 +141,11 @@ func fetchMessagePage(
 		return MessagesListResult{}, nil, telegramErr("failed to get messages", err)
 	}
 
+	nextOffsetID := 0
+	if hasMore {
+		nextOffsetID = nextHistoryOffsetID(msgs)
+	}
+
 	return MessagesListResult{
 		Count: len(msgs),
 		Total: total,
@@ -147,6 +153,7 @@ func fetchMessagePage(
 		// when the scan cap stops the walk with the limit unfilled, which
 		// a len-vs-limit compare would misreport as "no more".
 		HasMore:      hasMore,
+		NextOffsetID: nextOffsetID,
 		Participants: participantsFromMessages(msgs),
 		Messages:     messagesToItems(msgs),
 		Output:       formatMessages(msgs),
@@ -208,6 +215,7 @@ func fetchMessagesByType(
 		Count:        len(state.filtered),
 		Total:        state.total,
 		HasMore:      state.hasMore,
+		NextOffsetID: state.resumeOffsetID(effectiveLimit),
 		Participants: participantsFromMessages(state.filtered),
 		Messages:     messagesToItems(state.filtered),
 		Output:       formatMessages(state.filtered),
@@ -252,6 +260,21 @@ func (state *messageTypeFilterState) applyPage(page messageTypeFilterPage, messa
 
 		state.filtered = append(state.filtered, *msg)
 	}
+}
+
+// resumeOffsetID is where the next call goes on from. A scan that filled the
+// limit may have left matches behind in its last page, so it resumes after the
+// last match returned; one that stopped short resumes after everything it read.
+func (state *messageTypeFilterState) resumeOffsetID(effectiveLimit int) int {
+	if !state.hasMore {
+		return 0
+	}
+
+	if len(state.filtered) >= effectiveLimit {
+		return nextHistoryOffsetID(state.filtered)
+	}
+
+	return state.offsetID
 }
 
 type messageTypeFilterPage struct {

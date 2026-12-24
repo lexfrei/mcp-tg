@@ -2951,10 +2951,10 @@ func (w *Wrapper) paginateWarmDialogs(ctx context.Context) (bool, error) {
 // fails, a full page with no such place (ErrDialogScanStalled), or the
 // safety bound reached with the folder still not exhausted
 // (ErrDialogScanLimit) leaves the scan incomplete, and only a completed
-// scan may latch the throttle —
-// otherwise a partial view of the dialog list would be treated as the
-// whole one for the rest of the window. Peers cached by earlier pages
-// still help; ResolvePeer consults the cache either way.
+// scan may latch the throttle — otherwise a partial view of the dialog
+// list would be treated as the whole one for the rest of the window. Peers
+// cached by earlier pages still help; ResolvePeer consults the cache either
+// way.
 func (w *Wrapper) warmFolder(ctx context.Context, folderID int) error {
 	archived := folderID == warmArchiveFolderID
 	cursor := dialogOffset{peer: &tg.InputPeerEmpty{}}

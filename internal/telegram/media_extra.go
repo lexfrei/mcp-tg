@@ -139,7 +139,7 @@ func voiceAttribute(opts *VoiceOpts) tg.DocumentAttributeClass {
 
 // GetMediaInfo describes a message's media without downloading it.
 func (w *Wrapper) GetMediaInfo(ctx context.Context, peer InputPeer, msgID int) (*MediaInfo, error) {
-	raw, err := w.getRawMessage(ctx, peer, msgID)
+	attached, err := w.getMessageMedia(ctx, peer, msgID)
 	if err != nil {
 		return nil, err
 	}
@@ -147,7 +147,7 @@ func (w *Wrapper) GetMediaInfo(ctx context.Context, peer InputPeer, msgID int) (
 	// The type label is MessagePayloadType's, the vocabulary tg_messages_list
 	// reports and the docs pin; the attributes add only sizes, dimensions,
 	// duration and the file name.
-	switch media := raw.Media.(type) {
+	switch media := attached.(type) {
 	case *tg.MessageMediaPhoto:
 		info := photoInfo(media)
 		info.Type = MessagePayloadType(media)
@@ -173,12 +173,12 @@ func (w *Wrapper) GetMediaInfo(ctx context.Context, peer InputPeer, msgID int) (
 // ViewMedia reads a message's photo — or an image document, or failing that
 // a document's thumbnail — into memory, refusing anything over maxBytes.
 func (w *Wrapper) ViewMedia(ctx context.Context, peer InputPeer, msgID, maxBytes int) (*ViewedImage, error) {
-	raw, err := w.getRawMessage(ctx, peer, msgID)
+	media, err := w.getMessageMedia(ctx, peer, msgID)
 	if err != nil {
 		return nil, err
 	}
 
-	location, mimeType, size := viewLocation(raw.Media, maxBytes)
+	location, mimeType, size := viewLocation(media, maxBytes)
 	if location == nil {
 		return nil, ErrNothingToView
 	}

@@ -2,7 +2,7 @@
 
 Every tool that takes a `peer` accepts the identifier formats described in [Peers](guides/peers.md). Tools that send or edit text require `parseMode` — see [Messages](guides/messages.md).
 
-## Tools (113)
+## Tools (115)
 
 ### Messages (21)
 
@@ -123,9 +123,11 @@ Every tool that takes a `peer` accepts the identifier formats described in [Peer
 - `tg_topics_edit` — Rename a forum topic
 - `tg_topics_delete` — Delete a forum topic with all its messages
 
-### Stickers (3)
+### Stickers (5)
 
-- `tg_stickers_search` — Search sticker sets
+- `tg_stickers_search` — Search sticker sets, or custom emoji packs with `type: "custom_emoji"`
+- `tg_stickers_list_sets` — List the installed or featured sticker sets or custom emoji packs
+- `tg_custom_emoji_search` — Search single custom emoji by keywords or by plain emoji
 - `tg_stickers_get_set` — Get a sticker set
 - `tg_stickers_send` — Send a sticker (read its set first, see below)
 
@@ -172,7 +174,7 @@ Every tool carries MCP annotations so a client can reason about its effects befo
 
 | Bucket | Count | Meaning |
 | --- | --- | --- |
-| read-only | 47 | Only reads data |
+| read-only | 49 | Only reads data |
 | idempotent | 34 | Modifies state, safe to retry |
 | write | 17 | Creates new entities, not idempotent |
 | destructive | 15 | Deletes or removes things |

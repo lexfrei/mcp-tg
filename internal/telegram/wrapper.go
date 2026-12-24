@@ -1240,12 +1240,12 @@ func applyAlbumCaption(media *tg.InputSingleMedia, caption, parseMode string) {
 
 // DownloadMedia downloads media from a message to the specified directory.
 func (w *Wrapper) DownloadMedia(ctx context.Context, peer InputPeer, msgID int, outputDir string) (string, error) {
-	rawMsg, err := w.getRawMessage(ctx, peer, msgID)
+	media, err := w.getMessageMedia(ctx, peer, msgID)
 	if err != nil {
 		return "", errors.Wrap(err, "getting message for download")
 	}
 
-	location, fileName := extractMediaLocation(rawMsg)
+	location, fileName := extractMediaLocation(media)
 	if location == nil {
 		return "", errors.New("message has no downloadable media")
 	}
@@ -1769,11 +1769,19 @@ func (w *Wrapper) GetForumTopics(ctx context.Context, peer InputPeer, opts Topic
 	return extractForumTopics(result), nil
 }
 
-// SearchStickerSets searches for sticker sets by query.
-func (w *Wrapper) SearchStickerSets(ctx context.Context, query string) ([]StickerSet, error) {
-	result, err := w.api.MessagesSearchStickerSets(ctx, &tg.MessagesSearchStickerSetsRequest{
-		Q: query,
-	})
+// SearchStickerSets searches for sticker sets of one kind by query.
+func (w *Wrapper) SearchStickerSets(ctx context.Context, kind StickerKind, query string) ([]StickerSet, error) {
+	var (
+		result tg.MessagesFoundStickerSetsClass
+		err    error
+	)
+
+	if kind == StickerKindCustomEmoji {
+		result, err = w.api.MessagesSearchEmojiStickerSets(ctx, &tg.MessagesSearchEmojiStickerSetsRequest{Q: query})
+	} else {
+		result, err = w.api.MessagesSearchStickerSets(ctx, &tg.MessagesSearchStickerSetsRequest{Q: query})
+	}
+
 	if err != nil {
 		return nil, errors.Wrap(err, "searching sticker sets")
 	}
@@ -3146,6 +3154,31 @@ func (w *Wrapper) cacheDialogPeers(dialogs []Dialog) {
 }
 
 func (w *Wrapper) getRawMessage(ctx context.Context, peer InputPeer, msgID int) (*tg.Message, error) {
+	found, err := w.getAnyMessage(ctx, peer, msgID)
+	if err != nil {
+		return nil, err
+	}
+
+	msg, ok := found.(*tg.Message)
+	if !ok {
+		return nil, errMessageNotFound
+	}
+
+	return msg, nil
+}
+
+// getMessageMedia is what the media tools read from a message.
+func (w *Wrapper) getMessageMedia(ctx context.Context, peer InputPeer, msgID int) (tg.MessageMediaClass, error) {
+	found, err := w.getAnyMessage(ctx, peer, msgID)
+	if err != nil {
+		return nil, err
+	}
+
+	return messageMedia(found), nil
+}
+
+// getAnyMessage reads one message of peer, a service message included.
+func (w *Wrapper) getAnyMessage(ctx context.Context, peer InputPeer, msgID int) (tg.NotEmptyMessage, error) {
 	inputIDs := []tg.InputMessageClass{&tg.InputMessageID{ID: msgID}}
 
 	var (

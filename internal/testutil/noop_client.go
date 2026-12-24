@@ -199,8 +199,16 @@ func (NoopClient) GetForumTopics(_ context.Context, _ telegram.InputPeer, _ tele
 	return nil, nil
 }
 
-func (NoopClient) SearchStickerSets(_ context.Context, _ string) ([]telegram.StickerSet, error) {
+func (NoopClient) SearchStickerSets(_ context.Context, _ telegram.StickerKind, _ string) ([]telegram.StickerSet, error) {
 	return nil, nil
+}
+
+func (NoopClient) ListStickerSets(_ context.Context, _ telegram.StickerKind, _ bool) ([]telegram.StickerSet, error) {
+	return nil, nil
+}
+
+func (NoopClient) SearchCustomEmoji(_ context.Context, _ telegram.CustomEmojiSearch) (telegram.CustomEmojiPage, error) {
+	return telegram.CustomEmojiPage{}, nil
 }
 
 func (NoopClient) GetStickerSet(_ context.Context, _ string) (*telegram.StickerSetFull, error) {

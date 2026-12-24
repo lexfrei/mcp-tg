@@ -1676,7 +1676,7 @@ func blockedContactPage(result tg.ContactsBlockedClass, offset int) ContactPage 
 	case *tg.ContactsBlockedSlice:
 		next := offset + len(res.Blocked)
 
-		return ContactPage{Users: users, HasMore: next < res.Count, NextOffset: next}
+		return ContactPage{Users: users, HasMore: next > offset && next < res.Count, NextOffset: next}
 	default:
 		return ContactPage{Users: users, NextOffset: offset}
 	}

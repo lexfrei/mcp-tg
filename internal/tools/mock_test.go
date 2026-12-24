@@ -17,27 +17,28 @@ type mockClient struct {
 	getMessagesFn  func(ids []int) []telegram.Message
 	// getMessagesErrFn fails a GetMessages call based on the request,
 	// so a test can model a server that rejects an over-long id list.
-	getMessagesErrFn func(ids []int) error
-	getHistoryFn     func(peer telegram.InputPeer, opts telegram.HistoryOpts) ([]telegram.Message, int, error)
-	resolvePeerFn    func(identifier string) (telegram.InputPeer, error)
-	message          *telegram.Message
-	total            int
-	historyHasMore   bool
-	contactsHasMore  bool
-	dialogs          []telegram.Dialog
-	user             *telegram.User
-	users            []telegram.User
-	group            *telegram.GroupInfo
-	info             *telegram.PeerInfo
-	missingInvitees  []int64
-	infos            []telegram.PeerInfo
-	photos           []telegram.Photo
-	topics           []telegram.ForumTopic
-	topic            *telegram.ForumTopic
-	sets             []telegram.StickerSet
-	setFull          *telegram.StickerSetFull
-	folders          []telegram.Folder
-	folder           *telegram.Folder
+	getMessagesErrFn  func(ids []int) error
+	getHistoryFn      func(peer telegram.InputPeer, opts telegram.HistoryOpts) ([]telegram.Message, int, error)
+	resolvePeerFn     func(identifier string) (telegram.InputPeer, error)
+	message           *telegram.Message
+	total             int
+	historyHasMore    bool
+	contactsHasMore   bool
+	lastBlockedOffset int
+	dialogs           []telegram.Dialog
+	user              *telegram.User
+	users             []telegram.User
+	group             *telegram.GroupInfo
+	info              *telegram.PeerInfo
+	missingInvitees   []int64
+	infos             []telegram.PeerInfo
+	photos            []telegram.Photo
+	topics            []telegram.ForumTopic
+	topic             *telegram.ForumTopic
+	sets              []telegram.StickerSet
+	setFull           *telegram.StickerSetFull
+	folders           []telegram.Folder
+	folder            *telegram.Folder
 	// editFolderPeers is the peer list the last EditFolder got: nil keeps
 	// the folder's chats, an empty non-nil list empties it.
 	editFolderPeers   []telegram.InputPeer
@@ -661,8 +662,10 @@ func (m *mockClient) SearchGlobal(
 	return telegram.SearchGlobalPage{Messages: m.messages, Total: m.total, NextRate: m.nextRate}, m.err
 }
 
-func (m *mockClient) GetBlockedContacts(_ context.Context, _, _ int) (telegram.ContactPage, error) {
-	return telegram.ContactPage{Users: m.users, HasMore: m.contactsHasMore}, m.err
+func (m *mockClient) GetBlockedContacts(_ context.Context, offset, _ int) (telegram.ContactPage, error) {
+	m.lastBlockedOffset = offset
+
+	return telegram.ContactPage{Users: m.users, HasMore: m.contactsHasMore, NextOffset: offset + len(m.users)}, m.err
 }
 
 func (m *mockClient) GetReactions(

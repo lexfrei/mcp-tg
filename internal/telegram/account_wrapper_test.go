@@ -153,6 +153,17 @@ func TestGetBlockedContacts_WholeListHasNoMore(t *testing.T) {
 	}
 }
 
+// An empty page leaves the offset where it was, so claiming more would send
+// the caller back to the same page forever.
+func TestGetBlockedContacts_EmptyPageHasNoMore(t *testing.T) {
+	invoker := &accountInvoker{blocked: &tg.ContactsBlockedSlice{Count: 43}}
+
+	page, err := newWrapperWithInvoker(invoker).GetBlockedContacts(t.Context(), 40, 2)
+	if err != nil || page.HasMore {
+		t.Errorf("page = %+v, err = %v; want no more after an empty page", page, err)
+	}
+}
+
 func TestGetBlockedContacts_SliceAtCountHasNoMore(t *testing.T) {
 	invoker := &accountInvoker{blocked: &tg.ContactsBlockedSlice{
 		Count: 42,

@@ -838,12 +838,14 @@ func newHTTPHandler(server *mcp.Server) http.Handler {
 	return http.NewCrossOriginProtection().Handler(withoutOAuth(handler))
 }
 
-// withoutOAuth answers OAuth discovery and client registration with 404: the
-// MCP handler's own 400 reads to a signing-in client as a broken server. Not a
-// ServeMux, which would redirect unclean paths that MCP clients are served on.
+// withoutOAuth answers OAuth requests with 404: the MCP handler's own 400 or
+// 405 reads to a signing-in client as a broken server. /authorize and /token are
+// where a client goes when it found no metadata. Not a ServeMux, which would
+// redirect unclean paths that MCP clients are served on.
 func withoutOAuth(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/register" || strings.HasPrefix(r.URL.Path, "/.well-known/") {
+		path := r.URL.Path
+		if path == "/register" || path == "/authorize" || path == "/token" || strings.Contains(path, "/.well-known/") {
 			http.Error(w, "mcp-tg does not use OAuth, so there is nothing to sign in to. "+
 				"If your client shows the server as disconnected, reconnect it.", http.StatusNotFound)
 

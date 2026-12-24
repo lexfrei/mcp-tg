@@ -28,7 +28,7 @@ CI runs the golangci-lint version pinned in `.tool-versions`. Use the same one l
 
 The server speaks MCP over stdio, Streamable HTTP, or both. Which one it runs is decided by `MCP_HTTP_PORT` and `MCP_HTTP_ONLY` (see [Configuration](getting-started/configuration.md)).
 
-The HTTP transport has no OAuth: there is nothing to sign in to from an MCP client. Sign-in attempts (`/register` and anything under `/.well-known/`) get `404 Not Found`. If a client shows the server as disconnected, reconnect it instead of authenticating.
+The HTTP transport has no OAuth: there is nothing to sign in to from an MCP client. Sign-in attempts (`/register`, `/authorize`, `/token` and any path containing `/.well-known/`) get `404 Not Found`. If a client shows the server as disconnected, reconnect it instead of authenticating.
 
 ### stdio (default)
 

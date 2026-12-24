@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 	"unicode/utf16"
 )
 
@@ -175,5 +176,91 @@ func TestParseMarkdown_ADoubledUnderscoreMayOpenAnItalic(t *testing.T) {
 		if got := describeEntities(t, plain, entities); !slices.Equal(got, []string{"italic[" + want[1:] + "]"}) {
 			t.Errorf("%q: entities = %q, want the italic", input, got)
 		}
+	}
+}
+
+func TestValidateMarkdown_CapsTheSourceLength(t *testing.T) {
+	// Characters, not bytes: the robot takes four.
+	longest := strings.Repeat(robot, MaxMarkdownSource)
+
+	err := ValidateMarkdown(longest)
+	if err != nil {
+		t.Errorf("a source of exactly the limit: ValidateMarkdown = %v, want nil", err)
+	}
+
+	err = ValidateMarkdown(longest + "a")
+	if !errors.Is(err, ErrMarkdownTooLong) {
+		t.Errorf("a source one over the limit: ValidateMarkdown = %v, want ErrMarkdownTooLong", err)
+	}
+}
+
+// parseTime is the best of up to three runs, which stops early once one is
+// within the budget: only a slow input needs the noise removed.
+func parseTime(t *testing.T, source string, budget time.Duration) time.Duration {
+	t.Helper()
+
+	var best time.Duration
+
+	for run := range 3 {
+		started := time.Now()
+
+		err := ValidateMarkdown(source)
+		if errors.Is(err, ErrMarkdownTooLong) {
+			t.Fatal("the source is over the cap and was not parsed")
+		}
+
+		if elapsed := time.Since(started); run == 0 || elapsed < best {
+			best = elapsed
+		}
+
+		if best <= budget {
+			break
+		}
+	}
+
+	return best
+}
+
+// A run of open brackets is quadratic by itself. An input of the same
+// length that takes many times longer rescans the text once more per
+// bracket, and at the cap such a call blocks for many seconds.
+func TestValidateMarkdown_NoRepeatedTargetIsCubic(t *testing.T) {
+	const (
+		length = MaxMarkdownSource / 3
+		factor = 8
+	)
+
+	budget := factor * parseTime(t, strings.Repeat("[", length)+")", 0)
+	tokens := []string{`\)`, `\(`, "(", ")", " ", "a", "!", "<", "`", "*", "tg://emoji?id="}
+
+	for _, first := range tokens {
+		for _, second := range tokens {
+			unit := "](" + first + second
+			count := length / (1 + len(unit))
+			source := strings.Repeat("[", count) + strings.Repeat(unit, count) + ")"
+
+			if elapsed := parseTime(t, source, budget); elapsed > budget {
+				t.Errorf("%q repeated %d times took %v, budget %v", unit, count, elapsed, budget)
+			}
+		}
+	}
+}
+
+func TestValidateMarkdown_IsNotCubicAtTheCap(t *testing.T) {
+	const unit = `](\) `
+
+	count := (MaxMarkdownSource - 1) / (1 + len(unit))
+	source := strings.Repeat("[", count) + strings.Repeat(unit, count) + ")"
+
+	if elapsed := parseTime(t, source, 10*time.Second); elapsed > 10*time.Second {
+		t.Errorf("took %v", elapsed)
+	}
+}
+
+// The cap must leave room for the markup of a message that uses all of
+// Telegram's own limit.
+func TestMaxMarkdownSource_LeavesRoomForMarkup(t *testing.T) {
+	if MaxMarkdownSource < 2*messageLengthFastPath {
+		t.Errorf("MaxMarkdownSource = %d, too close to the message limit %d", MaxMarkdownSource, messageLengthFastPath)
 	}
 }

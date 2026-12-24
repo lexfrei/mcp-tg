@@ -141,6 +141,8 @@ In plain mode, text or captions that look like markdown — code fences, `` `inl
 
 Every result reports `entitiesParsed` — how many FORMATTING entities the sent message carries (bold, code, `[text](url)` links, …), present even when 0. Entities Telegram detects on its own — a bare URL, an `@mention`, a `#hashtag` — are excluded, so they cannot masquerade as parsed markdown in a plain send. The self-correction recipe: if a `commonmark` send returns `entitiesParsed: 0` despite formatting in the text, the markdown did not parse — fix the text and call `tg_messages_edit` with `parseMode: "commonmark"`. The exception is a text whose only formatting is custom emoji: Telegram drops one it does not accept without an error, so a 0 there says nothing about the markup — see [Custom Emoji](#custom-emoji).
 
+A `commonmark` text or caption may hold at most 16384 characters including its markup, and a longer one is refused before it is parsed: split it into several messages. This is separate from Telegram's own limits on messages and captions, which count the text without the markup.
+
 ### Custom Emoji
 
 In `commonmark` mode a custom emoji is written the way the Bot API's MarkdownV2 writes it, as an image whose target is the emoji's document id:

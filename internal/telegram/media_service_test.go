@@ -3,6 +3,7 @@ package telegram
 import (
 	"context"
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/cockroachdb/errors"
@@ -64,10 +65,20 @@ func TestMedia_ReadsTheNewChatPhoto(t *testing.T) {
 	}
 }
 
+func TestMedia_ReadsASuggestedProfilePhoto(t *testing.T) {
+	wrapper := serviceWrapper(mediaPeer.ID, &tg.MessageActionSuggestProfilePhoto{Photo: newChatPhoto().Photo})
+
+	info, err := wrapper.GetMediaInfo(t.Context(), mediaPeer, 10)
+	if err != nil || info.Type != MessageTypePhoto || info.Width != 640 {
+		t.Errorf("GetMediaInfo = %+v, %v; want a 640px photo", info, err)
+	}
+}
+
 func TestMedia_ServiceMessageWithoutAPhoto(t *testing.T) {
 	for name, action := range map[string]tg.MessageActionClass{
-		"a pin":       &tg.MessageActionPinMessage{},
-		"empty photo": &tg.MessageActionChatEditPhoto{Photo: &tg.PhotoEmpty{ID: 4}},
+		"a pin":                 &tg.MessageActionPinMessage{},
+		"empty photo":           &tg.MessageActionChatEditPhoto{Photo: &tg.PhotoEmpty{ID: 4}},
+		"empty suggested photo": &tg.MessageActionSuggestProfilePhoto{Photo: &tg.PhotoEmpty{ID: 4}},
 	} {
 		wrapper := serviceWrapper(mediaPeer.ID, action)
 
@@ -80,6 +91,11 @@ func TestMedia_ServiceMessageWithoutAPhoto(t *testing.T) {
 		if !errors.Is(err, ErrNothingToView) {
 			t.Errorf("%s: ViewMedia err = %v, want ErrNothingToView", name, err)
 		}
+
+		_, err = wrapper.DownloadMedia(t.Context(), mediaPeer, 10, t.TempDir())
+		if err == nil || !strings.Contains(err.Error(), "no downloadable media") {
+			t.Errorf("%s: DownloadMedia err = %v, want no downloadable media", name, err)
+		}
 	}
 }
 
@@ -91,7 +107,7 @@ func TestMedia_RefusesTheChatPhotoOfAnotherChat(t *testing.T) {
 	_, downloadErr := wrapper.DownloadMedia(t.Context(), mediaPeer, 10, t.TempDir())
 
 	for name, err := range map[string]error{"info": infoErr, "view": viewErr, "download": downloadErr} {
-		if err == nil || errors.Is(err, ErrNoMedia) || errors.Is(err, ErrNothingToView) {
+		if !errors.Is(err, errMessageNotFound) {
 			t.Errorf("%s: err = %v, want the message not found", name, err)
 		}
 	}
@@ -99,13 +115,18 @@ func TestMedia_RefusesTheChatPhotoOfAnotherChat(t *testing.T) {
 
 // Polls, buttons and transcription read an ordinary message only.
 func TestGetRawMessage_RefusesWhatItCannotReturn(t *testing.T) {
-	for name, wrapper := range map[string]*Wrapper{
-		"service message": serviceWrapper(mediaPeer.ID, newChatPhoto()),
-		"failed read":     newWrapperWithInvoker(&scopeInvoker{readErr: errUnexpectedRequest}),
+	for name, tc := range map[string]struct {
+		wrapper *Wrapper
+		want    error
+	}{
+		"service message": {serviceWrapper(mediaPeer.ID, newChatPhoto()), errMessageNotFound},
+		"failed read": {
+			newWrapperWithInvoker(&scopeInvoker{readErr: errUnexpectedRequest}), errUnexpectedRequest,
+		},
 	} {
-		msg, err := wrapper.getRawMessage(t.Context(), mediaPeer, 10)
-		if err == nil || msg != nil {
-			t.Errorf("%s: getRawMessage = %+v, %v; want only an error", name, msg, err)
+		msg, err := tc.wrapper.getRawMessage(t.Context(), mediaPeer, 10)
+		if !errors.Is(err, tc.want) || msg != nil {
+			t.Errorf("%s: getRawMessage = %+v, %v; want only %v", name, msg, err, tc.want)
 		}
 	}
 }

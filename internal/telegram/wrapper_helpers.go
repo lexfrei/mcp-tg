@@ -1576,24 +1576,33 @@ func firstRawMessage(result tg.MessagesMessagesClass, peer InputPeer) (tg.NotEmp
 
 var errMessageNotFound = errors.New("message not found")
 
-// messageMedia is a message's attachment. The new photo of a chat-photo
-// service message counts as one.
+// messageMedia is a message's attachment. The photo a service message
+// carries counts as one.
 func messageMedia(msg tg.NotEmptyMessage) tg.MessageMediaClass {
 	switch typed := msg.(type) {
 	case *tg.Message:
 		return typed.Media
 	case *tg.MessageService:
-		if edit, ok := typed.Action.(*tg.MessageActionChatEditPhoto); ok {
-			if photo, ok := edit.Photo.(*tg.Photo); ok {
-				media := &tg.MessageMediaPhoto{}
-				media.SetPhoto(photo)
+		if photo, ok := actionPhoto(typed.Action).(*tg.Photo); ok {
+			media := &tg.MessageMediaPhoto{}
+			media.SetPhoto(photo)
 
-				return media
-			}
+			return media
 		}
 	}
 
 	return nil
+}
+
+func actionPhoto(action tg.MessageActionClass) tg.PhotoClass {
+	switch typed := action.(type) {
+	case *tg.MessageActionChatEditPhoto:
+		return typed.Photo
+	case *tg.MessageActionSuggestProfilePhoto:
+		return typed.Photo
+	default:
+		return nil
+	}
 }
 
 //nolint:gocritic // unnamedResult: names add no clarity for extraction functions.

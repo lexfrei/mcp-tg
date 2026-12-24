@@ -233,3 +233,13 @@ func TestMediaTools_PropagateClientErrors(t *testing.T) {
 		}
 	}
 }
+
+func TestMediaReadTools_SayTheyReadServiceMessagePhotos(t *testing.T) {
+	for _, tool := range []*mcp.Tool{MediaViewTool(), MediaDownloadTool(), MediaGetInfoTool()} {
+		for _, source := range []string{"chat-photo change", "profile-photo suggestion"} {
+			if !strings.Contains(tool.Description, source) {
+				t.Errorf("%s: description lacks %q: %q", tool.Name, source, tool.Description)
+			}
+		}
+	}
+}

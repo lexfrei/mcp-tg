@@ -2260,6 +2260,20 @@ var ErrDeleteHistoryIncomplete = errors.New(
 		"check what remains before repeating the call",
 )
 
+// ErrPartlyDone marks a batched operation that failed after its first round.
+var ErrPartlyDone = errors.New(
+	"earlier rounds succeeded, so this may be only partly done; check what remains before repeating the call")
+
+// RoundError wraps the failure of a batched operation's zero-based round.
+func RoundError(err error, round int, operation string) error {
+	if round > 0 {
+		//nolint:wrapcheck // Mark adds the sentinel category; Wrapf supplies the context.
+		return errors.Mark(errors.Wrapf(err, "%s: %s", operation, ErrPartlyDone), ErrPartlyDone)
+	}
+
+	return errors.Wrap(err, operation)
+}
+
 // DeleteHistory deletes all messages in a chat.
 // Only users and basic groups are supported; channels
 // must use different API methods.
@@ -2276,10 +2290,10 @@ func (w *Wrapper) DeleteHistory(
 		Revoke: revoke,
 	}
 
-	for range maxDeleteHistoryRounds {
+	for round := range maxDeleteHistoryRounds {
 		result, err := w.api.MessagesDeleteHistory(ctx, req)
 		if err != nil {
-			return errors.Wrap(err, "deleting history")
+			return RoundError(err, round, "deleting history")
 		}
 
 		if result.Offset <= 0 {

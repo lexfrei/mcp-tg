@@ -185,13 +185,13 @@ func (w *Wrapper) SetForum(ctx context.Context, peer InputPeer, enabled bool) er
 func (w *Wrapper) DeleteForumTopic(ctx context.Context, peer InputPeer, topicID int) error {
 	req := &tg.MessagesDeleteTopicHistoryRequest{Peer: InputPeerToTG(peer), TopMsgID: topicID}
 
-	for range maxTopicDeleteRounds {
+	for round := range maxTopicDeleteRounds {
 		result, err := w.api.MessagesDeleteTopicHistory(ctx, req)
 		if err != nil {
-			return errors.Wrap(err, "deleting forum topic")
+			return RoundError(err, round, "deleting forum topic")
 		}
 
-		if result.Offset == 0 {
+		if result.Offset <= 0 {
 			return nil
 		}
 	}

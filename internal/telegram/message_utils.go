@@ -104,13 +104,13 @@ func (w *Wrapper) UnpinAllMessages(ctx context.Context, peer InputPeer, topicID 
 		req.SetTopMsgID(topicID)
 	}
 
-	for range maxUnpinRounds {
+	for round := range maxUnpinRounds {
 		result, err := w.api.MessagesUnpinAllMessages(ctx, req)
 		if err != nil {
-			return errors.Wrap(err, "unpinning all messages")
+			return RoundError(err, round, "unpinning all messages")
 		}
 
-		if result.Offset == 0 {
+		if result.Offset <= 0 {
 			return nil
 		}
 	}

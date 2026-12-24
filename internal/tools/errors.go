@@ -423,7 +423,7 @@ func wrapTelegramError(err error) error {
 		//nolint:wrapcheck // Mark adds the sentinel category; Wrap supplies the readable explanation.
 		return errors.Mark(errors.Wrap(err,
 			"the connection to telegram closed while this call was in flight and the automatic "+
-				"resend was lost too; retry the same call"), ErrConnectionLost)
+				"resend was lost too"+nextStep(err, "; retry the same call")), ErrConnectionLost)
 	}
 
 	// Tool calls carry no deadline, so this is one of gotd's own timeouts. The
@@ -434,8 +434,8 @@ func wrapTelegramError(err error) error {
 	if errors.Is(err, context.DeadlineExceeded) {
 		//nolint:wrapcheck // Mark adds the sentinel category; Wrap supplies the readable explanation.
 		return errors.Mark(errors.Wrap(err,
-			"telegram did not answer this call in time, so "+
-				"check whether it took effect before repeating it"), ErrConnectionLost)
+			"telegram did not answer this call in time"+
+				nextStep(err, ", so check whether it took effect before repeating it")), ErrConnectionLost)
 	}
 
 	// An unmarked 500 reaches here after the server-error middleware resent the
@@ -463,7 +463,7 @@ func wrapTelegramError(err error) error {
 		//nolint:wrapcheck // Mark adds the sentinel category; Wrap supplies the readable explanation.
 		return errors.Mark(errors.Wrap(err,
 			"telegram reported an internal server error and the automatic retries did not "+
-				"clear it; retry the same call in a few seconds"), ErrServerError)
+				"clear it"+nextStep(err, "; retry the same call in a few seconds")), ErrServerError)
 	}
 
 	if explanation := explainMTProtoCode(err.Error()); explanation != "" {
@@ -471,4 +471,14 @@ func wrapTelegramError(err error) error {
 	}
 
 	return err
+}
+
+// nextStep drops the advice on repeating a call for a partly done operation,
+// whose own text says to check what remains first.
+func nextStep(err error, advice string) string {
+	if errors.Is(err, telegram.ErrPartlyDone) {
+		return ""
+	}
+
+	return advice
 }

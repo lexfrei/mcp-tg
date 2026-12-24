@@ -256,6 +256,10 @@ A poll is stateless and does not touch `SubscriptionBroker`: it reads one page o
 
 `telegramError` picks the JSON-RPC code. A failed allowlist entry (`telegram.ErrAllowlistEntry`) is checked first, because Telegram answers a bad entry with the same 400 as a bad argument. `TestListResult_MatchesTheSpecSchema` and `TestPollResult_MatchesTheSpecSchema` validate both results against `internal/events/testdata/schema.json`, a subset of the published schema.
 
+### Argument completion
+
+`internal/completions` answers `completion/complete` for a `peer` argument from one cached dialog listing (`listingCache`): a completion fires on every typed character. The listing is what `GetDialogsResult` returned, so the peer allowlist filters it before it is cached. Concurrent misses share one fetch on a context detached from its callers (`TestListing_SharedFetchOutlivesACancelledCaller`), and a failed fetch is not cached. A value is `@username` or the bot-API numeric ID, never the title, which a `peer` argument does not resolve. `TestDocsCompletionNumbers_MatchTheCode` pins the numbers `docs/guides/resources.md` states.
+
 ### Logging and log level
 
 `resolveLogLevel(os.Args, MCP_LOG_LEVEL)` (`flags.go`) picks the slog level once at startup: `--log-level` flag > `MCP_LOG_LEVEL` env > default `info`; an unknown name is `ErrInvalidLogLevel`, not a silent fallback. `newLogger(level)` builds ONE `*slog.Logger` that is threaded explicitly through `run → startServer → buildServer → newServerOptions` (and `startStdio`/`startHeadless`, `waitForTransports`, `runHTTPServer`). It is deliberately NOT a package global. The bug this replaced: `newServerOptions` called `newLogger()` a second time, so the request-logging middleware ignored the level and always logged at info — pinned now by `TestNewServerOptions_UsesThreadedLogger`.

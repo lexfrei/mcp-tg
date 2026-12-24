@@ -3,11 +3,14 @@ package tools
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/cockroachdb/errors"
+	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/lexfrei/mcp-tg/v2/internal/telegram"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 // customEmojiID does not survive a float64, so a JSON number would
@@ -168,6 +171,36 @@ func TestCustomEmojiSearch_ValidatesBeforeTheRequest(t *testing.T) {
 
 		if mock.lastEmojiSearch != (telegram.CustomEmojiSearch{}) {
 			t.Errorf("%s: the search was sent", name)
+		}
+	}
+}
+
+func TestStickerSchemas_OptionalEnums(t *testing.T) {
+	kinds := []any{"stickers", "custom_emoji"}
+
+	for _, tc := range []struct {
+		tool     *mcp.Tool
+		property string
+		want     []any
+	}{
+		{StickersSearchTool(), "type", kinds},
+		{StickersListSetsTool(), "type", kinds},
+		{StickersListSetsTool(), "source", []any{"installed", "featured"}},
+	} {
+		schema, ok := tc.tool.InputSchema.(*jsonschema.Schema)
+		if !ok {
+			t.Errorf("%s: InputSchema is %T, want *jsonschema.Schema", tc.tool.Name, tc.tool.InputSchema)
+
+			continue
+		}
+
+		prop := schema.Properties[tc.property]
+		if prop == nil || !slices.Equal(prop.Enum, tc.want) {
+			t.Errorf("%s: %s = %+v, want enum %v", tc.tool.Name, tc.property, prop, tc.want)
+		}
+
+		if slices.Contains(schema.Required, tc.property) {
+			t.Errorf("%s: %s must not be required", tc.tool.Name, tc.property)
 		}
 	}
 }

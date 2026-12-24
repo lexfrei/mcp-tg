@@ -30,13 +30,14 @@ import (
 var markdownHints = sync.OnceValue(func() []*regexp.Regexp {
 	// (?m)(?:^|\s) — the opening marker must start a word.
 	return []*regexp.Regexp{
-		regexp.MustCompile("`[^`\n]+`"),                            // inline code
-		regexp.MustCompile(`(?m)(?:^|\s)\*\*\S(?:[^*\n]*\S)?\*\*`), // bold
-		regexp.MustCompile(`(?m)(?:^|\s)__\S(?:[^_\n]*\S)?__`),     // underline
-		regexp.MustCompile(`(?m)(?:^|\s)~~\S(?:[^~\n]*\S)?~~`),     // strikethrough
-		regexp.MustCompile(`(?m)(?:^|\s)\|\|\S(?:[^|\n]*\S)?\|\|`), // spoiler
-		regexp.MustCompile(`(?m)(?:^|\s)\[[^\]\n]+\]\([^)\s]+\)`),  // [text](url)
-		regexp.MustCompile(`<https?://[^>\s]+>`),                   // <autolink>
+		regexp.MustCompile("`[^`\n]+`"),                               // inline code
+		regexp.MustCompile(`(?m)(?:^|\s)\*\*\S(?:[^*\n]*\S)?\*\*`),    // bold
+		regexp.MustCompile(`(?m)(?:^|\s)__\S(?:[^_\n]*\S)?__`),        // underline
+		regexp.MustCompile(`(?m)(?:^|\s)~~\S(?:[^~\n]*\S)?~~`),        // strikethrough
+		regexp.MustCompile(`(?m)(?:^|\s)\|\|\S(?:[^|\n]*\S)?\|\|`),    // spoiler
+		regexp.MustCompile(`(?m)(?:^|\s)\[[^\]\n]+\]\([^)\s]+\)`),     // [text](url)
+		regexp.MustCompile(`<https?://[^>\s]+>`),                      // <autolink>
+		regexp.MustCompile(`!\[[^\]\n]*\]\(tg://emoji\?id=[^)\s]*\)`), // ![alt](tg://emoji?id=N) custom emoji
 	}
 })
 

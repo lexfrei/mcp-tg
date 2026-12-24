@@ -1,7 +1,9 @@
 package telegram
 
 import (
+	"strconv"
 	"strings"
+	"unicode/utf16"
 
 	"github.com/gotd/td/tg"
 )
@@ -49,39 +51,56 @@ func isInsideRanges(pos int, ranges []stripRange) bool {
 	return false
 }
 
-// buildCharMapping processes escapes and returns old-to-new offset map.
-// Positions inside skipRanges are treated as literal — backslashes there
-// stay in the output rather than escaping the next character.
+// buildCharMapping processes escapes and returns the old-to-new offset
+// map, indexed by UTF-16 code unit like the entity offsets it serves: a
+// rune outside the BMP takes two slots. Positions inside skipRanges are
+// treated as literal — backslashes there stay in the output rather than
+// escaping the next character.
 func buildCharMapping(
 	text string, result *strings.Builder, skipRanges []stripRange,
 ) []int {
 	runes := []rune(text)
-	mapping := make([]int, len(runes)+1)
+	mapping := make([]int, 0, len(runes)+1)
 	newPos := 0
 
 	for idx := 0; idx < len(runes); idx++ {
-		mapping[idx] = newPos
-
-		if runes[idx] == '\\' && idx+1 < len(runes) && !isInsideRanges(idx, skipRanges) {
-			result.WriteRune(runes[idx+1])
-
-			newPos++
+		if runes[idx] == '\\' && idx+1 < len(runes) && !isInsideRanges(len(mapping), skipRanges) {
+			mapping = append(mapping, newPos)
 			idx++
 
-			mapping[idx] = newPos
+			result.WriteRune(runes[idx])
+
+			newPos += utf16Width(runes[idx])
+			for range utf16Width(runes[idx]) {
+				mapping = append(mapping, newPos)
+			}
 
 			continue
 		}
 
 		result.WriteRune(runes[idx])
 
-		newPos++
+		for unit := range utf16Width(runes[idx]) {
+			mapping = append(mapping, newPos+unit)
+		}
+
+		newPos += utf16Width(runes[idx])
 	}
 
-	mapping[len(runes)] = newPos
-
-	return mapping
+	return append(mapping, newPos)
 }
+
+// utf16Width returns how many UTF-16 code units a rune encodes to.
+func utf16Width(char rune) int {
+	if utf16.RuneLen(char) == surrogatePairLen {
+		return surrogatePairLen
+	}
+
+	return 1
+}
+
+// surrogatePairLen is the UTF-16 length of a rune outside the BMP.
+const surrogatePairLen = 2
 
 // adjustEntities recalculates entity offsets after escape removal.
 func adjustEntities(
@@ -106,11 +125,7 @@ func adjustEntities(
 // inside the entity (e.g. blockquote covering "hello \\* world") shrinks the
 // length along with the cleaned text.
 //
-// mapping is rune-based; entity offsets are UTF-16 based. For escape removal
-// we only remove ASCII backslashes, so as long as every preceding code unit
-// is in the BMP, UTF-16 offset == rune offset and the rune-indexed mapping
-// can be addressed with the entity's UTF-16 start. Supplementary-plane
-// characters before an entity remain a known limitation.
+// mapping and entity offsets are both in UTF-16 code units.
 func remapEntity(ent rawEntity, mapping []int) rawEntity {
 	end := ent.start + ent.length
 
@@ -148,8 +163,8 @@ func toTelegramEntities(
 }
 
 // convertEntity maps a rawEntity to the corresponding tg entity type.
-//
-//nolint:cyclop // switch over entity kinds is inherently branchy but straightforward.
+// Kinds that carry nothing but a range are handled here; the ones with a
+// URL, a language or a document id go through convertEntityWithExtra.
 func convertEntity(ent rawEntity) tg.MessageEntityClass {
 	switch ent.kind {
 	case EntityTypeBold:
@@ -164,11 +179,6 @@ func convertEntity(ent rawEntity) tg.MessageEntityClass {
 		return &tg.MessageEntityCode{
 			Offset: ent.start, Length: ent.length,
 		}
-	case EntityTypePre:
-		return &tg.MessageEntityPre{
-			Offset: ent.start, Length: ent.length,
-			Language: ent.extra,
-		}
 	case EntityTypeStrike:
 		return &tg.MessageEntityStrike{
 			Offset: ent.start, Length: ent.length,
@@ -181,16 +191,46 @@ func convertEntity(ent rawEntity) tg.MessageEntityClass {
 		return &tg.MessageEntitySpoiler{
 			Offset: ent.start, Length: ent.length,
 		}
-	case EntityTypeTextURL, kindAutolink:
-		return &tg.MessageEntityTextURL{
-			Offset: ent.start, Length: ent.length,
-			URL: ent.extra,
-		}
 	case EntityTypeBlockquote:
 		return &tg.MessageEntityBlockquote{
 			Offset: ent.start, Length: ent.length,
 		}
 	default:
+		return convertEntityWithExtra(ent)
+	}
+}
+
+// convertEntityWithExtra maps the kinds whose entity carries metadata
+// beyond its range. An unknown kind converts to no entity.
+func convertEntityWithExtra(ent rawEntity) tg.MessageEntityClass {
+	switch ent.kind {
+	case EntityTypePre:
+		return &tg.MessageEntityPre{
+			Offset: ent.start, Length: ent.length,
+			Language: ent.extra,
+		}
+	case EntityTypeTextURL, kindAutolink:
+		return &tg.MessageEntityTextURL{
+			Offset: ent.start, Length: ent.length,
+			URL: ent.extra,
+		}
+	case EntityTypeCustomEmoji:
+		return customEmojiEntity(ent)
+	default:
 		return nil
+	}
+}
+
+// customEmojiEntity builds the entity for a parsed custom emoji. The id
+// was checked by isCustomEmojiID when the entity was parsed.
+func customEmojiEntity(ent rawEntity) tg.MessageEntityClass {
+	documentID, err := strconv.ParseInt(ent.extra, 10, 64)
+	if err != nil {
+		return nil
+	}
+
+	return &tg.MessageEntityCustomEmoji{
+		Offset: ent.start, Length: ent.length,
+		DocumentID: documentID,
 	}
 }

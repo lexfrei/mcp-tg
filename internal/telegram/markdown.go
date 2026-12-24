@@ -4,6 +4,7 @@ import (
 	"strings"
 	"unicode/utf16"
 
+	"github.com/cockroachdb/errors"
 	"github.com/gotd/td/tg"
 )
 
@@ -44,6 +45,47 @@ const preHolder = '\uFDD0'
 // substituteCodeBlocks splices the saved fenced bodies back in, emitting pre
 // entities with offsets taken from the final builder state.
 func ParseMarkdown(text string) (string, []tg.MessageEntityClass) {
+	plain, entities := parseMarkdown(text)
+
+	return plain, toTelegramEntities(entities)
+}
+
+// ErrCustomEmojiID is returned for a tg://emoji target whose id is not a
+// custom emoji document id.
+var ErrCustomEmojiID = errors.New(
+	"custom emoji id must be a positive decimal document id, as in ![\U0001F642](tg://emoji?id=5384247740446315685)",
+)
+
+// ErrCustomEmojiPlaceholder is returned for a custom emoji whose
+// placeholder is plain ASCII text.
+var ErrCustomEmojiPlaceholder = errors.New(
+	"custom emoji placeholder must be exactly one emoji, as in ![\U0001F642](tg://emoji?id=5384247740446315685): " +
+		"Telegram drops the custom emoji from any other text and sends that text alone",
+)
+
+// ValidateMarkdown reports markup ParseMarkdown recognises but cannot
+// turn into an entity. ParseMarkdown itself never fails — it sends such
+// a span as its placeholder text alone — so a caller that wants the
+// mistake named instead of a quietly unformatted message checks here
+// first.
+func ValidateMarkdown(text string) error {
+	_, entities := parseMarkdown(text)
+
+	for _, ent := range entities {
+		switch ent.kind {
+		case kindCustomEmojiBadID:
+			return errors.Wrapf(ErrCustomEmojiID, "tg://emoji?id=%s", ent.extra)
+		case kindCustomEmojiBadAlt:
+			return errors.Wrapf(ErrCustomEmojiPlaceholder, "tg://emoji?id=%s", ent.extra)
+		}
+	}
+
+	return nil
+}
+
+// parseMarkdown runs the pipeline ParseMarkdown documents and stops short
+// of converting the entities.
+func parseMarkdown(text string) (string, []rawEntity) {
 	text = sanitizePlaceholders(text)
 
 	plain, blocks := extractCodeBlocks(text)
@@ -54,9 +96,8 @@ func ParseMarkdown(text string) (string, []tg.MessageEntityClass) {
 	plain, entities = extractInlineEntities(plain, entities)
 	plain, entities = extractBlockquotes(plain, entities)
 	plain, entities = removeEscapes(plain, entities)
-	plain, entities = substituteCodeBlocks(plain, entities, blocks)
 
-	return plain, toTelegramEntities(entities)
+	return substituteCodeBlocks(plain, entities, blocks)
 }
 
 // sanitizePlaceholders removes any stray preHolder runes from user input so

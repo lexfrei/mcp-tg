@@ -235,3 +235,35 @@ func TestStickerCache_StoresASetLargerThanTheLimit(t *testing.T) {
 		t.Error("an oversized set was stored but its first document is missing")
 	}
 }
+
+// A custom emoji pack is a sticker set whose documents name their emoji
+// in documentAttributeCustomEmoji. Reading the sticker attribute alone
+// listed every entry of such a pack with no emoji at all.
+func TestConvertStickerSetFull_ReadsTheEmojiOfACustomEmojiPack(t *testing.T) {
+	set := &tg.MessagesStickerSet{
+		Set: tg.StickerSet{ID: 2, Title: "Mascot", ShortName: "mascot", Count: 2, Emojis: true},
+		Documents: []tg.DocumentClass{
+			&tg.Document{ID: 10, Attributes: []tg.DocumentAttributeClass{
+				&tg.DocumentAttributeImageSize{W: 100, H: 100},
+				&tg.DocumentAttributeCustomEmoji{Alt: "\U0001F916", Stickerset: &tg.InputStickerSetEmpty{}},
+			}},
+			&tg.Document{ID: 11, Attributes: []tg.DocumentAttributeClass{
+				&tg.DocumentAttributeSticker{Alt: "\U0001F44D", Stickerset: &tg.InputStickerSetEmpty{}},
+				&tg.DocumentAttributeFilename{FileName: "sticker.webp"},
+			}},
+		},
+	}
+
+	full := convertStickerSetFull(set)
+	if len(full.Stickers) != 2 {
+		t.Fatalf("got %d stickers, want 2", len(full.Stickers))
+	}
+
+	if full.Stickers[0].Emoji != "\U0001F916" {
+		t.Errorf("custom emoji: Emoji = %q, want the attribute's alt", full.Stickers[0].Emoji)
+	}
+
+	if full.Stickers[1].Emoji != "\U0001F44D" {
+		t.Errorf("sticker: Emoji = %q, want the attribute's alt", full.Stickers[1].Emoji)
+	}
+}

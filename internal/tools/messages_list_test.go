@@ -564,3 +564,51 @@ func TestMessagesListHandler_OnlyRepliesReadsTheThread(t *testing.T) {
 		t.Errorf("topic = %d, messages = %+v, want topic 7 and only message 9", mock.lastTopicID, res.Messages)
 	}
 }
+
+func TestMessagesListHandler_RepliesTo(t *testing.T) {
+	here := telegram.InputPeer{Type: telegram.PeerChannel, ID: 1}
+	elsewhere := telegram.InputPeer{Type: telegram.PeerChannel, ID: 77}
+	target := 501
+
+	mock := &mockClient{}
+	chatHistory(mock, 1000, func(id int) telegram.Message {
+		msg := telegram.Message{Type: "text", PeerID: here}
+
+		switch id {
+		case 990:
+			msg.ReplyTo = &telegram.ReplyToInfo{MessageID: target}
+		case 980:
+			msg.ReplyTo = &telegram.ReplyToInfo{MessageID: target, FromPeerID: &elsewhere}
+		case 970:
+			msg.ReplyTo = &telegram.ReplyToInfo{MessageID: 990}
+		case 502:
+			msg.ReplyTo = &telegram.ReplyToInfo{MessageID: target, FromPeerID: &here}
+		}
+
+		return msg
+	})
+
+	ids, calls := listAllPages(t, mock, MessagesListParams{Peer: "@x", RepliesTo: &target})
+	if want := []int{990, 502}; !slices.Equal(ids, want) || calls != 1 {
+		t.Errorf("messages = %v in %d calls, want %v in 1", ids, calls, want)
+	}
+
+	// Pages of 100 from 1000 down: the target is the last message of the fifth.
+	if mock.getHistoryCalls != 5 {
+		t.Errorf("GetHistory calls = %d, want 5: nothing older than the target can reply to it", mock.getHistoryCalls)
+	}
+}
+
+func TestMessagesListHandler_RejectsANegativeReplyTarget(t *testing.T) {
+	target := -1
+	mock := &mockClient{}
+
+	_, _, err := NewMessagesListHandler(mock)(context.Background(), nil, MessagesListParams{Peer: "@x", RepliesTo: &target})
+	if !errors.Is(err, ErrNegativeReplyTarget) {
+		t.Errorf("error = %v, want ErrNegativeReplyTarget", err)
+	}
+
+	if mock.getHistoryCalls != 0 {
+		t.Errorf("GetHistory was called %d times for a refused request", mock.getHistoryCalls)
+	}
+}

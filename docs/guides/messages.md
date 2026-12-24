@@ -103,9 +103,11 @@ The text `output` renders the same information as the `reply to:` and `quote:` l
 
 `tg_messages_list` with `onlyReplies: true` returns only messages that carry `replyTo`. Replies into another chat are included; posts that merely sit in a forum topic and replies to stories are not. Under a channel post, comments written straight under the post should count as replies to it; this has not been checked against a live account.
 
-The filter combines with `topicId`, `type`, the dates and `includeService`, and a message has to pass all of them. With `includeService: true` a service message that carries `replyTo` is returned too.
+`repliesTo: <messageId>` narrows that to direct replies to one message. For a whole thread in a supergroup, answers to answers included, pass the message that started it as `topicId` instead. Under a channel post, take the `repliesTo` ID from the comments themselves: they are numbered in the discussion group, not in the channel. The scan starts from the newest message and ends at the one named, so finding the replies to an old message in a busy chat can take several calls.
 
-Telegram has no such filter, so the tool reads the history and picks the matches out, as it does for `type`. `limit` counts matches, while `total` still counts the whole history. One call scans about 5000 messages at most, so in a chat with few matches a result can be short or empty while `hasMore` is `true`; [continue with `nextOffsetId`](search.md#history-pagination).
+Both filters combine with `topicId`, `type`, the dates and `includeService`, and a message has to pass all of them. With `includeService: true` a service message that carries `replyTo` is returned too.
+
+The tool reads the history and picks the matches out itself, as it does for `type`. `limit` counts matches, while `total` still counts the whole history. One call scans about 5000 messages at most, so in a chat with few matches a result can be short or empty while `hasMore` is `true`; [continue with `nextOffsetId`](search.md#history-pagination).
 
 ### Resolving Parent Messages
 

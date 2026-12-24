@@ -2,6 +2,7 @@ package tools
 
 import (
 	"context"
+	"slices"
 
 	"github.com/cockroachdb/errors"
 	"github.com/lexfrei/mcp-tg/v2/internal/telegram"
@@ -18,6 +19,7 @@ type MessagesListParams struct {
 	ToDate         *int   `json:"toDate,omitempty"         jsonschema:"Start from the newest message at or before this unix timestamp"`
 	Type           string `json:"type,omitempty"           jsonschema:"Optional message type filter"`
 	OnlyReplies    *bool  `json:"onlyReplies,omitempty"    jsonschema:"Only messages that carry replyTo (default false)"`
+	RepliesTo      *int   `json:"repliesTo,omitempty"      jsonschema:"Only direct replies to this message ID"`
 	IncludeService *bool  `json:"includeService,omitempty" jsonschema:"Also return service messages: joins, pins, calls... (default false)"`
 	Format         string `json:"format,omitempty"         jsonschema:"Output shape: full (default), json (messages only), text (output only)"`
 	ResolveReplies *bool  `json:"resolveReplies,omitempty" jsonschema:"Fetch reply parent text (default false; one call per 200 unseen)"`
@@ -98,6 +100,10 @@ func validateMessagesListParams(params *MessagesListParams) error {
 		return ErrNegativeTopicID
 	}
 
+	if deref(params.RepliesTo) < 0 {
+		return ErrNegativeReplyTarget
+	}
+
 	return nil
 }
 
@@ -168,7 +174,7 @@ const maxFilterScan = 5000
 // filtersHistory reports whether the caller asked for a filter Telegram does
 // not apply, so matches have to be picked out of the history here.
 func (params *MessagesListParams) filtersHistory() bool {
-	return params.Type != "" || deref(params.OnlyReplies)
+	return params.Type != "" || deref(params.OnlyReplies) || deref(params.RepliesTo) != 0
 }
 
 // keeps reports whether msg passes every filter the caller set.
@@ -183,7 +189,18 @@ func (params *MessagesListParams) keeps(msg *telegram.Message) bool {
 		return false
 	}
 
+	if target := deref(params.RepliesTo); target != 0 && !isDirectReply(msg, target) {
+		return false
+	}
+
 	return !deref(params.OnlyReplies) || msg.ReplyTo != nil
+}
+
+// isDirectReply reports whether msg answers message target of its own chat. The
+// chat is the message's, not the one being read: a channel post's comments live
+// in the discussion group.
+func isDirectReply(msg *telegram.Message, target int) bool {
+	return msg.ReplyTo != nil && msg.ReplyTo.MessageID == target && !isCrossChatReply(msg.ReplyTo, msg.PeerID)
 }
 
 // maxMessagesListLimit caps how many messages a single tg_messages_list
@@ -337,6 +354,15 @@ func fetchMessageFilterPage(
 	msgs, total, hasMore, err := getMessageHistoryPage(ctx, client, peer, deref(params.TopicID), opts)
 	if err != nil {
 		return messageFilterPage{}, err
+	}
+
+	// A reply is always newer than the message it answers, so nothing at or
+	// below the target can match.
+	target := deref(params.RepliesTo)
+
+	reached := slices.IndexFunc(msgs, func(msg telegram.Message) bool { return msg.ID <= target })
+	if reached >= 0 {
+		msgs, hasMore = msgs[:reached], false
 	}
 
 	return messageFilterPage{

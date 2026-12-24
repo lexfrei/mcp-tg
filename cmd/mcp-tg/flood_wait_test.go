@@ -164,7 +164,7 @@ func TestFloodWait_DelayAtTheCapIsStillRetried(t *testing.T) {
 // withUncappedFloodWait). The probe is a users.getUsers call, not an auth.*
 // one, so the opt-out rides the context.
 func TestFloodWait_StartupLoginSleepsPastTheCap(t *testing.T) {
-	ctx, cancel := context.WithCancel(withUncappedFloodWait(context.Background()))
+	ctx, cancel := context.WithCancel(withUncappedFloodWait(context.Background(), func(time.Duration) {}))
 	cancel()
 
 	next := &recordingInvoker{errs: []error{tgerr.New(420, "FLOOD_WAIT_3600")}}

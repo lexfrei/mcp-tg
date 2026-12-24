@@ -16,7 +16,7 @@ const maxFloodRetries = 3
 // maxFloodSleep is the longest server-named delay slept out inside a call.
 // Every guarded RPC is a synchronous tool call, and Telegram names delays in
 // hours for some methods; a longer one goes back at once, where the tools
-// layer words it as "retry after Ns". The startup login opts out
+// layer words it as "retry after Ns". The server's startup opts out
 // (withUncappedFloodWait). The cap covers the 22-25 s floods observed on a
 // live account (2026-07) during the dialog warm, which are worth waiting out
 // because the warm is shared.
@@ -47,7 +47,8 @@ func newFloodWaitMiddleware(logger *slog.Logger) telegram.MiddlewareFunc {
 					return err //nolint:wrapcheck // pass-through: middleware must return the original API error.
 				}
 
-				if wait > maxFloodSleep && !floodWaitUncapped(ctx) {
+				onSleep, uncapped := uncappedFloodWait(ctx)
+				if wait > maxFloodSleep && !uncapped {
 					logger.Warn("Telegram FLOOD_WAIT longer than the in-call cap — returning it to the caller",
 						"retryAfter", wait, "cap", maxFloodSleep)
 
@@ -56,6 +57,10 @@ func newFloodWaitMiddleware(logger *slog.Logger) telegram.MiddlewareFunc {
 
 				logger.Warn("Telegram FLOOD_WAIT — backing off before retry",
 					"retryAfter", wait, "attempt", attempt+1, "maxAttempts", maxFloodRetries)
+
+				if uncapped {
+					onSleep(wait)
+				}
 
 				select {
 				case <-time.After(wait):
@@ -74,17 +79,17 @@ func newFloodWaitMiddleware(logger *slog.Logger) telegram.MiddlewareFunc {
 type uncappedFloodWaitKey struct{}
 
 // withUncappedFloodWait marks ctx so the middleware sleeps out every
-// server-named delay, maxFloodSleep notwithstanding. Only the startup login
+// server-named delay, maxFloodSleep notwithstanding. Only the server's startup
 // uses it, because a capped FLOOD_WAIT there fails the start: headless, a
 // service manager then restarts straight into the same flood; on stdio the
-// client is left with a dead server. A tool call that arrives during an
-// uncapped startup sleep waits for the login.
-func withUncappedFloodWait(ctx context.Context) context.Context {
-	return context.WithValue(ctx, uncappedFloodWaitKey{}, true)
+// client is left with a dead server. onSleep is told each delay before it is
+// slept, so a tool call that arrives meanwhile can be answered.
+func withUncappedFloodWait(ctx context.Context, onSleep func(time.Duration)) context.Context {
+	return context.WithValue(ctx, uncappedFloodWaitKey{}, onSleep)
 }
 
-func floodWaitUncapped(ctx context.Context) bool {
-	uncapped, _ := ctx.Value(uncappedFloodWaitKey{}).(bool)
+func uncappedFloodWait(ctx context.Context) (func(time.Duration), bool) {
+	onSleep, uncapped := ctx.Value(uncappedFloodWaitKey{}).(func(time.Duration))
 
-	return uncapped
+	return onSleep, uncapped
 }

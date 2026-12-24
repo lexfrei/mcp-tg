@@ -3,9 +3,11 @@ package telegram
 import (
 	"context"
 	"log/slog"
+	"math"
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/cockroachdb/errors"
 	"github.com/gotd/td/telegram/auth"
@@ -62,6 +64,15 @@ var ErrLoginInputRequired = errors.New("telegram login needs input")
 // maxLoginAttempts times; the flow starts over from the phone.
 var ErrTooManyLoginAttempts = errors.New("too many failed telegram login attempts, starting over")
 
+// ErrLoginInProgress is returned to a call that finds the login held by
+// another caller: the login the server runs at startup, or another tool call.
+var ErrLoginInProgress = errors.New("a telegram login is already in progress, retry once it finishes")
+
+// loginWait is how long a tool call waits for a login another caller is
+// running. It has to outlast the session probe at startup, or a client that
+// calls a tool as soon as it connects is refused on every start.
+const loginWait = 10 * time.Second
+
 // maxLoginAttempts bounds wrong answers per step before the flow resets, so a
 // caller retrying in a loop stops short of Telegram's flood limits.
 const maxLoginAttempts = 3
@@ -77,13 +88,19 @@ type Login struct {
 	logger *slog.Logger
 	onDone func()
 
-	mu       sync.Mutex
+	// busy holds a value while a caller drives the flow. It is a channel and
+	// not a mutex because a login RPC can sleep out any delay Telegram names,
+	// and a waiter has to be able to give up.
+	busy     chan struct{}
 	step     LoginStep
 	probed   bool
 	phone    string
 	codeHash string
 	envUsed  map[LoginStep]bool
 	attempts map[LoginStep]int
+
+	// limitedUntil is when the rate limit reported by RateLimited ends.
+	limitedUntil atomic.Pointer[time.Time]
 
 	done     atomic.Bool
 	doneOnce sync.Once
@@ -97,6 +114,7 @@ func NewLogin(api LoginAPI, env Credentials, logger *slog.Logger, onDone func())
 		env:      env,
 		logger:   logger,
 		onDone:   onDone,
+		busy:     make(chan struct{}, 1),
 		step:     LoginStepPhone,
 		envUsed:  make(map[LoginStep]bool),
 		attempts: make(map[LoginStep]int),
@@ -109,24 +127,42 @@ func (login *Login) Done() bool {
 	return login.done.Load()
 }
 
+// RateLimited records that the running login is sleeping out a delay Telegram
+// named, so a tool call that meets it can say when to come back.
+func (login *Login) RateLimited(wait time.Duration) {
+	until := time.Now().Add(wait)
+	login.limitedUntil.Store(&until)
+}
+
 // Probe asks Telegram whether the stored session is authorized. Only
 // "authorized" is latched: an unauthorized answer leaves the flow pending, and
 // any other error is returned with the state unchanged, because a network
 // failure says nothing about the session.
 func (login *Login) Probe(ctx context.Context) error {
-	login.mu.Lock()
-	defer login.mu.Unlock()
+	err := login.acquire(ctx)
+	if err != nil {
+		return err
+	}
+	defer login.release()
 
-	_, err := login.probeLocked(ctx)
+	_, err = login.probeLocked(ctx)
 
 	return err
 }
 
-// RunUnattended drives the flow as far as the environment carries it. It ends
+// RunUnattended probes the session and drives the flow as far as the
+// environment carries it, holding the flow throughout: a tool call let in
+// between the two would spend the environment's credentials itself. It ends
 // authorized, with ErrLoginInputRequired naming the first step nobody
 // configured, or with the error that stopped it.
 func (login *Login) RunUnattended(ctx context.Context) error {
-	prompt, err := login.Next(ctx, "", "")
+	err := login.acquire(ctx)
+	if err != nil {
+		return err
+	}
+	defer login.release()
+
+	prompt, err := login.next(ctx, "", "")
 	if err != nil {
 		return err
 	}
@@ -146,11 +182,71 @@ func (login *Login) RunUnattended(ctx context.Context) error {
 // An empty answer takes the step's value from the environment if that value
 // has not been tried yet, otherwise the prompt comes back unchanged. Steps
 // the environment can answer are consumed in a row, so a human is only ever
-// asked for what nothing else supplied.
+// asked for what nothing else supplied. While another caller holds the flow it
+// waits briefly and then answers ErrLoginInProgress.
 func (login *Login) Next(ctx context.Context, step LoginStep, answer string) (*Prompt, error) {
-	login.mu.Lock()
-	defer login.mu.Unlock()
+	err := login.acquireForCall(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer login.release()
 
+	return login.next(ctx, step, answer)
+}
+
+func (login *Login) limitLeft() time.Duration {
+	until := login.limitedUntil.Load()
+	if until == nil {
+		return 0
+	}
+
+	return time.Until(*until)
+}
+
+func (login *Login) release() {
+	<-login.busy
+}
+
+// acquire waits for the flow for as long as ctx lives.
+func (login *Login) acquire(ctx context.Context) error {
+	select {
+	case login.busy <- struct{}{}:
+		return nil
+	case <-ctx.Done():
+		return errors.Wrap(ctx.Err(), "waiting for the telegram login")
+	}
+}
+
+// acquireForCall waits for the flow no longer than loginWait, and not at all
+// when a reported rate limit is known to outlast that.
+func (login *Login) acquireForCall(ctx context.Context) error {
+	if login.limitLeft() > loginWait {
+		return login.inProgress()
+	}
+
+	waitCtx, cancel := context.WithTimeout(ctx, loginWait)
+	defer cancel()
+
+	err := login.acquire(waitCtx)
+	if err != nil && ctx.Err() == nil {
+		return login.inProgress()
+	}
+
+	return err
+}
+
+func (login *Login) inProgress() error {
+	left := login.limitLeft()
+	if left <= 0 {
+		return ErrLoginInProgress
+	}
+
+	return errors.Wrapf(ErrLoginInProgress, "telegram rate-limited the login, retry after %ds",
+		int(math.Ceil(left.Seconds())))
+}
+
+// next is Next for a caller that holds the flow.
+func (login *Login) next(ctx context.Context, step LoginStep, answer string) (*Prompt, error) {
 	if login.done.Load() {
 		return nil, nil //nolint:nilnil // nil prompt with nil error is the "authorized" answer by contract.
 	}
@@ -180,7 +276,7 @@ func (login *Login) Next(ctx context.Context, step LoginStep, answer string) (*P
 
 // drive applies the answer and keeps going while the environment can answer
 // the step the flow moved to, so a human is only asked for what nothing else
-// supplies. Caller holds login.mu.
+// supplies. Caller holds the flow.
 func (login *Login) drive(ctx context.Context, step LoginStep, answer string) (*Prompt, error) {
 	for {
 		if answer == "" {
@@ -382,7 +478,7 @@ func (login *Login) countAttempt(reason string) (*Prompt, error) {
 }
 
 // probeLocked reports whether the session is authorized, finishing the flow
-// when it is. Caller holds login.mu.
+// when it is. Caller holds the flow.
 func (login *Login) probeLocked(ctx context.Context) (bool, error) {
 	if login.done.Load() {
 		return true, nil

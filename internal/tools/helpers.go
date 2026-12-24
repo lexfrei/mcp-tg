@@ -114,6 +114,23 @@ func resolveOptionalPeer(
 	return &peer, nil
 }
 
+// resolveOffsetPeer resolves the peer of a pagination cursor, or returns nil
+// for an empty ref. One without an access hash cannot go on the wire (basic
+// groups excepted, they have none by design); that is typical after a restart
+// cleared the cache the previous page had seeded.
+func resolveOffsetPeer(ctx context.Context, client telegram.Client, ref string) (*telegram.InputPeer, error) {
+	peer, err := resolveOptionalPeer(ctx, client, ref, "offsetPeer")
+	if err != nil {
+		return nil, err
+	}
+
+	if peer != nil && peer.Type != telegram.PeerChat && peer.AccessHash == 0 {
+		return nil, validationErr(ErrOffsetPeerUnresolved)
+	}
+
+	return peer, nil
+}
+
 // validateDateRange rejects negative bounds and a window whose lower
 // bound exceeds its upper bound. Zero means unbounded on that side, so
 // only a window with both ends set can be inverted.
@@ -248,16 +265,14 @@ type dialogResultClient interface {
 //nolint:wrapcheck // the handlers add the tool context.
 func getDialogs(
 	ctx context.Context, client telegram.Client, opts telegram.DialogOpts,
-) ([]telegram.Dialog, bool, error) {
+) (telegram.DialogResult, error) {
 	if paged, ok := client.(dialogResultClient); ok {
-		result, err := paged.GetDialogsResult(ctx, opts)
-
-		return result.Dialogs, result.HasMore, err
+		return paged.GetDialogsResult(ctx, opts)
 	}
 
 	dialogs, err := client.GetDialogs(ctx, opts)
 
-	return dialogs, hasMorePage(len(dialogs), opts.Limit), err
+	return telegram.DialogResult{Dialogs: dialogs, HasMore: hasMorePage(len(dialogs), opts.Limit)}, err
 }
 
 // maxIDsPerRequest is a blanket guard on user-supplied id lists, shared by

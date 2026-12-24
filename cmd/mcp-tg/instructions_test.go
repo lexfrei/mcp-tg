@@ -26,7 +26,7 @@ func TestServerInstructions_FollowThePolicy(t *testing.T) {
 		{
 			name:    "allowed peers",
 			policy:  tools.NewToolPolicy(false, nil, nil, true),
-			present: []string{"https://t.me/username", "parseMode"},
+			present: []string{"https://t.me/username", "parseMode", "nextOffset*"},
 			absent:  []string{"invite", "tg_messages_search_global", "offsetRate"},
 		},
 		{

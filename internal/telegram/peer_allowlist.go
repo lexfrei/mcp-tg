@@ -164,6 +164,8 @@ type dialogWalk struct {
 	kept     []Dialog
 	seen     map[peerKey]bool
 	overflow bool
+	// capped continues a walk that stopped at allowlistDialogsMaxPages.
+	capped *DialogOpts
 }
 
 // GetDialogs returns only the dialogs on the list, read on page after page
@@ -184,7 +186,8 @@ func (list *PeerAllowlist) GetDialogs(ctx context.Context, opts DialogOpts) ([]D
 	return result.Dialogs, nil
 }
 
-// GetDialogsResult returns the filtered dialogs and whether more may remain.
+// GetDialogsResult returns the filtered dialogs, whether more may remain, and
+// the request that continues them.
 func (list *PeerAllowlist) GetDialogsResult(ctx context.Context, opts DialogOpts) (DialogResult, error) {
 	limit := opts.Limit
 	if limit <= 0 {
@@ -202,7 +205,12 @@ func (list *PeerAllowlist) GetDialogsResult(ctx context.Context, opts DialogOpts
 		return DialogResult{}, err
 	}
 
-	return DialogResult{Dialogs: walk.kept, HasMore: more}, nil
+	result := newDialogResult(opts, walk.kept, more)
+	if walk.capped != nil {
+		result.Next = walk.capped
+	}
+
+	return result, nil
 }
 
 // SearchContacts returns only the matching contacts on the list, preserving
@@ -501,6 +509,14 @@ func (list *PeerAllowlist) walkDialogs(ctx context.Context, opts DialogOpts, wal
 
 		page = *result.Next
 	}
+
+	// The place reached is marked by a chat that may be off the list, which
+	// the caller must not learn of and could not pass back. The date alone
+	// marks it one second late, so the next call repeats that second's
+	// dialogs instead of skipping some of them.
+	capped := opts
+	capped.OffsetDate, capped.OffsetID, capped.OffsetPeer = page.OffsetDate+1, 0, nil
+	walk.capped = &capped
 
 	return true, nil
 }

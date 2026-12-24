@@ -157,14 +157,14 @@ type Dialog struct {
 	Username    string    `json:"username,omitempty"`
 	UnreadCount int       `json:"unreadCount,omitempty"`
 	// LastMessageDate is the Unix time of the dialog's top message, the
-	// value to pass back as OffsetDate to continue the listing.
+	// OffsetDate of the listing's cursor.
 	LastMessageDate int `json:"lastMessageDate,omitempty"`
 	// Archived and Pinned are the server's own view of the dialog: whether
 	// it sits in the archive folder, and whether it is pinned there.
 	Archived bool `json:"archived,omitempty"`
 	Pinned   bool `json:"pinned,omitempty"`
 	// TopMessageID is the ID of that message, the OffsetID of the same
-	// cursor. Internal: the tools page by date alone.
+	// cursor. Internal: the tools hand out the whole cursor instead.
 	TopMessageID int      `json:"-"`
 	LastMessage  *Message `json:"lastMessage,omitempty"`
 	IsChannel    bool     `json:"isChannel,omitempty"`
@@ -485,7 +485,9 @@ type ReactionOpts struct {
 // OffsetDate, OffsetID and OffsetPeer are messages.getDialogs' cursor: the
 // LastMessageDate, TopMessageID and Peer of the last dialog already read.
 // OffsetDate alone works too, but skips dialogs that share that date with
-// the last one.
+// the last one. OffsetPeer without OffsetDate continues after that chat among
+// the pinned dialogs, which come first. A request with OffsetDate leaves
+// pinned dialogs out.
 type DialogOpts struct {
 	Limit      int
 	OffsetDate int
@@ -498,9 +500,14 @@ type DialogOpts struct {
 // remain, including when a bounded scan or a stalled cursor stopped it; the
 // unfiltered Wrapper.GetDialogsResult is the exception, leaving it false when
 // its page bound, a safety net, stops the walk short of Limit.
+//
+// Next is the request that continues the listing, cursor included. It is nil
+// when HasMore is false, and also when no dialog returned can mark the place
+// to continue from; a larger Limit may then return one that can.
 type DialogResult struct {
 	Dialogs []Dialog
 	HasMore bool
+	Next    *DialogOpts
 }
 
 // DialogPage is one server page of the dialog list. Next is the request

@@ -29,10 +29,21 @@ type dialogServer struct {
 	// undated leaves these dialogs' top messages out of the reply, so the
 	// dialogs come out without a date.
 	undated map[int]bool
+	// hashless dialogs' users come without an access hash.
+	hashless map[int]bool
 	// folderRow puts the archive's dialogFolder row at the top of the first
 	// page, in the place of one dialog: a full page that converts to one
 	// dialog fewer than asked for.
 	folderRow bool
+	// pinned puts this many pinned dialogs at the top of the list, each
+	// with a top message older than every other dialog's. The server repeats
+	// them ahead of a later page unless the request excludes them.
+	pinned int
+	// archived makes this the archive: its dialogs carry the folder, and a
+	// request for the main list is an error.
+	archived bool
+	// pinnedErr answers the request for the pinned list.
+	pinnedErr error
 
 	requests []*tg.MessagesGetDialogsRequest
 }
@@ -40,17 +51,56 @@ type dialogServer struct {
 func dialogUserID(idx int) int64 { return int64(1000 + idx) }
 
 func (server *dialogServer) Invoke(_ context.Context, input bin.Encoder, output bin.Decoder) error {
+	if pinnedReq, ok := input.(*tg.MessagesGetPinnedDialogsRequest); ok {
+		if (pinnedReq.FolderID == warmArchiveFolderID) != server.archived {
+			return errUnexpectedRequest
+		}
+
+		if server.pinnedErr != nil {
+			return server.pinnedErr
+		}
+
+		pinned := server.page(0, server.pinned)
+
+		return encodeAndDecode(&tg.MessagesPeerDialogs{
+			Dialogs: pinned.Dialogs, Messages: pinned.Messages, Users: pinned.Users,
+		}, output)
+	}
+
 	req, ok := input.(*tg.MessagesGetDialogsRequest)
-	if !ok {
+	if !ok || (req.FolderID == warmArchiveFolderID) != server.archived {
 		return errUnexpectedRequest
 	}
 
 	server.requests = append(server.requests, req)
 
-	return encodeAndDecode(server.page(server.start(req), req.Limit), output)
+	page := server.page(server.start(req), req.Limit)
+
+	if req.OffsetDate != 0 && !req.ExcludePinned {
+		pinned := server.page(0, server.pinned)
+		page.Dialogs = append(pinned.Dialogs, page.Dialogs[:min(len(page.Dialogs), req.Limit-server.pinned)]...)
+		page.Messages = append(pinned.Messages, page.Messages...)
+		page.Users = append(pinned.Users, page.Users...)
+	}
+
+	return encodeAndDecode(page, output)
 }
 
-func (server *dialogServer) date(idx int) int { return 100000 - idx/max(server.perDate, 1) }
+func (server *dialogServer) accessHash(idx int) int64 {
+	if server.hashless[idx] {
+		return 0
+	}
+
+	return dialogUserID(idx) * 7
+}
+
+func (server *dialogServer) date(idx int) int {
+	if idx < server.pinned {
+		return server.pinned - idx
+	}
+
+	return 100000 - idx/max(server.perDate, 1)
+}
 
 // start is the index the page begins at: after the cursor's dialog, found
 // by its peer; or, with a date alone, at the first dialog older than it.
@@ -61,6 +111,10 @@ func (server *dialogServer) start(req *tg.MessagesGetDialogsRequest) int {
 
 	if user, ok := req.OffsetPeer.(*tg.InputPeerUser); ok {
 		idx := int(user.UserID - dialogUserID(0))
+		if idx < server.pinned {
+			return server.total
+		}
+
 		if server.inclusive {
 			return idx
 		}
@@ -68,7 +122,7 @@ func (server *dialogServer) start(req *tg.MessagesGetDialogsRequest) int {
 		return idx + 1
 	}
 
-	idx := 0
+	idx := server.pinned
 	for server.date(idx) >= req.OffsetDate {
 		idx++
 	}
@@ -94,8 +148,14 @@ func (server *dialogServer) page(start, limit int) *tg.MessagesDialogsSlice {
 
 	for idx := start; idx < end; idx++ {
 		userID := dialogUserID(idx)
-		slice.Dialogs = append(slice.Dialogs, &tg.Dialog{Peer: &tg.PeerUser{UserID: userID}, TopMessage: idx + 1})
-		slice.Users = append(slice.Users, &tg.User{ID: userID, AccessHash: userID * 7})
+		dialog := &tg.Dialog{Peer: &tg.PeerUser{UserID: userID}, TopMessage: idx + 1, Pinned: idx < server.pinned}
+
+		if server.archived {
+			dialog.SetFolderID(warmArchiveFolderID)
+		}
+
+		slice.Dialogs = append(slice.Dialogs, dialog)
+		slice.Users = append(slice.Users, &tg.User{ID: userID, AccessHash: server.accessHash(idx)})
 
 		if !server.undated[idx] {
 			slice.Messages = append(slice.Messages, &tg.Message{

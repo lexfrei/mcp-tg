@@ -37,11 +37,13 @@ func NewGroupsListHandler(client telegram.Client) mcp.ToolHandlerFor[GroupsListP
 				validationErr(limitErr)
 		}
 
-		dialogs, hasMore, err := getDialogs(ctx, client, telegram.DialogOpts{Limit: limit})
+		page, err := getDialogs(ctx, client, telegram.DialogOpts{Limit: limit})
 		if err != nil {
 			return &mcp.CallToolResult{IsError: true}, GroupsListResult{},
 				telegramErr("failed to list dialogs", err)
 		}
+
+		dialogs := page.Dialogs
 
 		var (
 			buf    strings.Builder
@@ -64,7 +66,7 @@ func NewGroupsListHandler(client telegram.Client) mcp.ToolHandlerFor[GroupsListP
 			// count: a full dialog page may have more groups beyond it, and
 			// under TELEGRAM_ALLOWED_PEERS a short page can also mean the
 			// source continues or the scan cap was reached.
-			HasMore: hasMore,
+			HasMore: page.HasMore,
 			Groups:  groups,
 			Output:  buf.String(),
 		}, nil

@@ -40,7 +40,13 @@ func serverInstructions(policy *tools.ToolPolicy) string {
 			"0 after a commonmark send whose text CONTAINED formatting means the markdown did not parse. ")
 	}
 
-	text.WriteString("Read-only tools are safe to call freely. Write/destructive tools modify Telegram state.")
+	text.WriteString("Read-only tools leave the account unchanged")
+
+	if policy.Admits(tools.InlineQueryTool()) {
+		text.WriteString(", but tg_inline_query sends its query text to the bot it names")
+	}
+
+	text.WriteString(". Write/destructive tools modify Telegram state.")
 
 	return text.String()
 }

@@ -127,6 +127,10 @@ type Login struct {
 	emailPattern string
 	envUsed      map[LoginStep]bool
 	attempts     map[LoginStep]int
+	// corrections counts the addresses given in place of the one first
+	// entered. It is apart from attempts so that accepted ones do not use up
+	// the code's tries.
+	corrections int
 
 	// limitedUntil is when the rate limit reported by RateLimited ends.
 	limitedUntil atomic.Pointer[time.Time]
@@ -411,7 +415,7 @@ func (login *Login) advance(ctx context.Context, answer string) (*Prompt, error)
 	case LoginStepEmail:
 		return login.sendEmailCode(ctx, strings.TrimSpace(answer))
 	case LoginStepEmailSetupCode:
-		return login.verifyEmail(ctx, strings.TrimSpace(answer))
+		return login.answerEmailSetup(ctx, strings.TrimSpace(answer))
 	case LoginStepEmailCode:
 		return login.signInWithEmail(ctx, strings.TrimSpace(answer))
 	case LoginStepCode:
@@ -517,6 +521,24 @@ func (login *Login) signInWithEmail(ctx context.Context, code string) (*Prompt, 
 	_, err := login.api.SignInWithEmail(ctx, login.phone, login.codeHash, code)
 
 	return login.signedIn(err)
+}
+
+// answerEmailSetup takes the emailed code, or an address to send one to in
+// place of a mistyped one.
+func (login *Login) answerEmailSetup(ctx context.Context, answer string) (*Prompt, error) {
+	if !strings.Contains(answer, "@") {
+		return login.verifyEmail(ctx, answer)
+	}
+
+	if login.corrections == maxLoginAttempts {
+		login.reset()
+
+		return nil, ErrTooManyLoginAttempts
+	}
+
+	login.corrections++
+
+	return login.sendEmailCode(ctx, answer)
 }
 
 func (login *Login) verifyEmail(ctx context.Context, code string) (*Prompt, error) {
@@ -680,6 +702,7 @@ func (login *Login) reset() {
 	login.step = LoginStepPhone
 	login.phone, login.codeHash = "", ""
 	login.attempts = make(map[LoginStep]int)
+	login.corrections = 0
 }
 
 // prompt asks for the current step. An empty reason keeps the one the step is
@@ -704,7 +727,8 @@ func promptMessage(step LoginStep, emailPattern, reason string) string {
 	case LoginStepEmailCode:
 		base = "Enter the login code Telegram sent to the email " + emailPattern
 	case LoginStepEmailSetupCode:
-		base = "Enter the code Telegram sent to " + emailPattern + " to verify it as the login email"
+		base = "Enter the code Telegram sent to " + emailPattern +
+			" to verify it as the login email, or enter another address"
 	case LoginStepCode:
 		base = "Enter the Telegram authentication code sent to your device"
 	case LoginStepPassword:

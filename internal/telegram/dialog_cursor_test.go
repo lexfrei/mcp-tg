@@ -4,8 +4,12 @@ import (
 	"context"
 	"slices"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/cockroachdb/errors"
+	"github.com/gotd/td/bin"
+	"github.com/gotd/td/tg"
 )
 
 // dialogLister is either listing a tool can page: the Wrapper or the
@@ -112,6 +116,90 @@ func TestDialogPages_ReachPastAPageOfPinnedDialogs(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+// The cache warm reads the same list, and a peer it misses stays unresolvable
+// by its ID.
+func TestWarmFolder_ReachesPastAPageOfPinnedDialogs(t *testing.T) {
+	for _, pinned := range []int{99, 100, 120} {
+		for folderID, archived := range map[int]bool{0: false, warmArchiveFolderID: true} {
+			wrapper := newWrapperWithInvoker(&dialogServer{total: 250, pinned: pinned, archived: archived})
+
+			err := wrapper.warmFolder(t.Context(), folderID)
+			if err != nil {
+				t.Fatalf("%d pinned, folder %d: %v", pinned, folderID, err)
+			}
+
+			for idx := range 250 {
+				if _, hit := wrapper.cache.Lookup(PeerUser, dialogUserID(idx)); !hit {
+					t.Errorf("%d pinned, folder %d: dialog %d is not cached", pinned, folderID, idx)
+
+					break
+				}
+			}
+		}
+	}
+}
+
+// folderServers answers for the main list and the archive, each with its own
+// server.
+type folderServers struct {
+	main, archive *dialogServer
+}
+
+func (servers folderServers) Invoke(ctx context.Context, input bin.Encoder, output bin.Decoder) error {
+	var folderID int
+
+	switch req := input.(type) {
+	case *tg.MessagesGetDialogsRequest:
+		folderID = req.FolderID
+	case *tg.MessagesGetPinnedDialogsRequest:
+		folderID = req.FolderID
+	}
+
+	if folderID == warmArchiveFolderID {
+		return servers.archive.Invoke(ctx, input, output)
+	}
+
+	return servers.main.Invoke(ctx, input, output)
+}
+
+// A warm that could not read the pinned list is incomplete: it is held and
+// retried like one that failed on a page, never taken for a finished scan.
+func TestWarmDialogsCache_HoldsAFailedPinnedList(t *testing.T) {
+	for name, failsInArchive := range map[string]bool{"main": false, "archive": true} {
+		synctest.Test(t, func(t *testing.T) {
+			servers := folderServers{
+				main:    &dialogServer{total: 150, pinned: 100},
+				archive: &dialogServer{total: 150, pinned: 100, archived: true},
+			}
+
+			failing := servers.main
+			if failsInArchive {
+				failing = servers.archive
+			}
+
+			failing.pinnedErr = errTestBoom
+			wrapper := newWrapperWithInvoker(servers)
+
+			for range 2 {
+				err := wrapper.warmDialogsCache(t.Context())
+				if !errors.Is(err, errTestBoom) || wrapper.warmedAt.Load() != 0 || len(failing.requests) != 1 {
+					t.Errorf("%s: err = %v, warmedAt = %d, requests = %d; want the failure held after one scan",
+						name, err, wrapper.warmedAt.Load(), len(failing.requests))
+				}
+			}
+
+			failing.pinnedErr = nil
+
+			time.Sleep(warmRetryFirst)
+
+			err := wrapper.warmDialogsCache(t.Context())
+			if err != nil || wrapper.warmedAt.Load() == 0 {
+				t.Errorf("%s: err = %v, warmedAt = %d; want a completed scan on the retry", name, err, wrapper.warmedAt.Load())
+			}
+		})
 	}
 }
 

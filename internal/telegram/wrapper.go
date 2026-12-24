@@ -2403,7 +2403,7 @@ func (w *Wrapper) readDialogsPage(
 
 		read = dialogPageRead{
 			dialogs: pinned, more: true,
-			next: dialogOffset{date: afterPinnedDate, peer: &tg.InputPeerEmpty{}},
+			next: afterPinned(),
 		}
 	}
 
@@ -2412,6 +2412,11 @@ func (w *Wrapper) readDialogsPage(
 	}
 
 	return read, err
+}
+
+// afterPinned is the cursor of the first unpinned dialog.
+func afterPinned() dialogOffset {
+	return dialogOffset{date: afterPinnedDate, peer: &tg.InputPeerEmpty{}}
 }
 
 // pinnedDialogs returns every pinned dialog of the main list or the archive.
@@ -2939,24 +2944,11 @@ func (w *Wrapper) paginateWarmDialogs(ctx context.Context) (bool, error) {
 // whole one for the rest of the window. Peers cached by earlier pages
 // still help; ResolvePeer consults the cache either way.
 func (w *Wrapper) warmFolder(ctx context.Context, folderID int) error {
-	var (
-		offsetDate int
-		offsetID   int
-		offsetPeer tg.InputPeerClass = &tg.InputPeerEmpty{}
-	)
+	archived := folderID == warmArchiveFolderID
+	cursor := dialogOffset{peer: &tg.InputPeerEmpty{}}
 
 	for range warmDialogsMaxPages {
-		req := &tg.MessagesGetDialogsRequest{
-			OffsetDate: offsetDate,
-			OffsetID:   offsetID,
-			OffsetPeer: offsetPeer,
-			Limit:      warmDialogsPageLimit,
-		}
-		if folderID != 0 {
-			req.SetFolderID(folderID)
-		}
-
-		result, err := w.api.MessagesGetDialogs(ctx, req)
+		result, err := w.api.MessagesGetDialogs(ctx, dialogsRequest(cursor, warmDialogsPageLimit, archived))
 		if err != nil {
 			return errors.Wrap(err, "fetching dialog page")
 		}
@@ -2973,7 +2965,16 @@ func (w *Wrapper) warmFolder(ctx context.Context, folderID int) error {
 			return nil
 		}
 
-		offsetDate, offsetID, offsetPeer = next.date, next.id, next.peer
+		if next.pinned && cursor.date == 0 {
+			_, err = w.pinnedDialogs(ctx, archived)
+			if err != nil {
+				return err
+			}
+
+			next = afterPinned()
+		}
+
+		cursor = next
 	}
 
 	return errors.Wrapf(ErrDialogScanLimit, "folder %d", folderID)

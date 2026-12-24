@@ -8,6 +8,7 @@ import (
 	"github.com/cockroachdb/errors"
 	"github.com/gotd/td/bin"
 	"github.com/gotd/td/tg"
+	"github.com/gotd/td/tgerr"
 )
 
 func TestSearchStickerSets_AsksTheMethodOfTheKind(t *testing.T) {
@@ -256,5 +257,23 @@ func TestGetCustomEmoji_LeavesOutAnOrdinarySticker(t *testing.T) {
 
 	if want := []Sticker{{ID: 2, FileID: 2, Emoji: "👾", Free: new(false)}}; !reflect.DeepEqual(got, want) {
 		t.Errorf("custom emoji = %+v, want %+v", got, want)
+	}
+}
+
+// A lost error would read as a search or a lookup that found nothing.
+func TestCustomEmoji_ReportsATelegramFailure(t *testing.T) {
+	invoker := &scriptedInvoker{reply: func(int, bin.Encoder) (bin.Encoder, error) {
+		return nil, tgerr.New(420, "FLOOD_WAIT_30")
+	}}
+	wrapper := newWrapperWithInvoker(invoker)
+
+	page, err := wrapper.SearchCustomEmoji(t.Context(), CustomEmojiSearch{Query: "robot"})
+	if _, flood := tgerr.AsFloodWait(err); !flood {
+		t.Errorf("search: page = %+v, error = %v, want the FLOOD_WAIT", page, err)
+	}
+
+	found, err := wrapper.GetCustomEmoji(t.Context(), []int64{stickerDocID})
+	if _, flood := tgerr.AsFloodWait(err); !flood {
+		t.Errorf("lookup: found = %+v, error = %v, want the FLOOD_WAIT", found, err)
 	}
 }

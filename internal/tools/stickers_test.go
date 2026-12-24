@@ -3,6 +3,7 @@ package tools
 import (
 	"context"
 	"encoding/json"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/cockroachdb/errors"
 	"github.com/google/jsonschema-go/jsonschema"
+	"github.com/gotd/td/tgerr"
 	"github.com/lexfrei/mcp-tg/v2/internal/telegram"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -283,5 +285,19 @@ func TestCustomEmojiGet_AcceptsAFullRequest(t *testing.T) {
 	_, _, err := NewCustomEmojiGetHandler(mock)(context.Background(), nil, CustomEmojiGetParams{IDs: ids})
 	if err != nil || len(mock.lastEmojiIDs) != 200 {
 		t.Errorf("looked up %d ids, error = %v, want 200 and none", len(mock.lastEmojiIDs), err)
+	}
+}
+
+func TestCustomEmoji_ReportsATelegramFailure(t *testing.T) {
+	mock := &mockClient{err: tgerr.New(420, "FLOOD_WAIT_30")}
+
+	call, page, err := NewCustomEmojiSearchHandler(mock)(context.Background(), nil, CustomEmojiSearchParams{Query: "robot"})
+	if !errors.Is(err, ErrFloodWait) || call == nil || !call.IsError || !reflect.DeepEqual(page, CustomEmojiSearchResult{}) {
+		t.Errorf("search: result = %+v, error = %v, want ErrFloodWait and no result", page, err)
+	}
+
+	call, found, err := NewCustomEmojiGetHandler(mock)(context.Background(), nil, CustomEmojiGetParams{IDs: []string{"7"}})
+	if !errors.Is(err, ErrFloodWait) || call == nil || !call.IsError || !reflect.DeepEqual(found, CustomEmojiGetResult{}) {
+		t.Errorf("lookup: result = %+v, error = %v, want ErrFloodWait and no result", found, err)
 	}
 }

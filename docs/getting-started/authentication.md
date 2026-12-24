@@ -38,7 +38,7 @@ export TELEGRAM_APP_HASH=your_app_hash
 Container — note `-it` (an interactive TTY, unlike the `-i` used to run the server). The image defaults to the file backend (a container has no keychain), so the session lands in the mounted volume:
 
 ```bash
-docker run --rm -it \
+docker run --pull always --rm -it \
   -e TELEGRAM_APP_ID=12345 \
   -e TELEGRAM_APP_HASH=your_app_hash \
   -v ~/.mcp-tg:/home/nobody/.mcp-tg \

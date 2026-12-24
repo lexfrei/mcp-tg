@@ -1,7 +1,6 @@
 package config_test
 
 import (
-	"os"
 	"slices"
 	"testing"
 
@@ -17,33 +16,8 @@ func setValidCredentials(t *testing.T) {
 	t.Setenv("TELEGRAM_APP_HASH", "test")
 }
 
-// unsetEnv removes name for the rest of the test and restores it afterwards.
-// t.Setenv(name, "") is not a substitute: it leaves the variable set, and an
-// empty boundary is an error, not an absent one.
-func unsetEnv(t *testing.T, name string) {
-	t.Helper()
-
-	t.Setenv(name, "")
-
-	err := os.Unsetenv(name)
-	if err != nil {
-		t.Fatalf("unset %s: %v", name, err)
-	}
-}
-
-// unsetAccess unsets every access variable, so one exported in the shell
-// running the tests cannot decide the outcome in place of the one under test.
-func unsetAccess(t *testing.T) {
-	t.Helper()
-
-	for _, name := range []string{"TELEGRAM_ALLOWED_PEERS", "TELEGRAM_READ_ONLY", "TELEGRAM_TOOLS", "TELEGRAM_DISABLED_TOOLS"} {
-		unsetEnv(t, name)
-	}
-}
-
 func TestLoad_AccessDefaultsImposeNothing(t *testing.T) {
 	setValidCredentials(t)
-	unsetAccess(t)
 
 	cfg, err := config.Load()
 	if err != nil {
@@ -96,7 +70,6 @@ func TestLoad_AccessListWithNoEntriesFails(t *testing.T) {
 	} {
 		t.Run(tc.name+"="+tc.value, func(t *testing.T) {
 			setValidCredentials(t)
-			unsetAccess(t)
 			t.Setenv(tc.name, tc.value)
 
 			_, err := config.Load()
@@ -108,16 +81,20 @@ func TestLoad_AccessListWithNoEntriesFails(t *testing.T) {
 }
 
 func TestLoad_ReadOnly(t *testing.T) {
-	setValidCredentials(t)
-	t.Setenv("TELEGRAM_READ_ONLY", "true")
+	for value, want := range map[string]bool{"true": true, "false": false, "0": false} {
+		t.Run("TELEGRAM_READ_ONLY="+value, func(t *testing.T) {
+			setValidCredentials(t)
+			t.Setenv("TELEGRAM_READ_ONLY", value)
 
-	cfg, err := config.Load()
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+			cfg, err := config.Load()
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
 
-	if !cfg.Access.ReadOnly {
-		t.Error("ReadOnly = false, want true")
+			if cfg.Access.ReadOnly != want {
+				t.Errorf("ReadOnly = %v, want %v", cfg.Access.ReadOnly, want)
+			}
+		})
 	}
 }
 
@@ -127,7 +104,6 @@ func TestLoad_ReadOnlyInvalidFails(t *testing.T) {
 	for _, value := range []string{"sometimes", ""} {
 		t.Run("TELEGRAM_READ_ONLY="+value, func(t *testing.T) {
 			setValidCredentials(t)
-			unsetAccess(t)
 			t.Setenv("TELEGRAM_READ_ONLY", value)
 
 			_, err := config.Load()

@@ -275,7 +275,6 @@ func TestLoad_InsecureStorageInvalidFails(t *testing.T) {
 func TestLoad_FileRootsUnsetMeansNoRestriction(t *testing.T) {
 	t.Setenv("TELEGRAM_APP_ID", "123")
 	t.Setenv("TELEGRAM_APP_HASH", "test")
-	unsetEnv(t, "TELEGRAM_FILE_ROOTS")
 
 	cfg, err := config.Load()
 	if err != nil {

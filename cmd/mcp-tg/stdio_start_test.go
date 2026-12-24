@@ -163,7 +163,7 @@ func stdioServerBehindASilentProxy(ctx context.Context, t *testing.T) *exec.Cmd 
 	t.Cleanup(func() { _ = listener.Close() })
 
 	cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestStdioStart_ServesWhileTelegramIsUnreachable$")
-	cmd.Env = append(os.Environ(),
+	cmd.Env = append(cleanEnviron(),
 		stdioStartHelper+"=1",
 		"TELEGRAM_APP_ID=1",
 		"TELEGRAM_APP_HASH=0123456789abcdef",

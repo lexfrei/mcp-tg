@@ -1444,9 +1444,16 @@ func (w *Wrapper) GetGroupInfo(ctx context.Context, peer InputPeer) (*GroupInfo,
 func (w *Wrapper) JoinGroup(ctx context.Context, peer InputPeer) error {
 	switch peer.Type {
 	case PeerChannel:
-		_, err := w.api.ChannelsJoinChannel(ctx, &tg.ChannelsJoinChannelRequest{Channel: InputChannelFromPeer(peer)})
+		result, err := w.api.ChannelsJoinChannel(ctx, &tg.ChannelsJoinChannelRequest{Channel: InputChannelFromPeer(peer)})
+		if err != nil {
+			return errors.Wrap(err, "joining channel")
+		}
 
-		return errors.Wrap(err, "joining channel")
+		if _, ok := result.(*tg.MessagesChatInviteJoinResultOk); !ok {
+			return ErrJoinNeedsWebView
+		}
+
+		return nil
 	case PeerChat:
 		return errors.Wrap(ErrChannelOnly, "joining a basic group takes an invite link")
 	case PeerUser:

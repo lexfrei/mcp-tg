@@ -67,6 +67,9 @@ var ErrQueryRequired = errors.New("query is required")
 // ErrNegativeLimit is returned when a numeric limit parameter is negative.
 var ErrNegativeLimit = errors.New("numeric limits must not be negative")
 
+// ErrNegativeOffset is returned when offset or offsetId is negative.
+var ErrNegativeOffset = errors.New("offset and offsetId must not be negative")
+
 // ErrLimitTooLarge is returned when a limit exceeds the auto-pagination cap
 // of tg_messages_list, tg_dialogs_list or tg_groups_list. Those tools fetch
 // beyond one server page by paging internally; the cap bounds the
@@ -212,11 +215,11 @@ var ErrInvalidDateRange = errors.New(
 	"the lower date bound (minDate/fromDate) must not exceed the upper bound (maxDate/toDate)",
 )
 
-// ErrNegativeDate is returned when a date bound is negative — unix
+// ErrNegativeDate is returned when a date is negative — unix
 // timestamps only, mirroring ErrNegativeLimit. Names both parameter
 // spellings for the same reason as ErrInvalidDateRange.
 var ErrNegativeDate = errors.New(
-	"date bounds (minDate/maxDate, fromDate/toDate, expireDate) must not be negative",
+	"dates (minDate/maxDate, fromDate/toDate, expireDate, offsetDate) must not be negative",
 )
 
 // ErrUnknownSearchScope is returned when a global search scope is not
@@ -250,6 +253,13 @@ var ErrFromUnresolved = errors.New(
 var ErrPartialCursor = errors.New(
 	"offsetRate, offsetId and offsetPeer travel together; copy all three from the previous " +
 		"page's nextRate/nextOffsetId/nextOffsetPeer, or omit all three for the first page",
+)
+
+// ErrPartialDialogCursor is returned for a combination of dialog-list cursor
+// fields that no page hands out.
+var ErrPartialDialogCursor = errors.New(
+	"incomplete cursor; copy every nextOffsetDate/nextOffsetId/nextOffsetPeer " +
+		"field the previous page carries, or omit all three for the first page",
 )
 
 // ErrOffsetPeerUnresolved is returned when the pagination cursor's peer

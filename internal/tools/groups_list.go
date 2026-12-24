@@ -11,15 +11,23 @@ import (
 
 // GroupsListParams defines the parameters for the tg_groups_list tool.
 type GroupsListParams struct {
-	Limit *int `json:"limit,omitempty" jsonschema:"Maximum number of groups to return (default 100, at most 1000)"`
+	Limit      *int   `json:"limit,omitempty"      jsonschema:"Maximum number of dialogs to look for groups in (default 100, at most 1000)"`
+	OffsetDate *int   `json:"offsetDate,omitempty" jsonschema:"Pagination cursor: nextOffsetDate from the previous page (Unix timestamp)"`
+	OffsetID   *int   `json:"offsetId,omitempty"   jsonschema:"Pagination cursor: nextOffsetId from the previous page"`
+	OffsetPeer string `json:"offsetPeer,omitempty" jsonschema:"Pagination cursor: nextOffsetPeer from the previous page"`
+	Archived   *bool  `json:"archived,omitempty"   jsonschema:"List the archived groups instead of the main list; repeat it on every page"`
 }
 
-// GroupsListResult is the output of the tg_groups_list tool.
+// GroupsListResult is the output of the tg_groups_list tool. The nextOffset
+// fields are the cursor of the dialog list the groups are picked from.
 type GroupsListResult struct {
-	Count   int          `json:"count"`
-	HasMore bool         `json:"hasMore"`
-	Groups  []DialogItem `json:"groups"`
-	Output  string       `json:"output"`
+	Count          int          `json:"count"`
+	HasMore        bool         `json:"hasMore"`
+	NextOffsetDate int          `json:"nextOffsetDate,omitempty"`
+	NextOffsetID   int          `json:"nextOffsetId,omitempty"`
+	NextOffsetPeer string       `json:"nextOffsetPeer,omitempty"`
+	Groups         []DialogItem `json:"groups"`
+	Output         string       `json:"output"`
 }
 
 // NewGroupsListHandler creates a handler for the tg_groups_list tool.
@@ -29,19 +37,14 @@ func NewGroupsListHandler(client telegram.Client) mcp.ToolHandlerFor[GroupsListP
 		_ *mcp.CallToolRequest,
 		params GroupsListParams,
 	) (*mcp.CallToolResult, GroupsListResult, error) {
-		limit := deref(params.Limit)
+		listing := DialogsListParams(params)
 
-		limitErr := validateDialogsLimit(limit)
-		if limitErr != nil {
-			return &mcp.CallToolResult{IsError: true}, GroupsListResult{},
-				validationErr(limitErr)
-		}
-
-		dialogs, hasMore, err := getDialogs(ctx, client, telegram.DialogOpts{Limit: limit})
+		page, err := listDialogs(ctx, client, &listing)
 		if err != nil {
-			return &mcp.CallToolResult{IsError: true}, GroupsListResult{},
-				telegramErr("failed to list dialogs", err)
+			return &mcp.CallToolResult{IsError: true}, GroupsListResult{}, err
 		}
+
+		dialogs := page.Dialogs
 
 		var (
 			buf    strings.Builder
@@ -58,24 +61,31 @@ func NewGroupsListHandler(client telegram.Client) mcp.ToolHandlerFor[GroupsListP
 			groups = append(groups, dialogToItem(&dialogs[idx]))
 		}
 
-		return nil, GroupsListResult{
+		result := GroupsListResult{
 			Count: len(groups),
 			// hasMore comes from the dialog listing, not the filtered groups
 			// count: a full dialog page may have more groups beyond it, and
 			// under TELEGRAM_ALLOWED_PEERS a short page can also mean the
 			// source continues or the scan cap was reached.
-			HasMore: hasMore,
+			HasMore: page.HasMore,
 			Groups:  groups,
 			Output:  buf.String(),
-		}, nil
+		}
+		result.NextOffsetDate, result.NextOffsetID, result.NextOffsetPeer = nextDialogCursor(page.Next)
+
+		return nil, result, nil
 	}
 }
 
 // GroupsListTool returns the MCP tool definition for tg_groups_list.
 func GroupsListTool() *mcp.Tool {
 	return &mcp.Tool{
-		Name:        "tg_groups_list",
-		Description: "List all Telegram groups from the dialog list",
+		Name: "tg_groups_list",
+		Description: "List Telegram groups from the dialog list. limit counts the dialogs read, not the groups found, " +
+			"so a page can hold few groups or none while hasMore is true. " +
+			"To get the next page, copy every nextOffsetDate/nextOffsetId/nextOffsetPeer field the result carries " +
+			"into offsetDate/offsetId/offsetPeer verbatim and leave out the ones it lacks. " +
+			"hasMore without any cursor field means no dialog on the page can mark the place; a larger limit may reach one that can.",
 		Annotations: readOnlyAnnotations(),
 	}
 }

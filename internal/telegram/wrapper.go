@@ -212,10 +212,15 @@ func (w *Wrapper) GetDialogs(ctx context.Context, opts DialogOpts) ([]Dialog, er
 }
 
 // GetDialogsResult is GetDialogs with its paging signal: HasMore is true when
-// Limit was reached or the cursor stalled on a full page. It is false when the
-// list ended, and also when warmDialogsMaxPages stopped the walk short of
-// Limit, which pages that yield few new dialogs can reach. A count against
-// Limit alone would read a stall as the end.
+// Limit was reached before the end of the list or the cursor stalled on a full
+// page, and Next then continues after the dialogs returned. HasMore is false
+// when the list ended, and also when warmDialogsMaxPages stopped the walk
+// short of Limit, which pages that yield few new dialogs can reach. A count
+// against Limit alone would read a stall as the end.
+//
+// Every request asks for a full server page, however small Limit is. A short
+// one can hold nothing to continue from: only pinned dialogs, whose dates say
+// nothing about the rest of the list, or only the archive's folder row.
 func (w *Wrapper) GetDialogsResult(ctx context.Context, opts DialogOpts) (DialogResult, error) {
 	limit := opts.Limit
 	if limit <= 0 {
@@ -228,25 +233,23 @@ func (w *Wrapper) GetDialogsResult(ctx context.Context, opts DialogOpts) (Dialog
 	var (
 		dialogs = make([]Dialog, 0, min(limit, warmDialogsPageLimit))
 		seen    = make(map[InputPeer]bool, min(limit, warmDialogsPageLimit))
-		cursor  = dialogOffset{date: opts.OffsetDate, id: opts.OffsetID, peer: w.dialogsOffsetPeer(opts.OffsetPeer)}
+		cursor  = w.dialogOffsetOf(&opts)
 	)
 
 	// warmDialogsMaxPages is a safety bound only: the cursor checks in
 	// readDialogsPage end every walk that behaves.
-	stalled := false
+	hasMore := false
 
-	for pages := 0; len(dialogs) < limit && pages < warmDialogsMaxPages; pages++ {
-		pageSize := archivePageSize(opts.Archived, limit-len(dialogs))
-
-		read, err := w.readDialogsPage(ctx, cursor, pageSize, opts.Archived)
+	for range warmDialogsMaxPages {
+		read, err := w.readDialogsPage(ctx, cursor, warmDialogsPageLimit, opts.Archived)
 		if err != nil {
 			return DialogResult{}, err
 		}
 
-		appendNewDialogs(&dialogs, seen, read.dialogs, limit)
+		overflow := appendNewDialogs(&dialogs, seen, read.dialogs, limit)
 
-		if !read.more {
-			stalled = read.stalled
+		if len(dialogs) >= limit || !read.more {
+			hasMore = overflow || read.more || read.stalled
 
 			break
 		}
@@ -254,12 +257,54 @@ func (w *Wrapper) GetDialogsResult(ctx context.Context, opts DialogOpts) (Dialog
 		cursor = read.next
 	}
 
-	return DialogResult{Dialogs: dialogs, HasMore: len(dialogs) >= limit || stalled}, nil
+	return newDialogResult(opts, dialogs, hasMore), nil
+}
+
+// newDialogResult pairs a listing with the request that continues it.
+func newDialogResult(opts DialogOpts, dialogs []Dialog, hasMore bool) DialogResult {
+	result := DialogResult{Dialogs: dialogs, HasMore: hasMore}
+	if hasMore {
+		result.Next = continueAfter(opts, dialogs)
+	}
+
+	return result
+}
+
+// continueAfter returns opts moved past the last of dialogs that can mark a
+// place in the list, or nil if none can. An unpinned dialog without a date
+// cannot, nor can any without an access hash, so the next page repeats such
+// dialogs at the tail instead of skipping what follows them.
+//
+// Pinned dialogs come first whatever their date, so the date of one would
+// skip every newer unpinned dialog. Its cursor is the peer alone,
+// which readDialogsPage takes for a place among the pinned ones.
+func continueAfter(opts DialogOpts, dialogs []Dialog) *DialogOpts {
+	for _, dlg := range slices.Backward(dialogs) {
+		if dlg.Peer.AccessHash == 0 && dlg.Peer.Type != PeerChat {
+			continue
+		}
+
+		if dlg.LastMessageDate == 0 && !dlg.Pinned {
+			continue
+		}
+
+		next := opts
+		next.OffsetDate, next.OffsetID, next.OffsetPeer = dlg.LastMessageDate, dlg.TopMessageID, &dlg.Peer
+
+		if dlg.Pinned {
+			next.OffsetDate, next.OffsetID = 0, 0
+		}
+
+		return &next
+	}
+
+	return nil
 }
 
 // GetDialogsPage reads one server page of the dialog list from the cursor
-// in opts (at most 100 dialogs, however large opts.Limit is) and returns
-// the request for the page after it, or a nil Next once the list ended.
+// in opts (at most 100 dialogs, however large opts.Limit is, unless more than
+// that are pinned) and returns the request for the page after it, or a nil
+// Next once the list ended.
 // The end is decided on the server's reply, the way GetDialogs decides it,
 // never on how many dialogs survived the conversion: buildDialogs drops
 // entries that are not a plain dialog (the archive's folder row) or have
@@ -270,9 +315,7 @@ func (w *Wrapper) GetDialogsPage(ctx context.Context, opts DialogOpts) (DialogPa
 		limit = defaultLimit
 	}
 
-	cursor := dialogOffset{date: opts.OffsetDate, id: opts.OffsetID, peer: w.dialogsOffsetPeer(opts.OffsetPeer)}
-
-	read, err := w.readDialogsPage(ctx, cursor, archivePageSize(opts.Archived, limit), opts.Archived)
+	read, err := w.readDialogsPage(ctx, w.dialogOffsetOf(&opts), min(limit, warmDialogsPageLimit), opts.Archived)
 	if err != nil {
 		return DialogPage{}, err
 	}
@@ -287,31 +330,15 @@ func (w *Wrapper) GetDialogsPage(ctx context.Context, opts DialogOpts) (DialogPa
 	return DialogPage{Dialogs: read.dialogs, Next: &nextOpts}, nil
 }
 
-// archivePageSize is how many dialogs to ask for when want are still
-// missing. An archive request always asks for a full server page and lets
-// appendNewDialogs cut it to the limit: the server puts the main list's
-// pinned dialogs ahead of an archive page, and a small page made only of
-// them would take the next cursor from a chat outside the archive, skipping
-// the archived chats newer than it.
-func archivePageSize(archived bool, want int) int {
-	if archived {
-		return warmDialogsPageLimit
-	}
-
-	return min(want, warmDialogsPageLimit)
-}
-
-// sameDialogOffset reports whether two cursors point at the same place.
-func sameDialogOffset(left, right dialogOffset) bool {
-	return left.date == right.date && left.id == right.id && left.peer.String() == right.peer.String()
-}
-
 func dialogsRequest(cursor dialogOffset, limit int, archived bool) *tg.MessagesGetDialogsRequest {
 	req := &tg.MessagesGetDialogsRequest{
 		Limit:      limit,
 		OffsetDate: cursor.date,
 		OffsetID:   cursor.id,
 		OffsetPeer: cursor.peer,
+		// The first page lists the pinned dialogs, so a later one must not
+		// bring them back.
+		ExcludePinned: cursor.date != 0,
 	}
 	if archived {
 		req.SetFolderID(warmArchiveFolderID)
@@ -337,22 +364,24 @@ func archivedOnly(page []Dialog) []Dialog {
 }
 
 // appendNewDialogs appends the page's dialogs not already in seen, up to
-// limit.
-func appendNewDialogs(dialogs *[]Dialog, seen map[InputPeer]bool, page []Dialog, limit int) {
+// limit, and reports whether the limit left any of them out.
+func appendNewDialogs(dialogs *[]Dialog, seen map[InputPeer]bool, page []Dialog, limit int) bool {
 	for _, dlg := range page {
-		if len(*dialogs) >= limit {
-			break
-		}
-
 		key := InputPeer{Type: dlg.Peer.Type, ID: dlg.Peer.ID}
 		if seen[key] {
 			continue
+		}
+
+		if len(*dialogs) >= limit {
+			return true
 		}
 
 		seen[key] = true
 
 		*dialogs = append(*dialogs, dlg)
 	}
+
+	return false
 }
 
 // SearchDialogs searches dialogs by query.
@@ -2340,9 +2369,88 @@ type dialogPageRead struct {
 	next    dialogOffset
 	more    bool
 	stalled bool
+	// pinned says a full page ended on a pinned dialog.
+	pinned bool
 }
 
-// readDialogsPage sends one messages.getDialogs from cursor and returns the
+// afterPinnedDate is newer than any message: a request from it, which leaves
+// pinned dialogs out, starts at the first unpinned one.
+const afterPinnedDate = math.MaxInt32
+
+// readDialogsPage reads the page at cursor. Without a date that is the first
+// page, cut after the cursor's chat if it names one (see continueAfter).
+//
+// A first page that ends on a pinned dialog may not hold all of them, and the
+// date of the last one says nothing about where the unpinned ones start. It is
+// replaced by the whole pinned list, and the next page starts after that.
+func (w *Wrapper) readDialogsPage(
+	ctx context.Context, cursor dialogOffset, pageSize int, archived bool,
+) (dialogPageRead, error) {
+	if cursor.date != 0 {
+		return w.requestDialogsPage(ctx, cursor, pageSize, archived)
+	}
+
+	read, err := w.requestDialogsPage(ctx, dialogOffset{peer: &tg.InputPeerEmpty{}}, pageSize, archived)
+	if err != nil {
+		return dialogPageRead{}, err
+	}
+
+	if read.pinned {
+		pinned, pinnedErr := w.pinnedDialogs(ctx, archived)
+		if pinnedErr != nil {
+			return dialogPageRead{}, pinnedErr
+		}
+
+		read = dialogPageRead{
+			dialogs: pinned, more: true,
+			next: afterPinned(),
+		}
+	}
+
+	if cursor.ref.ID != 0 {
+		read.dialogs, err = afterPinnedPeer(read.dialogs, cursor.ref)
+	}
+
+	return read, err
+}
+
+// afterPinned is the cursor of the first unpinned dialog.
+func afterPinned() dialogOffset {
+	return dialogOffset{date: afterPinnedDate, peer: &tg.InputPeerEmpty{}}
+}
+
+// pinnedDialogs returns every pinned dialog of the main list or the archive.
+func (w *Wrapper) pinnedDialogs(ctx context.Context, archived bool) ([]Dialog, error) {
+	folderID := 0
+	if archived {
+		folderID = warmArchiveFolderID
+	}
+
+	result, err := w.api.MessagesGetPinnedDialogs(ctx, folderID)
+	if err != nil {
+		return nil, errors.Wrap(err, "getting pinned dialogs")
+	}
+
+	dialogs := buildDialogs(result.Dialogs, result.Messages, result.Chats, result.Users)
+	w.cacheDialogPeers(dialogs)
+
+	return dialogs, nil
+}
+
+// afterPinnedPeer returns the dialogs after peer's, which must be pinned: the
+// place of an unpinned one would skip the newer dialogs above it.
+func afterPinnedPeer(dialogs []Dialog, peer InputPeer) ([]Dialog, error) {
+	idx := slices.IndexFunc(dialogs, func(dlg Dialog) bool {
+		return dlg.Pinned && dlg.Peer.Type == peer.Type && dlg.Peer.ID == peer.ID
+	})
+	if idx < 0 {
+		return nil, ErrDialogCursorLost
+	}
+
+	return dialogs[idx+1:], nil
+}
+
+// requestDialogsPage sends one messages.getDialogs from cursor and returns the
 // converted dialogs (only the archived ones when archived is set) and where
 // the list goes from there.
 //
@@ -2353,9 +2461,10 @@ type dialogPageRead struct {
 // last dialog without a date (its top message missing from the reply) gives
 // no usable cursor, since a zero offset_date is what the first page is
 // requested with (whether the server then starts over is not verified), and
-// a cursor that did not move would fetch the same page again. Both stop the
-// walk as stalled, not as the end of the list.
-func (w *Wrapper) readDialogsPage(
+// a cursor that did not move would fetch the same page again. A last dialog
+// that is pinned is no place to page from either. All three are reported as
+// stalled, not as the end of the list.
+func (w *Wrapper) requestDialogsPage(
 	ctx context.Context, cursor dialogOffset, pageSize int, archived bool,
 ) (dialogPageRead, error) {
 	result, err := w.api.MessagesGetDialogs(ctx, dialogsRequest(cursor, pageSize, archived))
@@ -2376,11 +2485,21 @@ func (w *Wrapper) readDialogsPage(
 	}
 
 	next, ok := w.nextDialogOffset(slice)
-	if !ok || next.date == 0 || sameDialogOffset(next, cursor) {
-		return dialogPageRead{dialogs: page, stalled: true}, nil
+	if !ok || !next.advancesFrom(cursor) {
+		return dialogPageRead{dialogs: page, stalled: true, pinned: next.pinned}, nil
 	}
 
 	return dialogPageRead{dialogs: page, next: next, more: true}, nil
+}
+
+// dialogOffsetOf returns the cursor opts carries.
+func (w *Wrapper) dialogOffsetOf(opts *DialogOpts) dialogOffset {
+	cursor := dialogOffset{date: opts.OffsetDate, id: opts.OffsetID, peer: w.dialogsOffsetPeer(opts.OffsetPeer)}
+	if opts.OffsetPeer != nil {
+		cursor.ref = *opts.OffsetPeer
+	}
+
+	return cursor
 }
 
 // dialogsOffsetPeer turns the cursor peer into the request's offset_peer,
@@ -2825,24 +2944,11 @@ func (w *Wrapper) paginateWarmDialogs(ctx context.Context) (bool, error) {
 // whole one for the rest of the window. Peers cached by earlier pages
 // still help; ResolvePeer consults the cache either way.
 func (w *Wrapper) warmFolder(ctx context.Context, folderID int) error {
-	var (
-		offsetDate int
-		offsetID   int
-		offsetPeer tg.InputPeerClass = &tg.InputPeerEmpty{}
-	)
+	archived := folderID == warmArchiveFolderID
+	cursor := dialogOffset{peer: &tg.InputPeerEmpty{}}
 
 	for range warmDialogsMaxPages {
-		req := &tg.MessagesGetDialogsRequest{
-			OffsetDate: offsetDate,
-			OffsetID:   offsetID,
-			OffsetPeer: offsetPeer,
-			Limit:      warmDialogsPageLimit,
-		}
-		if folderID != 0 {
-			req.SetFolderID(folderID)
-		}
-
-		result, err := w.api.MessagesGetDialogs(ctx, req)
+		result, err := w.api.MessagesGetDialogs(ctx, dialogsRequest(cursor, warmDialogsPageLimit, archived))
 		if err != nil {
 			return errors.Wrap(err, "fetching dialog page")
 		}
@@ -2859,7 +2965,16 @@ func (w *Wrapper) warmFolder(ctx context.Context, folderID int) error {
 			return nil
 		}
 
-		offsetDate, offsetID, offsetPeer = next.date, next.id, next.peer
+		if next.pinned && cursor.date == 0 {
+			_, err = w.pinnedDialogs(ctx, archived)
+			if err != nil {
+				return err
+			}
+
+			next = afterPinned()
+		}
+
+		cursor = next
 	}
 
 	return errors.Wrapf(ErrDialogScanLimit, "folder %d", folderID)
@@ -2872,6 +2987,18 @@ type dialogOffset struct {
 	// ref is the same peer as a domain InputPeer, with the cached access
 	// hash when there is one, for a cursor handed back to the caller.
 	ref InputPeer
+	// pinned says the cursor's dialog is one of the pinned ones.
+	pinned bool
+}
+
+// advancesFrom reports whether next is a place in the list to page from, and
+// another one than cursor.
+func (next dialogOffset) advancesFrom(cursor dialogOffset) bool {
+	if next.date == 0 || next.pinned {
+		return false
+	}
+
+	return next.date != cursor.date || next.id != cursor.id || next.peer.String() != cursor.peer.String()
 }
 
 func (w *Wrapper) nextDialogOffset(slice *tg.MessagesDialogsSlice) (dialogOffset, bool) {
@@ -2902,10 +3029,11 @@ func (w *Wrapper) nextDialogOffset(slice *tg.MessagesDialogsSlice) (dialogOffset
 	}
 
 	return dialogOffset{
-		id:   last.TopMessage,
-		date: findMessageDate(slice.Messages, last.Peer, last.TopMessage),
-		peer: inputPeer,
-		ref:  ref,
+		id:     last.TopMessage,
+		date:   findMessageDate(slice.Messages, last.Peer, last.TopMessage),
+		peer:   inputPeer,
+		ref:    ref,
+		pinned: last.Pinned,
 	}, true
 }
 

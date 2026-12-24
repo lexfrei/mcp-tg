@@ -31,6 +31,13 @@ var ErrPeerNotFound = errors.New("peer not found")
 // the next scan for the throttle window.
 var ErrDialogScanLimit = errors.New("dialog list is larger than the numeric-ID resolver scans")
 
+// ErrDialogCursorLost is returned for a dialog-list cursor of a peer
+// alone whose chat is not pinned any more.
+var ErrDialogCursorLost = errors.New(
+	"offsetPeer alone continues after a pinned chat, and this chat is not pinned; " +
+		"copy every cursor field of the previous page, or list again without a cursor",
+)
+
 // ErrInviteNotJoined is Resolve's answer for an invite to a chat the
 // account has not joined: the link checks out, yet names no peer.
 var ErrInviteNotJoined = errors.New("invite link: you must join this chat first")

@@ -11,17 +11,24 @@ import (
 
 // DialogsListParams defines the parameters for the tg_dialogs_list tool.
 type DialogsListParams struct {
-	Limit      *int  `json:"limit,omitempty"      jsonschema:"Maximum number of dialogs to return (default 100, at most 1000, paged past 100)"`
-	OffsetDate *int  `json:"offsetDate,omitempty" jsonschema:"Unix timestamp for pagination: the last dialog's lastMessageDate"`
-	Archived   *bool `json:"archived,omitempty"   jsonschema:"List the archived chats instead of the main list"`
+	Limit      *int   `json:"limit,omitempty"      jsonschema:"Maximum number of dialogs to return (default 100, at most 1000)"`
+	OffsetDate *int   `json:"offsetDate,omitempty" jsonschema:"Pagination cursor: nextOffsetDate from the previous page (Unix timestamp)"`
+	OffsetID   *int   `json:"offsetId,omitempty"   jsonschema:"Pagination cursor: nextOffsetId from the previous page"`
+	OffsetPeer string `json:"offsetPeer,omitempty" jsonschema:"Pagination cursor: nextOffsetPeer from the previous page"`
+	Archived   *bool  `json:"archived,omitempty"   jsonschema:"List the archived chats instead of the main list; repeat it on every page"`
 }
 
-// DialogsListResult is the output of the tg_dialogs_list tool.
+// DialogsListResult is the output of the tg_dialogs_list tool. The nextOffset
+// fields are the cursor of the next page; the ones it does not need are left
+// out.
 type DialogsListResult struct {
-	Count   int          `json:"count"`
-	HasMore bool         `json:"hasMore"`
-	Dialogs []DialogItem `json:"dialogs"`
-	Output  string       `json:"output"`
+	Count          int          `json:"count"`
+	HasMore        bool         `json:"hasMore"`
+	NextOffsetDate int          `json:"nextOffsetDate,omitempty"`
+	NextOffsetID   int          `json:"nextOffsetId,omitempty"`
+	NextOffsetPeer string       `json:"nextOffsetPeer,omitempty"`
+	Dialogs        []DialogItem `json:"dialogs"`
+	Output         string       `json:"output"`
 }
 
 // NewDialogsListHandler creates a handler for the tg_dialogs_list tool.
@@ -31,42 +38,97 @@ func NewDialogsListHandler(client telegram.Client) mcp.ToolHandlerFor[DialogsLis
 		_ *mcp.CallToolRequest,
 		params DialogsListParams,
 	) (*mcp.CallToolResult, DialogsListResult, error) {
-		limit := deref(params.Limit)
-
-		limitErr := validateDialogsLimit(limit)
-		if limitErr != nil {
-			return &mcp.CallToolResult{IsError: true}, DialogsListResult{},
-				validationErr(limitErr)
-		}
-
-		opts := telegram.DialogOpts{
-			Limit:      limit,
-			OffsetDate: deref(params.OffsetDate),
-			Archived:   deref(params.Archived),
-		}
-
-		dialogs, hasMore, err := getDialogs(ctx, client, opts)
+		page, err := listDialogs(ctx, client, &params)
 		if err != nil {
-			return &mcp.CallToolResult{IsError: true}, DialogsListResult{},
-				telegramErr("failed to list dialogs", err)
+			return &mcp.CallToolResult{IsError: true}, DialogsListResult{}, err
 		}
 
-		items := make([]DialogItem, len(dialogs))
+		items := make([]DialogItem, len(page.Dialogs))
 
 		var buf strings.Builder
 
-		for idx, dlg := range dialogs {
+		for idx, dlg := range page.Dialogs {
 			items[idx] = dialogToItem(&dlg)
 			fmt.Fprintf(&buf, "%s\n", formatDialog(&dlg))
 		}
 
-		return nil, DialogsListResult{
-			Count:   len(dialogs),
-			HasMore: hasMore,
+		result := DialogsListResult{
+			Count:   len(items),
+			HasMore: page.HasMore,
 			Dialogs: items,
 			Output:  buf.String(),
-		}, nil
+		}
+		result.NextOffsetDate, result.NextOffsetID, result.NextOffsetPeer = nextDialogCursor(page.Next)
+
+		return nil, result, nil
 	}
+}
+
+// listDialogs validates params and reads the page of dialogs they ask for.
+func listDialogs(
+	ctx context.Context, client telegram.Client, params *DialogsListParams,
+) (telegram.DialogResult, error) {
+	err := validateDialogsParams(params)
+	if err != nil {
+		return telegram.DialogResult{}, validationErr(err)
+	}
+
+	offsetPeer, err := resolveOffsetPeer(ctx, client, params.OffsetPeer)
+	if err != nil {
+		return telegram.DialogResult{}, err
+	}
+
+	page, err := getDialogs(ctx, client, telegram.DialogOpts{
+		Limit:      deref(params.Limit),
+		OffsetDate: deref(params.OffsetDate),
+		OffsetID:   deref(params.OffsetID),
+		OffsetPeer: offsetPeer,
+		Archived:   deref(params.Archived),
+	})
+	if err != nil {
+		return telegram.DialogResult{}, telegramErr("failed to list dialogs", err)
+	}
+
+	return page, nil
+}
+
+// nextDialogCursor spells next the way the offset parameters take it back.
+//
+//nolint:gocritic // unnamedResult: nonamedreturns forbids naming them.
+func nextDialogCursor(next *telegram.DialogOpts) (int, int, string) {
+	if next == nil {
+		return 0, 0, ""
+	}
+
+	if next.OffsetPeer == nil {
+		return next.OffsetDate, 0, ""
+	}
+
+	return next.OffsetDate, next.OffsetID, FormatPeer(*next.OffsetPeer)
+}
+
+// validateDialogsParams runs the checks that need no request. A cursor is all
+// three fields, offsetPeer alone (a place among the pinned chats) or
+// offsetDate alone.
+func validateDialogsParams(params *DialogsListParams) error {
+	err := validateDialogsLimit(deref(params.Limit))
+	if err != nil {
+		return err
+	}
+
+	if deref(params.OffsetDate) < 0 {
+		return ErrNegativeDate
+	}
+
+	if deref(params.OffsetID) < 0 {
+		return ErrNegativeOffset
+	}
+
+	if (deref(params.OffsetID) != 0) != (deref(params.OffsetDate) != 0 && params.OffsetPeer != "") {
+		return ErrPartialDialogCursor
+	}
+
+	return nil
 }
 
 // maxDialogsLimit caps the limit of the tools that page the dialog list. The
@@ -93,10 +155,11 @@ func DialogsListTool() *mcp.Tool {
 	return &mcp.Tool{
 		Name: "tg_dialogs_list",
 		Description: "List all Telegram dialogs (chats, groups, channels). " +
-			"Page with offsetDate set to the last dialog's lastMessageDate; the cursor is a timestamp alone, " +
-			"so dialogs whose last message falls in that same second can be skipped or repeated between pages. " +
-			"Pinned dialogs come first whatever their date: when limit is not above the number of pinned chats, " +
-			"the last item can be an old pinned chat, and paging from it skips every newer unpinned dialog.",
+			"To get the next page, copy every nextOffsetDate/nextOffsetId/nextOffsetPeer field the result carries " +
+			"into offsetDate/offsetId/offsetPeer verbatim and leave out the ones it lacks. " +
+			"offsetDate alone also works, but can skip or repeat dialogs whose last message falls in that same second. " +
+			"Pinned dialogs come first whatever their date, and a page with an offsetDate leaves them out. " +
+			"hasMore without any cursor field means no dialog on the page can mark the place; a larger limit may reach one that can.",
 		Annotations: readOnlyAnnotations(),
 	}
 }

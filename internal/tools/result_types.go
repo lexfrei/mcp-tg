@@ -21,8 +21,7 @@ type DialogItem struct {
 	Username    string `json:"username,omitempty"`
 	Type        string `json:"type"`
 	UnreadCount int    `json:"unreadCount,omitempty"`
-	// LastMessageDate is the Unix time of the dialog's last message; pass
-	// the last item's value as offsetDate to fetch the next page.
+	// LastMessageDate is the Unix time of the dialog's last message.
 	LastMessageDate int `json:"lastMessageDate,omitempty"`
 	// Archived and Pinned come from the server's dialog entry.
 	Archived bool `json:"archived,omitempty"`

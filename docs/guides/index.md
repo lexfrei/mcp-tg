@@ -26,7 +26,7 @@ The behaviour behind the [tool reference](../tools.md): the shapes tools return,
 
     ---
 
-    Server-side kind filters, the global compound cursor, and history pagination.
+    Server-side kind filters, the global compound cursor, and history and dialog list pagination.
 
     [:octicons-arrow-right-24: Search](search.md)
 

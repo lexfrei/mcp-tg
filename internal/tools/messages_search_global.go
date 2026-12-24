@@ -165,16 +165,9 @@ func validateGlobalCursor(params *MessagesSearchGlobalParams) error {
 func searchGlobalOptsFromParams(
 	ctx context.Context, client telegram.Client, params *MessagesSearchGlobalParams,
 ) (*telegram.SearchGlobalOpts, error) {
-	offsetPeer, err := resolveOptionalPeer(ctx, client, params.OffsetPeer, "offsetPeer")
+	offsetPeer, err := resolveOffsetPeer(ctx, client, params.OffsetPeer)
 	if err != nil {
 		return nil, err
-	}
-
-	// A resolved cursor peer without an access hash cannot go on the
-	// wire (basic groups excepted — they have none by design). Typical
-	// after a restart cleared the cache the previous page had seeded.
-	if offsetPeer != nil && offsetPeer.Type != telegram.PeerChat && offsetPeer.AccessHash == 0 {
-		return nil, validationErr(ErrOffsetPeerUnresolved)
 	}
 
 	return &telegram.SearchGlobalOpts{

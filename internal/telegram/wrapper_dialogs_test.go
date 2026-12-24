@@ -121,9 +121,14 @@ func TestGetDialogs_StopsAtLimit(t *testing.T) {
 		t.Fatalf("got %d dialogs, want 150", len(dialogs))
 	}
 
-	if len(invoker.requests) != 2 || invoker.requests[1].Limit != 50 {
-		t.Errorf("requests = %d, second limit = %d; want 2 requests, the second asking for the remaining 50",
-			len(invoker.requests), invoker.requests[len(invoker.requests)-1].Limit)
+	if len(invoker.requests) != 2 {
+		t.Errorf("requests = %d, want 2", len(invoker.requests))
+	}
+
+	for idx, req := range invoker.requests {
+		if req.Limit != warmDialogsPageLimit {
+			t.Errorf("request %d asks for %d dialogs, want a full page of %d", idx, req.Limit, warmDialogsPageLimit)
+		}
 	}
 }
 

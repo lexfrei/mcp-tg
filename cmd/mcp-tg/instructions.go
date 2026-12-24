@@ -25,7 +25,8 @@ func serverInstructions(policy *tools.ToolPolicy) string {
 
 	text.WriteString("or numeric bot-API style ID (positive=user, negative=chat, -100xxx=channel). " +
 		"Prefer @username over numeric IDs. " +
-		"Tools with 'limit' accept pagination: use offsetId or offsetDate from previous results")
+		"Tools with 'limit' accept pagination: use offsetId from previous results, and when a result carries " +
+		"nextOffset* fields, copy each one into the offset* parameter of the same name verbatim")
 
 	if policy.Admits(tools.MessagesSearchGlobalTool()) {
 		text.WriteString("; tg_messages_search_global pages through a compound cursor — copy the result's " +

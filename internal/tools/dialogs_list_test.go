@@ -2,6 +2,7 @@ package tools
 
 import (
 	"context"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -74,7 +75,6 @@ func TestDialogsListHandler_AcceptsTheCap(t *testing.T) {
 	}
 }
 
-// lastMessageDate is the cursor a caller pages with, so it must reach the item.
 func TestDialogsListHandler_ReportsLastMessageDate(t *testing.T) {
 	mock := &mockClient{dialogs: []telegram.Dialog{{Title: "Chat", LastMessageDate: 1700000000}}}
 
@@ -88,11 +88,168 @@ func TestDialogsListHandler_ReportsLastMessageDate(t *testing.T) {
 	}
 }
 
-// A page that ends on a pinned chat yields an old cursor, so the description
-// warns about it next to the paging instructions.
-func TestDialogsListTool_WarnsAboutPinnedCursor(t *testing.T) {
-	if desc := DialogsListTool().Description; !strings.Contains(desc, "Pinned dialogs come first") {
-		t.Errorf("description does not warn about paging from a pinned dialog: %q", desc)
+// The description is the caller's only account of the cursor.
+func TestDialogsListTool_ExplainsTheCursor(t *testing.T) {
+	for _, field := range []string{"nextOffsetDate/nextOffsetId/nextOffsetPeer", "offsetDate/offsetId/offsetPeer", "larger limit"} {
+		if desc := DialogsListTool().Description; !strings.Contains(desc, field) {
+			t.Errorf("description leaves out %q: %q", field, desc)
+		}
+	}
+}
+
+// numberedDialogs returns total user dialogs with IDs from 1000, all dated
+// the same second, which only the full cursor can tell apart.
+func numberedDialogs(total int) []telegram.Dialog {
+	all := make([]telegram.Dialog, total)
+	for idx := range all {
+		all[idx] = telegram.Dialog{
+			Peer:            telegram.InputPeer{Type: telegram.PeerUser, ID: int64(1000 + idx), AccessHash: 7},
+			Title:           "chat",
+			LastMessageDate: 100000,
+			TopMessageID:    idx + 1,
+		}
+	}
+
+	return all
+}
+
+// numericPeer resolves the bot-API style ID of a user, the only kind
+// numberedDialogs has.
+func numericPeer(ref string) (telegram.InputPeer, error) {
+	id, err := strconv.ParseInt(ref, 10, 64)
+	if err != nil {
+		return telegram.InputPeer{}, errors.Wrap(err, "parsing the peer")
+	}
+
+	return telegram.InputPeer{Type: telegram.PeerUser, ID: id, AccessHash: 7}, nil
+}
+
+func optional(value int) *int {
+	if value == 0 {
+		return nil
+	}
+
+	return &value
+}
+
+// The cursor a result carries, copied back verbatim, reaches the next page.
+func TestDialogsListHandler_CursorRoundTrips(t *testing.T) {
+	client := telegram.NewPeerAllowlist(
+		&pagingDialogsClient{mockClient: &mockClient{resolvePeerFn: numericPeer}, all: numberedDialogs(250)},
+		[]string{"1003", "1150", "1240"},
+	)
+	limit := 1
+	params := DialogsListParams{Limit: &limit}
+
+	for _, want := range []string{"1003", "1150", "1240"} {
+		_, page, err := NewDialogsListHandler(client)(context.Background(), nil, params)
+		if err != nil || page.Count != 1 || page.Dialogs[0].Peer != want || page.HasMore != (page.NextOffsetPeer != "") {
+			t.Fatalf("page = %+v, err = %v; want %s and a cursor while hasMore", page, err, want)
+		}
+
+		params.OffsetDate, params.OffsetID = optional(page.NextOffsetDate), optional(page.NextOffsetID)
+		params.OffsetPeer = page.NextOffsetPeer
+	}
+}
+
+// The groups page by the dialog list, so a page without a single group still
+// carries the cursor to the ones further down.
+func TestGroupsListHandler_ReachesGroupsPastAPageWithoutAny(t *testing.T) {
+	all := numberedDialogs(250)
+	all[240].IsGroup = true
+
+	client := telegram.NewPeerAllowlist(
+		&pagingDialogsClient{mockClient: &mockClient{resolvePeerFn: numericPeer}, all: all},
+		[]string{"1003", "1150", "1240"},
+	)
+	limit := 2
+	params := GroupsListParams{Limit: &limit}
+
+	_, first, err := NewGroupsListHandler(client)(context.Background(), nil, params)
+	if err != nil || first.Count != 0 || !first.HasMore || first.NextOffsetPeer != "1150" {
+		t.Fatalf("first page = %+v, err = %v; want no groups and the cursor of 1150", first, err)
+	}
+
+	params.OffsetDate, params.OffsetID = optional(first.NextOffsetDate), optional(first.NextOffsetID)
+	params.OffsetPeer = first.NextOffsetPeer
+
+	_, second, err := NewGroupsListHandler(client)(context.Background(), nil, params)
+	if err != nil || second.Count != 1 || second.Groups[0].Peer != "1240" || second.HasMore {
+		t.Errorf("second page = %+v, err = %v; want the group 1240 and the end", second, err)
+	}
+}
+
+func TestGroupsListHandler_PassesArchivedAndChecksTheCursor(t *testing.T) {
+	mock := &mockClient{}
+	archived, msgID := true, 42
+
+	_, _, err := NewGroupsListHandler(mock)(context.Background(), nil, GroupsListParams{Archived: &archived})
+	if err != nil || !mock.lastDialogOpts.Archived {
+		t.Errorf("opts = %+v, err = %v; want the archive", mock.lastDialogOpts, err)
+	}
+
+	_, _, err = NewGroupsListHandler(mock)(context.Background(), nil, GroupsListParams{OffsetID: &msgID})
+	if !errors.Is(err, ErrPartialDialogCursor) {
+		t.Errorf("err = %v, want ErrPartialDialogCursor", err)
+	}
+}
+
+func TestDialogsListHandler_PassesTheCursor(t *testing.T) {
+	mock := &mockClient{resolvePeerFn: numericPeer}
+	date, msgID := 1700000000, 42
+
+	_, _, err := NewDialogsListHandler(mock)(context.Background(), nil, DialogsListParams{
+		OffsetDate: &date, OffsetID: &msgID, OffsetPeer: "1005",
+	})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	got := mock.lastDialogOpts
+	if got.OffsetDate != date || got.OffsetID != msgID || got.OffsetPeer == nil || got.OffsetPeer.ID != 1005 {
+		t.Errorf("opts = %+v, want the whole cursor", got)
+	}
+}
+
+// Every shape of cursor a listing hands out must pass the tool's own check.
+func TestDialogsListHandler_AcceptsEveryCursorItHandsOut(t *testing.T) {
+	peer := &telegram.InputPeer{Type: telegram.PeerUser, ID: 1005, AccessHash: 7}
+
+	for name, next := range map[string]telegram.DialogOpts{
+		"an unpinned dialog": {OffsetDate: 9, OffsetID: 5, OffsetPeer: peer},
+		"a pinned dialog":    {OffsetPeer: peer},
+		"the scan cap":       {OffsetDate: 9},
+	} {
+		date, msgID, ref := nextDialogCursor(&next)
+
+		_, _, err := NewDialogsListHandler(&mockClient{resolvePeerFn: numericPeer})(context.Background(), nil,
+			DialogsListParams{OffsetDate: optional(date), OffsetID: optional(msgID), OffsetPeer: ref})
+		if err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+func TestDialogsListHandler_RejectsABadCursor(t *testing.T) {
+	value, negative := 42, -1
+
+	for name, tt := range map[string]struct {
+		params DialogsListParams
+		want   error
+	}{
+		"id without peer": {DialogsListParams{OffsetDate: &value, OffsetID: &value}, ErrPartialDialogCursor},
+		"id without date": {DialogsListParams{OffsetID: &value, OffsetPeer: "1005"}, ErrPartialDialogCursor},
+		"peer without id": {DialogsListParams{OffsetDate: &value, OffsetPeer: "1005"}, ErrPartialDialogCursor},
+		"negative date":   {DialogsListParams{OffsetDate: &negative}, ErrNegativeDate},
+		"negative id":     {DialogsListParams{OffsetID: &negative, OffsetPeer: "1005"}, ErrNegativeOffset},
+		"no access hash":  {DialogsListParams{OffsetPeer: "1005"}, ErrOffsetPeerUnresolved},
+	} {
+		mock := &mockClient{peer: telegram.InputPeer{Type: telegram.PeerUser, ID: 1005}}
+
+		result, _, err := NewDialogsListHandler(mock)(context.Background(), nil, tt.params)
+		if !errors.Is(err, tt.want) || result == nil || !result.IsError {
+			t.Errorf("%s: err = %v, want %v", name, err, tt.want)
+		}
 	}
 }
 
@@ -125,7 +282,7 @@ func (p *pagingDialogsClient) GetDialogsPage(_ context.Context, opts telegram.Di
 
 	if opts.OffsetPeer != nil {
 		for idx, dialog := range p.all {
-			if dialog.Peer == *opts.OffsetPeer {
+			if dialog.Peer.ID == opts.OffsetPeer.ID {
 				start = idx + 1
 			}
 		}

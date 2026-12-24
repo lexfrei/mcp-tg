@@ -252,26 +252,23 @@ func startHeadless(
 	return runHTTPServer(ctx, server, cfg.HTTPAddr(), logger)
 }
 
-// errPhoneWithoutCode is marked ErrLoginInputRequired so loginWouldFix maps it
+// errCredentialsUnused is marked ErrLoginInputRequired so loginWouldFix maps it
 // to the `mcp-tg login` guidance.
-var errPhoneWithoutCode = errors.Mark(
-	errors.New("TELEGRAM_PHONE without a login code cannot log in a headless daemon, so none was requested"),
+var errCredentialsUnused = errors.Mark(
+	errors.New("TELEGRAM_PHONE, TELEGRAM_AUTH_CODE and TELEGRAM_PASSWORD are not used in headless mode"),
 	tgclient.ErrLoginInputRequired)
 
-// headlessLogin settles the login of a daemon nobody can prompt. A phone
-// without a code stops after the session probe, before auth.sendCode: nothing
-// could enter the code, and the service manager restarting the daemon would
-// send the account a new one on every start.
+// headlessLogin checks the session of a daemon nobody can prompt. It never
+// spends the credentials in env: the login code comes from an auth.sendCode the
+// daemon would have to send first, and the service manager restarting the
+// daemon would send the account a new one on every start.
 func headlessLogin(ctx context.Context, login *tgclient.Login, env tgclient.Credentials) error {
-	var err error
-
-	if env.Phone != "" && env.Code == "" {
-		err = login.Probe(withUncappedFloodWait(ctx, login.RateLimited))
-		if err == nil && !login.Done() {
-			err = errPhoneWithoutCode
+	err := login.Probe(withUncappedFloodWait(ctx, login.RateLimited))
+	if err == nil && !login.Done() {
+		err = tgclient.ErrLoginInputRequired
+		if env != (tgclient.Credentials{}) {
+			err = errCredentialsUnused
 		}
-	} else {
-		err = startupLogin(ctx, login)
 	}
 
 	switch {
@@ -430,18 +427,15 @@ func startupLogin(ctx context.Context, login *tgclient.Login) error {
 }
 
 // headlessLoginRequired turns a headless startup login failure into an
-// actionable message. The cause names the credential that is missing, which
-// reads like an invitation to set one more environment variable; for a daemon
-// with no session the real fix is the interactive login it cannot perform
-// itself.
+// actionable message: the fix is the interactive login the daemon cannot
+// perform itself.
 func headlessLoginRequired(cause error) error {
 	return errors.Wrap(cause,
 		"no valid Telegram session and the headless daemon cannot log in by itself — "+terminalLogin)
 }
 
 // loginWouldFix reports whether a headless startup auth failure is one that
-// `mcp-tg login` can actually resolve — a missing session (the login reached a
-// step nothing configured could answer) or a revoked auth key from
+// `mcp-tg login` can actually resolve — a missing session or a revoked auth key from
 // the known-fixable set. It deliberately does not treat every 401 as fixable:
 // terminal account states (USER_DEACTIVATED / _BAN) are also 401 but re-login
 // cannot fix them, so — like authRevokedCodes — they must surface unchanged

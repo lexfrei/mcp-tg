@@ -16,7 +16,7 @@ const maxFloodRetries = 3
 // maxFloodSleep is the longest server-named delay slept out inside a call.
 // Every guarded RPC is a synchronous tool call, and Telegram names delays in
 // hours for some methods; a longer one goes back at once, where the tools
-// layer words it as "retry after Ns". The startup login opts out
+// layer words it as "retry after Ns". The server's startup opts out
 // (withUncappedFloodWait). The cap covers the 22-25 s floods observed on a
 // live account (2026-07) during the dialog warm, which are worth waiting out
 // because the warm is shared.
@@ -79,7 +79,7 @@ func newFloodWaitMiddleware(logger *slog.Logger) telegram.MiddlewareFunc {
 type uncappedFloodWaitKey struct{}
 
 // withUncappedFloodWait marks ctx so the middleware sleeps out every
-// server-named delay, maxFloodSleep notwithstanding. Only the startup login
+// server-named delay, maxFloodSleep notwithstanding. Only the server's startup
 // uses it, because a capped FLOOD_WAIT there fails the start: headless, a
 // service manager then restarts straight into the same flood; on stdio the
 // client is left with a dead server. onSleep is told each delay before it is

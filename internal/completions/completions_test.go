@@ -12,7 +12,7 @@ func TestMatchDialogs_Username(t *testing.T) {
 		{Username: "telegram", Title: "Telegram"},
 	}
 
-	values := matchDialogs(dialogs, "dur")
+	values := matchDialogs(dialogs, "dur").Values
 	if len(values) != 1 || values[0] != "@durov" {
 		t.Errorf("matchDialogs('dur') = %v, want [@durov]", values)
 	}
@@ -23,7 +23,7 @@ func TestMatchDialogs_Title(t *testing.T) {
 		{Title: "My Group Chat"},
 	}
 
-	values := matchDialogs(dialogs, "my g")
+	values := matchDialogs(dialogs, "my g").Values
 	if len(values) != 1 || values[0] != "My Group Chat" {
 		t.Errorf("matchDialogs('my g') = %v, want [My Group Chat]", values)
 	}
@@ -34,14 +34,14 @@ func TestMatchDialogs_CaseInsensitive(t *testing.T) {
 		{Username: "Durov"},
 	}
 
-	values := matchDialogs(dialogs, "DUR")
+	values := matchDialogs(dialogs, "DUR").Values
 	if len(values) != 1 {
 		t.Errorf("matchDialogs('DUR') = %v, want 1 match", values)
 	}
 }
 
 func TestMatchDialogs_Empty(t *testing.T) {
-	values := matchDialogs(nil, "test")
+	values := matchDialogs(nil, "test").Values
 	if len(values) != 0 {
 		t.Errorf("matchDialogs(nil) = %v, want empty", values)
 	}
@@ -53,7 +53,7 @@ func TestMatchDialogs_MaxCompletions(t *testing.T) {
 		dialogs[idx] = telegram.Dialog{Username: "user"}
 	}
 
-	values := matchDialogs(dialogs, "u")
+	values := matchDialogs(dialogs, "u").Values
 	if len(values) != maxCompletions {
 		t.Errorf("matchDialogs returned %d, want max %d", len(values), maxCompletions)
 	}

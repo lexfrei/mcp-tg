@@ -40,16 +40,6 @@ func LostInFlight(ctx context.Context, err error) bool {
 	return ctx.Err() == nil && errors.Is(err, context.Canceled)
 }
 
-// ErrNotAGroupPeer is returned when an operation that reads a chat's full
-// record is handed a user. Telegram has no full-chat read for a user, and
-// messages.getFullChat would take the user id for a basic-group id and answer
-// about a different chat or about nothing. Same shape and same reason as
-// ErrSendAsUnsupportedPeer: the server's answer names neither the parameter
-// nor the remedy.
-var ErrNotAGroupPeer = errors.New(
-	"this operation needs a group, supergroup or channel, not a user",
-)
-
 // ErrNotAUser is returned when a group or channel is named where a request
 // takes a user. An InputUser carries only the ID and the access hash, so the
 // request would name whichever user shares that ID.

@@ -1435,13 +1435,18 @@ func (w *Wrapper) GetGroupInfo(ctx context.Context, peer InputPeer) (*GroupInfo,
 
 // JoinGroup joins a group or channel.
 func (w *Wrapper) JoinGroup(ctx context.Context, peer InputPeer) error {
-	if peer.Type == PeerChannel {
+	switch peer.Type {
+	case PeerChannel:
 		_, err := w.api.ChannelsJoinChannel(ctx, &tg.ChannelsJoinChannelRequest{Channel: InputChannelFromPeer(peer)})
 
 		return errors.Wrap(err, "joining channel")
+	case PeerChat:
+		return errors.Wrap(ErrChannelOnly, "joining a basic group takes an invite link")
+	case PeerUser:
+		return ErrChannelOnly
+	default:
+		return ErrChannelOnly
 	}
-
-	return errors.New("joining basic chats requires an invite link")
 }
 
 // LeaveGroup leaves a group or channel.
@@ -1589,7 +1594,7 @@ func (w *Wrapper) MuteChat(ctx context.Context, peer InputPeer, muteUntil int) e
 	return errors.Wrap(err, "muting chat")
 }
 
-// DeleteChat deletes a chat.
+// DeleteChat deletes a channel or supergroup.
 func (w *Wrapper) DeleteChat(ctx context.Context, peer InputPeer) error {
 	if peer.Type == PeerChannel {
 		_, err := w.api.ChannelsDeleteChannel(ctx, InputChannelFromPeer(peer))
@@ -1597,7 +1602,7 @@ func (w *Wrapper) DeleteChat(ctx context.Context, peer InputPeer) error {
 		return errors.Wrap(err, "deleting channel")
 	}
 
-	return errors.New("deleting basic chats is not supported by Telegram API")
+	return ErrChannelOnly
 }
 
 // SetChatPhoto sets the photo for a group or channel.
@@ -1648,7 +1653,7 @@ func (w *Wrapper) SetChatAbout(ctx context.Context, peer InputPeer, about string
 // GetChatAdmins returns the administrators of a chat.
 func (w *Wrapper) GetChatAdmins(ctx context.Context, peer InputPeer) ([]User, error) {
 	if peer.Type != PeerChannel {
-		return nil, errors.New("admin list is only available for channels and supergroups")
+		return nil, ErrChannelOnly
 	}
 
 	result, err := w.api.ChannelsGetParticipants(ctx, &tg.ChannelsGetParticipantsRequest{
@@ -2032,9 +2037,7 @@ func (w *Wrapper) GetGroupMembers(
 	limit int,
 ) ([]User, error) {
 	if peer.Type != PeerChannel {
-		return nil, errors.New(
-			"listing members is only supported for channels and supergroups",
-		)
+		return nil, ErrChannelOnly
 	}
 
 	if limit <= 0 {
@@ -2103,9 +2106,7 @@ func (w *Wrapper) SetSlowMode(
 	ctx context.Context, peer InputPeer, seconds int,
 ) error {
 	if peer.Type != PeerChannel {
-		return errors.New(
-			"slowmode is only supported for channels and supergroups",
-		)
+		return ErrChannelOnly
 	}
 
 	_, err := w.api.ChannelsToggleSlowMode(
@@ -2211,9 +2212,7 @@ func (w *Wrapper) SetAdmin(
 	rank string,
 ) error {
 	if group.Type != PeerChannel {
-		return errors.New(
-			"setting admins is only supported for channels and supergroups",
-		)
+		return ErrChannelOnly
 	}
 
 	userID, err := InputUserFromPeer(user)
@@ -2256,9 +2255,7 @@ func (w *Wrapper) DeleteHistory(
 	ctx context.Context, peer InputPeer, revoke bool,
 ) error {
 	if peer.Type == PeerChannel {
-		return errors.New(
-			"delete history is only supported for users and basic groups",
-		)
+		return ErrChannelHistory
 	}
 
 	req := &tg.MessagesDeleteHistoryRequest{

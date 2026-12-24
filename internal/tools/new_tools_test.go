@@ -32,8 +32,10 @@ func TestGroupsMembersListHandler_EmptyPeer(t *testing.T) {
 
 func TestGroupsMembersListHandler_BasicGroup(t *testing.T) {
 	mock := &mockClient{
-		peer: telegram.InputPeer{Type: telegram.PeerChat, ID: 123},
-		err:  errors.New("listing members is only supported for channels and supergroups"),
+		resolvePeerFn: func(string) (telegram.InputPeer, error) {
+			return telegram.InputPeer{Type: telegram.PeerChat, ID: 123}, nil
+		},
+		err: telegram.ErrChannelOnly,
 	}
 	handler := NewGroupsMembersListHandler(mock)
 
@@ -41,8 +43,8 @@ func TestGroupsMembersListHandler_BasicGroup(t *testing.T) {
 		context.Background(), nil,
 		GroupsMembersListParams{Peer: "-123"},
 	)
-	if err == nil {
-		t.Fatal("expected error for basic group")
+	if !errors.Is(err, ErrValidation) || !errors.Is(err, telegram.ErrChannelOnly) {
+		t.Fatalf("err = %v, want ErrChannelOnly as a validation error", err)
 	}
 
 	if result == nil || !result.IsError {
@@ -73,8 +75,10 @@ func TestGroupsSlowmodeHandler_EmptyPeer(t *testing.T) {
 
 func TestGroupsSlowmodeHandler_BasicGroup(t *testing.T) {
 	mock := &mockClient{
-		peer: telegram.InputPeer{Type: telegram.PeerChat, ID: 456},
-		err:  errors.New("slowmode is only supported for channels and supergroups"),
+		resolvePeerFn: func(string) (telegram.InputPeer, error) {
+			return telegram.InputPeer{Type: telegram.PeerChat, ID: 456}, nil
+		},
+		err: telegram.ErrChannelOnly,
 	}
 	handler := NewGroupsSlowmodeHandler(mock)
 
@@ -82,8 +86,8 @@ func TestGroupsSlowmodeHandler_BasicGroup(t *testing.T) {
 		context.Background(), nil,
 		GroupsSlowmodeParams{Peer: "-456", Seconds: 30},
 	)
-	if err == nil {
-		t.Fatal("expected error for basic group")
+	if !errors.Is(err, ErrValidation) || !errors.Is(err, telegram.ErrChannelOnly) {
+		t.Fatalf("err = %v, want ErrChannelOnly as a validation error", err)
 	}
 
 	if result == nil || !result.IsError {
@@ -135,10 +139,10 @@ func TestGroupsAdminSetHandler_EmptyUser(t *testing.T) {
 
 func TestGroupsAdminSetHandler_BasicGroup(t *testing.T) {
 	mock := &mockClient{
-		peer: telegram.InputPeer{Type: telegram.PeerChat, ID: 789},
-		err: errors.New(
-			"setting admins is only supported for channels and supergroups",
-		),
+		resolvePeerFn: func(string) (telegram.InputPeer, error) {
+			return telegram.InputPeer{Type: telegram.PeerChat, ID: 789}, nil
+		},
+		err: telegram.ErrChannelOnly,
 	}
 	handler := NewGroupsAdminSetHandler(mock)
 
@@ -146,8 +150,8 @@ func TestGroupsAdminSetHandler_BasicGroup(t *testing.T) {
 		context.Background(), nil,
 		GroupsAdminSetParams{Group: "-789", User: "@alice"},
 	)
-	if err == nil {
-		t.Fatal("expected error for basic group")
+	if !errors.Is(err, ErrValidation) || !errors.Is(err, telegram.ErrChannelOnly) {
+		t.Fatalf("err = %v, want ErrChannelOnly as a validation error", err)
 	}
 
 	if result == nil || !result.IsError {
@@ -1073,12 +1077,10 @@ func TestMessagesClearAllDraftsHandler_Error(t *testing.T) {
 
 func TestDeleteHistoryHandler_ChannelRejected(t *testing.T) {
 	mock := &mockClient{
-		peer: telegram.InputPeer{
-			Type: telegram.PeerChannel, ID: 123,
+		resolvePeerFn: func(string) (telegram.InputPeer, error) {
+			return telegram.InputPeer{Type: telegram.PeerChannel, ID: 123}, nil
 		},
-		err: errors.New(
-			"delete history is only supported for users and basic groups",
-		),
+		err: telegram.ErrChannelHistory,
 	}
 	handler := NewMessagesDeleteHistoryHandler(mock)
 
@@ -1086,8 +1088,8 @@ func TestDeleteHistoryHandler_ChannelRejected(t *testing.T) {
 		context.Background(), nil,
 		MessagesDeleteHistoryParams{Peer: "@channel"},
 	)
-	if err == nil {
-		t.Fatal("expected error for channel peer")
+	if !errors.Is(err, ErrValidation) || !errors.Is(err, telegram.ErrChannelHistory) {
+		t.Fatalf("err = %v, want ErrChannelHistory as a validation error", err)
 	}
 
 	if result == nil || !result.IsError {

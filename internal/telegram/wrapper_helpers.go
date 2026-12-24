@@ -426,9 +426,9 @@ func (w *Wrapper) fullChat(ctx context.Context, peer InputPeer) (*tg.MessagesCha
 
 		return full, errors.Wrap(err, "getting chat info")
 	case PeerUser:
-		return nil, ErrNotAGroupPeer
+		return nil, ErrNotAGroup
 	default:
-		return nil, ErrNotAGroupPeer
+		return nil, ErrNotAGroup
 	}
 }
 

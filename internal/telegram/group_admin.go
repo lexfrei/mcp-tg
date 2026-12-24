@@ -20,6 +20,11 @@ const maxTopicDeleteRounds = 1000
 // channels and supergroups.
 var ErrChannelOnly = errors.New("this works only for channels and supergroups")
 
+// ErrChannelHistory is returned when deleting a whole history is asked of a
+// channel or supergroup. Telegram has channels.deleteHistory for those, which
+// nothing here calls.
+var ErrChannelHistory = errors.New("deleting the whole history works only for private chats and basic groups")
+
 // ErrBasicGroupOnly is returned when a supergroup upgrade is asked of
 // something that is not a basic group.
 var ErrBasicGroupOnly = errors.New("only a basic group can be upgraded to a supergroup")

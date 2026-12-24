@@ -176,7 +176,6 @@ func (*alreadyMemberClient) JoinByInvite(context.Context, string) (*telegram.Pee
 }
 
 // The wrapper's input refusals are validation errors, not Telegram failures.
-// Each sentinel groupErr admits has a row, so dropping one fails a test.
 func TestGroupTools_InputRefusalsAreValidationErrors(t *testing.T) {
 	setForum := func(m *mockClient) error {
 		_, _, err := NewGroupsSetForumHandler(m)(context.Background(), nil, GroupsSetForumParams{Peer: "@x"})
@@ -224,6 +223,16 @@ func TestGroupTools_InputRefusalsAreValidationErrors(t *testing.T) {
 
 		return err
 	}
+	info := func(m *mockClient) error {
+		_, _, err := NewGroupsInfoHandler(m)(context.Background(), nil, GroupsInfoParams{Peer: "@x"})
+
+		return err
+	}
+	deleteHistory := func(m *mockClient) error {
+		_, _, err := NewMessagesDeleteHistoryHandler(m)(context.Background(), nil, MessagesDeleteHistoryParams{Peer: "@x"})
+
+		return err
+	}
 	setPhoto := func(m *mockClient) error {
 		_, _, err := NewChatsSetPhotoHandler(m, nil)(context.Background(), nil, ChatsSetPhotoParams{Peer: "@x", Path: "p.jpg"})
 
@@ -246,6 +255,8 @@ func TestGroupTools_InputRefusalsAreValidationErrors(t *testing.T) {
 		"members_remove, not a group": {removeMember, telegram.ErrNotAGroup},
 		"set_photo, not a group":      {setPhoto, telegram.ErrNotAGroup},
 		"set_username, channel only":  {setUsername, telegram.ErrChannelOnly},
+		"info, not a group":           {info, telegram.ErrNotAGroup},
+		"delete_history, a channel":   {deleteHistory, telegram.ErrChannelHistory},
 	} {
 		mock := &mockClient{
 			resolvePeerFn: func(string) (telegram.InputPeer, error) { return channelPeerFor(1), nil },

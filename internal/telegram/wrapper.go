@@ -1275,8 +1275,15 @@ func (w *Wrapper) GetContact(ctx context.Context, peer InputPeer) (*User, error)
 	return w.GetUser(ctx, peer)
 }
 
+// defaultContactSearchLimit is the default tg_contacts_search advertises.
+const defaultContactSearchLimit = 50
+
 // SearchContacts searches contacts by query.
 func (w *Wrapper) SearchContacts(ctx context.Context, query string, limit int) (ContactPage, error) {
+	if limit <= 0 {
+		limit = defaultContactSearchLimit
+	}
+
 	result, err := w.api.ContactsSearch(ctx, &tg.ContactsSearchRequest{
 		Q:     query,
 		Limit: limit,
@@ -1285,22 +1292,22 @@ func (w *Wrapper) SearchContacts(ctx context.Context, query string, limit int) (
 		return ContactPage{}, errors.Wrap(err, "searching contacts")
 	}
 
-	users := make([]User, 0, len(result.Users))
+	// The reply also carries global matches, strangers among them.
+	contacts := slices.DeleteFunc(slices.Clone(result.Users), func(usr tg.UserClass) bool {
+		user, ok := usr.(*tg.User)
 
-	for _, usr := range result.Users {
-		if u, ok := usr.(*tg.User); ok {
-			users = append(users, ConvertUser(u))
-		}
-	}
+		return !ok || !user.Contact
+	})
+	truncated := len(contacts) > limit
+	contacts = contacts[:min(len(contacts), limit)]
 
-	effectiveLimit := limit
-	if effectiveLimit <= 0 {
-		effectiveLimit = defaultLimit
-	}
+	w.cachePeersOf(nil, contacts)
 
-	// The raw page decides, not what survived conversion: a dropped
-	// UserEmpty still filled a slot the server returned.
-	return ContactPage{Users: users, HasMore: len(result.Users) >= effectiveLimit}, nil
+	// An own list exactly at the limit may have been cut by it; a longer one
+	// shows the server did not cut it.
+	hasMore := truncated || len(result.MyResults) == limit
+
+	return ContactPage{Users: convertUsers(contacts), HasMore: hasMore}, nil
 }
 
 // GetUser returns user info by peer.
@@ -1437,9 +1444,16 @@ func (w *Wrapper) GetGroupInfo(ctx context.Context, peer InputPeer) (*GroupInfo,
 func (w *Wrapper) JoinGroup(ctx context.Context, peer InputPeer) error {
 	switch peer.Type {
 	case PeerChannel:
-		_, err := w.api.ChannelsJoinChannel(ctx, &tg.ChannelsJoinChannelRequest{Channel: InputChannelFromPeer(peer)})
+		result, err := w.api.ChannelsJoinChannel(ctx, &tg.ChannelsJoinChannelRequest{Channel: InputChannelFromPeer(peer)})
+		if err != nil {
+			return errors.Wrap(err, "joining channel")
+		}
 
-		return errors.Wrap(err, "joining channel")
+		if _, ok := result.(*tg.MessagesChatInviteJoinResultOk); !ok {
+			return ErrJoinNeedsWebView
+		}
+
+		return nil
 	case PeerChat:
 		return errors.Wrap(ErrChannelOnly, "joining a basic group takes an invite link")
 	case PeerUser:
@@ -1507,21 +1521,35 @@ func (w *Wrapper) AddGroupMember(ctx context.Context, group, user InputPeer) err
 	}
 
 	if group.Type == PeerChannel {
-		_, err = w.api.ChannelsInviteToChannel(ctx, &tg.ChannelsInviteToChannelRequest{
+		result, inviteErr := w.api.ChannelsInviteToChannel(ctx, &tg.ChannelsInviteToChannelRequest{
 			Channel: InputChannelFromPeer(group),
 			Users:   []tg.InputUserClass{member},
 		})
 
-		return errors.Wrap(err, "adding channel member")
+		return invited(result, inviteErr, "adding channel member")
 	}
 
-	_, err = w.api.MessagesAddChatUser(ctx, &tg.MessagesAddChatUserRequest{
+	result, err := w.api.MessagesAddChatUser(ctx, &tg.MessagesAddChatUserRequest{
 		ChatID:   group.ID,
 		UserID:   member,
 		FwdLimit: defaultLimit,
 	})
 
-	return errors.Wrap(err, "adding chat member")
+	return invited(result, err, "adding chat member")
+}
+
+// ErrNotInvited is returned when Telegram accepts the request to add a user
+// but leaves the user out.
+var ErrNotInvited = errors.New(
+	"the user was not added, usually because of their privacy settings or a Premium requirement")
+
+// invited is the outcome of a request that adds a single user.
+func invited(result *tg.MessagesInvitedUsers, err error, operation string) error {
+	if err == nil && len(result.MissingInvitees) > 0 {
+		err = ErrNotInvited
+	}
+
+	return errors.Wrap(err, operation)
 }
 
 // RemoveGroupMember removes a user from a group.
@@ -1558,10 +1586,15 @@ func (w *Wrapper) RemoveGroupMember(ctx context.Context, group, user InputPeer) 
 	return errors.Wrap(err, "removing chat member")
 }
 
-// CreateChat creates a new group or channel.
-func (w *Wrapper) CreateChat(ctx context.Context, title string, users []InputPeer, isChannel bool) (*PeerInfo, error) {
+// CreateChat creates a new group or channel. A channel takes no users. For a
+// group it also returns the IDs of the users Telegram did not add.
+func (w *Wrapper) CreateChat(
+	ctx context.Context, title string, users []InputPeer, isChannel bool,
+) (*PeerInfo, []int64, error) {
 	if isChannel {
-		return w.createChannel(ctx, title)
+		info, err := w.createChannel(ctx, title)
+
+		return info, nil, err
 	}
 
 	return w.createBasicChat(ctx, title, users)
@@ -2248,6 +2281,20 @@ var ErrDeleteHistoryIncomplete = errors.New(
 		"check what remains before repeating the call",
 )
 
+// ErrPartlyDone marks a batched operation that failed after its first round.
+var ErrPartlyDone = errors.New(
+	"earlier rounds succeeded, so this may be only partly done; check what remains before repeating the call")
+
+// RoundError wraps the failure of a batched operation's zero-based round.
+func RoundError(err error, round int, operation string) error {
+	if round > 0 {
+		//nolint:wrapcheck // Mark adds the sentinel category; Wrapf supplies the context.
+		return errors.Mark(errors.Wrapf(err, "%s: %s", operation, ErrPartlyDone), ErrPartlyDone)
+	}
+
+	return errors.Wrap(err, operation)
+}
+
 // DeleteHistory deletes all messages in a chat.
 // Only users and basic groups are supported; channels
 // must use different API methods.
@@ -2264,10 +2311,10 @@ func (w *Wrapper) DeleteHistory(
 		Revoke: revoke,
 	}
 
-	for range maxDeleteHistoryRounds {
+	for round := range maxDeleteHistoryRounds {
 		result, err := w.api.MessagesDeleteHistory(ctx, req)
 		if err != nil {
-			return errors.Wrap(err, "deleting history")
+			return RoundError(err, round, "deleting history")
 		}
 
 		if result.Offset <= 0 {

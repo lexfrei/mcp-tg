@@ -29,6 +29,10 @@ var ErrChannelHistory = errors.New("deleting the whole history works only for pr
 // something that is not a basic group.
 var ErrBasicGroupOnly = errors.New("only a basic group can be upgraded to a supergroup")
 
+// ErrJoinNeedsWebView is returned when joining a public channel answers
+// with a web view instead of a join.
+var ErrJoinNeedsWebView = errors.New("not joined: this channel needs a step confirmed in an official Telegram app")
+
 // ErrInviteNeedsWebView is returned when an invite link leads to a paid
 // subscription, which can only be joined through the bot's web view.
 var ErrInviteNeedsWebView = errors.New("this invite link needs a paid subscription confirmed in an official Telegram app")
@@ -185,13 +189,13 @@ func (w *Wrapper) SetForum(ctx context.Context, peer InputPeer, enabled bool) er
 func (w *Wrapper) DeleteForumTopic(ctx context.Context, peer InputPeer, topicID int) error {
 	req := &tg.MessagesDeleteTopicHistoryRequest{Peer: InputPeerToTG(peer), TopMsgID: topicID}
 
-	for range maxTopicDeleteRounds {
+	for round := range maxTopicDeleteRounds {
 		result, err := w.api.MessagesDeleteTopicHistory(ctx, req)
 		if err != nil {
-			return errors.Wrap(err, "deleting forum topic")
+			return RoundError(err, round, "deleting forum topic")
 		}
 
-		if result.Offset == 0 {
+		if result.Offset <= 0 {
 			return nil
 		}
 	}

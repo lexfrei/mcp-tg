@@ -249,13 +249,13 @@ func TestLogin_ResentCodeCanGoToTheEmail(t *testing.T) {
 	mustPrompt(t, p, err, LoginStepEmailCode)
 }
 
-// scriptedInvoker answers requests from a function and records them.
-type scriptedInvoker struct {
+// loginInvoker answers requests from a function and records them.
+type loginInvoker struct {
 	sent   []bin.Encoder
 	answer func(input bin.Encoder) (bin.Encoder, error)
 }
 
-func (s *scriptedInvoker) Invoke(_ context.Context, input bin.Encoder, output bin.Decoder) error {
+func (s *loginInvoker) Invoke(_ context.Context, input bin.Encoder, output bin.Decoder) error {
 	s.sent = append(s.sent, input)
 
 	reply, err := s.answer(input)
@@ -268,8 +268,8 @@ func (s *scriptedInvoker) Invoke(_ context.Context, input bin.Encoder, output bi
 	return errors.Wrap(errors.CombineErrors(reply.Encode(&buf), output.Decode(&buf)), "scripted answer")
 }
 
-func newScriptedLoginAPI(answer func(input bin.Encoder) (bin.Encoder, error)) (LoginAPI, *scriptedInvoker) {
-	invoker := &scriptedInvoker{answer: answer}
+func newScriptedLoginAPI(answer func(input bin.Encoder) (bin.Encoder, error)) (LoginAPI, *loginInvoker) {
+	invoker := &loginInvoker{answer: answer}
 	api := tg.NewClient(invoker)
 
 	return NewLoginAPI(auth.NewClient(api, nil, 1, "hash"), api), invoker

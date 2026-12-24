@@ -108,27 +108,17 @@ func TestSearchPublic_MergesDedupesAndTruncates(t *testing.T) {
 	}
 }
 
-// The paging signal counts the raw page: an entry the conversion drops
+// The paging signal counts the raw list: an entry the conversion drops
 // (a UserEmpty) still filled a slot the server returned.
-func TestSearchContacts_FullRawPageWithADroppedEntryHasMore(t *testing.T) {
+func TestSearchContacts_FullListWithADroppedEntryHasMore(t *testing.T) {
 	invoker := &accountInvoker{search: &tg.ContactsFound{
-		Users: []tg.UserClass{searchUser(1, false), &tg.UserEmpty{ID: 2}},
+		MyResults: []tg.PeerClass{&tg.PeerUser{UserID: 1}, &tg.PeerUser{UserID: 2}},
+		Users:     []tg.UserClass{testUser(1, true), &tg.UserEmpty{ID: 2}},
 	}}
 
 	page, err := newWrapperWithInvoker(invoker).SearchContacts(t.Context(), "u", 2)
 	if err != nil || len(page.Users) != 1 || !page.HasMore {
 		t.Errorf("page = %+v, err = %v; want one converted user and more possible", page, err)
-	}
-}
-
-func TestSearchContacts_ReportsAFullSourcePage(t *testing.T) {
-	invoker := &accountInvoker{search: &tg.ContactsFound{
-		Users: []tg.UserClass{searchUser(1, false), searchUser(2, false)},
-	}}
-
-	page, err := newWrapperWithInvoker(invoker).SearchContacts(t.Context(), "u", 2)
-	if err != nil || len(page.Users) != 2 || !page.HasMore {
-		t.Errorf("page = %+v, err = %v; want two users and more possible", page, err)
 	}
 }
 
@@ -148,15 +138,6 @@ func TestGetBlockedContacts_AdvancesByRawBlockedRows(t *testing.T) {
 	}
 	if len(invoker.blockedCalls) != 1 || invoker.blockedCalls[0].Offset != 40 || invoker.blockedCalls[0].Limit != 2 {
 		t.Errorf("requests = %+v, want one offset 40 limit 2", invoker.blockedCalls)
-	}
-}
-
-func TestSearchContacts_ShortSourcePageHasNoMore(t *testing.T) {
-	invoker := &accountInvoker{search: &tg.ContactsFound{Users: []tg.UserClass{searchUser(1, false)}}}
-
-	page, err := newWrapperWithInvoker(invoker).SearchContacts(t.Context(), "u", 2)
-	if err != nil || len(page.Users) != 1 || page.HasMore {
-		t.Errorf("page = %+v, err = %v; want one user and no more", page, err)
 	}
 }
 

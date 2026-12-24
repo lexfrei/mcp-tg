@@ -70,8 +70,8 @@ func NewContactsSearchHandler(client telegram.Client) mcp.ToolHandlerFor[Contact
 func ContactsSearchTool() *mcp.Tool {
 	return &mcp.Tool{
 		Name: "tg_contacts_search",
-		Description: "Search Telegram contacts by query. Only users are returned; " +
-			"tg_chats_search_public covers public chats, channels and bots as well. " +
+		Description: "Search Telegram contacts by query. Only users in the contact list are returned; " +
+			"tg_chats_search_public covers other users, public chats and channels. " +
 			"Contact search has no offset: when hasMore is true, narrow the query",
 		Annotations: readOnlyAnnotations(),
 	}

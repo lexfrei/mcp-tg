@@ -40,7 +40,7 @@ Every tool that takes a `peer` accepts the identifier formats described in [Peer
 ### Contacts & Users (12)
 
 - `tg_contacts_get` — Get contact info
-- `tg_contacts_search` — Search contacts
+- `tg_contacts_search` — Search contacts; users outside the contact list are left out
 - `tg_users_get` — Get user info
 - `tg_users_get_photos` — Get user profile photos
 - `tg_users_block` — Block or unblock a user
@@ -56,10 +56,10 @@ Every tool that takes a `peer` accepts the identifier formats described in [Peer
 
 - `tg_groups_list` — List groups
 - `tg_groups_info` — Get group info
-- `tg_groups_join` — Join a public channel or supergroup
+- `tg_groups_join` — Join a public channel or supergroup; reports `requestSent` when the chat approves new members
 - `tg_groups_leave` — Leave a group or channel
 - `tg_groups_rename` — Rename a group
-- `tg_groups_members_add` — Add a member
+- `tg_groups_members_add` — Add a member; fails when Telegram leaves the user out
 - `tg_groups_members_remove` — Remove a member
 - `tg_groups_invite_link_get` — Get the chat's primary invite link, without creating one
 - `tg_groups_invite_link_create` — Create an additional invite link, leaving the primary one alone
@@ -77,7 +77,7 @@ Every tool that takes a `peer` accepts the identifier formats described in [Peer
 
 ### Chat Management (12)
 
-- `tg_chats_create` — Create a new group or channel
+- `tg_chats_create` — Create a new group or channel; users can be invited to a group only, and the result names those Telegram did not add
 - `tg_chats_archive` — Archive or unarchive a chat
 - `tg_chats_mute` — Mute or unmute notifications
 - `tg_chats_delete` — Delete a channel or supergroup

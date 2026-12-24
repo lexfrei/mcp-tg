@@ -501,10 +501,10 @@ func (w *Wrapper) createChannel(ctx context.Context, title string) (*PeerInfo, e
 	return info, nil
 }
 
-func (w *Wrapper) createBasicChat(ctx context.Context, title string, users []InputPeer) (*PeerInfo, error) {
+func (w *Wrapper) createBasicChat(ctx context.Context, title string, users []InputPeer) (*PeerInfo, []int64, error) {
 	tgUsers, err := inputUsers(users)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	result, err := w.api.MessagesCreateChat(ctx, &tg.MessagesCreateChatRequest{
@@ -512,15 +512,20 @@ func (w *Wrapper) createBasicChat(ctx context.Context, title string, users []Inp
 		Users: tgUsers,
 	})
 	if err != nil {
-		return nil, errors.Wrap(err, "creating chat")
+		return nil, nil, errors.Wrap(err, "creating chat")
 	}
 
 	info := firstChatFromUpdates(result.Updates)
 	if info == nil {
-		return nil, errors.New("chat created but could not extract info from response")
+		return nil, nil, errors.New("chat created but could not extract info from response")
 	}
 
-	return info, nil
+	missing := make([]int64, 0, len(result.MissingInvitees))
+	for _, invitee := range result.MissingInvitees {
+		missing = append(missing, invitee.UserID)
+	}
+
+	return info, missing, nil
 }
 
 func extractDialogs(result tg.MessagesDialogsClass) []Dialog {

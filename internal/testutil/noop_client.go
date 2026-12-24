@@ -156,8 +156,8 @@ func (NoopClient) RevokeInviteLink(_ context.Context, _ telegram.InputPeer, _ st
 	return "", nil
 }
 
-func (NoopClient) CreateChat(_ context.Context, _ string, _ []telegram.InputPeer, _ bool) (*telegram.PeerInfo, error) {
-	return nil, nil
+func (NoopClient) CreateChat(_ context.Context, _ string, _ []telegram.InputPeer, _ bool) (*telegram.PeerInfo, []int64, error) {
+	return nil, nil, nil
 }
 
 func (NoopClient) ArchiveChat(_ context.Context, _ telegram.InputPeer, _ bool) error { return nil }

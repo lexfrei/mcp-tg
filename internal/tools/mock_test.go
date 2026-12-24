@@ -29,6 +29,7 @@ type mockClient struct {
 	users            []telegram.User
 	group            *telegram.GroupInfo
 	info             *telegram.PeerInfo
+	missingInvitees  []int64
 	infos            []telegram.PeerInfo
 	photos           []telegram.Photo
 	topics           []telegram.ForumTopic
@@ -489,8 +490,8 @@ func (m *mockClient) RevokeInviteLink(
 	return m.replacementLink, m.err
 }
 
-func (m *mockClient) CreateChat(_ context.Context, _ string, _ []telegram.InputPeer, _ bool) (*telegram.PeerInfo, error) {
-	return m.info, m.err
+func (m *mockClient) CreateChat(_ context.Context, _ string, _ []telegram.InputPeer, _ bool) (*telegram.PeerInfo, []int64, error) {
+	return m.info, m.missingInvitees, m.err
 }
 
 func (m *mockClient) ArchiveChat(_ context.Context, peer telegram.InputPeer, _ bool) error {

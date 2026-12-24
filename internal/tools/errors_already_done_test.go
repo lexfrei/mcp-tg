@@ -101,6 +101,10 @@ func TestAlreadyDone_RefusalStatingThePostconditionIsSuccess(t *testing.T) {
 		tool, code, want string
 	}{
 		{"tg_groups_join", "USER_ALREADY_PARTICIPANT", "Already a member of @grp"},
+		{
+			"tg_groups_join", "INVITE_REQUEST_SENT",
+			"A join request for @grp is pending; an admin of the chat has to approve it",
+		},
 		{"tg_groups_leave", "USER_NOT_PARTICIPANT", "Not a member of @grp"},
 		{"tg_groups_members_add", "USER_ALREADY_PARTICIPANT", "@usr is already a member of @grp"},
 		{"tg_groups_rename", "CHAT_NOT_MODIFIED", `Group @grp already has the title "Same"`},
@@ -153,7 +157,6 @@ func TestAlreadyDone_OtherRefusalsStillFail(t *testing.T) {
 		tool, code string
 	}{
 		{"tg_groups_join", "USER_NOT_PARTICIPANT"},
-		{"tg_groups_join", "INVITE_REQUEST_SENT"},
 		{"tg_groups_leave", "USER_ALREADY_PARTICIPANT"},
 		{"tg_groups_members_add", "USER_NOT_PARTICIPANT"},
 		{"tg_groups_rename", "CHAT_ABOUT_NOT_MODIFIED"},

@@ -293,7 +293,7 @@ func TestMessagesListHandler_TypeFilterStopsAtTheScanCap(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
-	if want := maxTypeFilterScan / telegram.DefaultLimit; mock.getHistoryCalls != want {
+	if want := maxFilterScan / telegram.DefaultLimit; mock.getHistoryCalls != want {
 		t.Errorf("GetHistory calls = %d, want %d", mock.getHistoryCalls, want)
 	}
 
@@ -503,5 +503,64 @@ func TestMessagesListHandler_NextOffsetIDWalksEveryMatch(t *testing.T) {
 	want := []int{12000, 11999, 11998, 11997, 11996, 11995, 11994, 11993, 11992, 11991, 40}
 	if !slices.Equal(ids, want) {
 		t.Errorf("walk returned %v, want %v", ids, want)
+	}
+}
+
+func TestMessagesListHandler_OnlyReplies(t *testing.T) {
+	yes := true
+	elsewhere := telegram.InputPeer{Type: telegram.PeerChannel, ID: 77}
+	build := func(id int) telegram.Message {
+		switch id {
+		case 9:
+			return telegram.Message{Type: "text", ReplyTo: &telegram.ReplyToInfo{MessageID: 8}}
+		case 7:
+			return telegram.Message{Type: "photo", ReplyTo: &telegram.ReplyToInfo{MessageID: 700, FromPeerID: &elsewhere}}
+		case 5:
+			return telegram.Message{Type: telegram.MessageTypeService, ReplyTo: &telegram.ReplyToInfo{MessageID: 4}}
+		case 3:
+			return telegram.Message{Type: telegram.MessageTypeService}
+		default:
+			return telegram.Message{Type: "text", TopicID: 2}
+		}
+	}
+
+	for name, tc := range map[string]struct {
+		params MessagesListParams
+		want   []int
+	}{
+		"alone":               {params: MessagesListParams{OnlyReplies: &yes}, want: []int{9, 7}},
+		"with a type":         {params: MessagesListParams{OnlyReplies: &yes, Type: "photo"}, want: []int{7}},
+		"with service":        {params: MessagesListParams{OnlyReplies: &yes, IncludeService: &yes}, want: []int{9, 7, 5}},
+		"with type service":   {params: MessagesListParams{OnlyReplies: &yes, Type: "service"}, want: []int{5}},
+		"type without filter": {params: MessagesListParams{Type: "service"}, want: []int{5, 3}},
+	} {
+		mock := &mockClient{}
+		chatHistory(mock, 10, build)
+
+		tc.params.Peer = "@x"
+
+		if ids, _ := listAllPages(t, mock, tc.params); !slices.Equal(ids, tc.want) {
+			t.Errorf("%s: messages = %v, want %v", name, ids, tc.want)
+		}
+	}
+}
+
+func TestMessagesListHandler_OnlyRepliesReadsTheThread(t *testing.T) {
+	yes := true
+	topic := 7
+	mock := &mockClient{messages: []telegram.Message{
+		{ID: 9, ReplyTo: &telegram.ReplyToInfo{MessageID: 8}},
+		{ID: 8},
+	}}
+
+	_, res, err := NewMessagesListHandler(mock)(context.Background(), nil, MessagesListParams{
+		Peer: "@x", TopicID: &topic, OnlyReplies: &yes,
+	})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if mock.lastTopicID != topic || len(res.Messages) != 1 || res.Messages[0].ID != 9 {
+		t.Errorf("topic = %d, messages = %+v, want topic 7 and only message 9", mock.lastTopicID, res.Messages)
 	}
 }

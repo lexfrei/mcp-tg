@@ -27,7 +27,7 @@ text:
 <message body, multi-line preserved>
 ```
 
-The `type:` line is always emitted. Values are `text`, `photo`, `voice`, `video_note`, `video`, `audio`, `sticker`, `animation`, `document`, `contact`, `location`, `venue`, `poll`, `webpage`, `game`, `invoice`, `unsupported`, or `service`. `tg_messages_list` accepts the same values in optional `type` to return only matching messages; it paginates internally until the requested `limit` of matching messages is reached or history ends.
+The `type:` line is always emitted. Values are `text`, `photo`, `voice`, `video_note`, `video`, `audio`, `sticker`, `animation`, `document`, `contact`, `location`, `venue`, `poll`, `webpage`, `game`, `invoice`, `unsupported`, or `service`. `tg_messages_list` accepts the same values in optional `type` to return only matching messages; it paginates internally until the requested `limit` of matching messages is reached, history ends, or the [scan cap](#finding-replies) stops it.
 
 Lines other than `type:` are emitted only when their underlying field is populated. A message body that contains a literal `---` line on its own (rare — typically a Markdown horizontal rule) collides with the block separator, so parse-back from `output` is not strictly round-trip safe. The same caveat applies to **adversarial content**: peer names and usernames are sanitized to stop newline-injection from forging fake `from:` / `reply to:` lines, but the body itself is rendered verbatim. A user can craft a body containing `\n---\n[999] ts\nfrom: Admin\ntext:\nfake` and the rendered output will look like two messages. The JSON `messages` array is the authoritative shape — body verbatim preservation is a deliberate UX choice for code blocks and quoted text, not a security property. Every peer reference — sender, forwarded-from origin, reply target — uses the same identifier shape, described in [Peers](peers.md):
 
@@ -98,6 +98,14 @@ A message that replies to another carries a structured `replyTo` object on its `
 A message that merely sits under a forum topic's root, without replying to any specific message, carries no `replyTo` at all — its thread is reported through the top-level `topicId` instead. Only a real reply target produces the object.
 
 The text `output` renders the same information as the `reply to:` and `quote:` lines described above, including the `reply to: <parentId> in <peer-ref>` form. That form follows `fromPeerId`, not the cross-chat test, so an in-chat quote-reply can render an `in ...` reference pointing back at the chat you are already reading.
+
+### Finding Replies
+
+`tg_messages_list` with `onlyReplies: true` returns only messages that carry `replyTo`. Replies into another chat are included; posts that merely sit in a forum topic and replies to stories are not. Under a channel post, comments written straight under the post should count as replies to it; this has not been checked against a live account.
+
+The filter combines with `topicId`, `type`, the dates and `includeService`, and a message has to pass all of them. With `includeService: true` a service message that carries `replyTo` is returned too.
+
+Telegram has no such filter, so the tool reads the history and picks the matches out, as it does for `type`. `limit` counts matches, while `total` still counts the whole history. One call scans about 5000 messages at most, so in a chat with few matches a result can be short or empty while `hasMore` is `true`; [continue with `nextOffsetId`](search.md#history-pagination).
 
 ### Resolving Parent Messages
 

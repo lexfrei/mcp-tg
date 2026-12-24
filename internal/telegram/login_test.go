@@ -549,6 +549,30 @@ func TestLogin_RunUnattendedStopsAtFirstMissingInput(t *testing.T) {
 	}
 }
 
+// A sign-in can go through and lose its answer, so the call after a failed step
+// checks the session before it asks for a code Telegram has already taken.
+func TestLogin_FailedStepChecksTheSessionAgain(t *testing.T) {
+	signedIn := false
+	api := &fakeLoginAPI{
+		status:   func() (*auth.Status, error) { return &auth.Status{Authorized: signedIn}, nil },
+		sendCode: func(string) (tg.AuthSentCodeClass, error) { return sentCode("h1") },
+		signIn: func(string, string, string) (*tg.AuthAuthorization, error) {
+			signedIn = true
+
+			return nil, tgerr.New(500, "SIGN_IN_FAILED")
+		},
+	}
+	login, _ := newTestLogin(api, Credentials{Phone: "+15550100", Code: "12345"})
+
+	_, err := login.Next(t.Context(), "", "")
+	if err == nil {
+		t.Fatal("the failed step must be reported")
+	}
+
+	p, err := login.Next(t.Context(), "", "")
+	mustDone(t, login, p, err)
+}
+
 // Whatever is not the flow's business (a rate limit, a network error) comes
 // back untouched and leaves the state where it was.
 func TestLogin_UnknownErrorLeavesStateAlone(t *testing.T) {

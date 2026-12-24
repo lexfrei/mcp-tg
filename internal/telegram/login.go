@@ -541,7 +541,7 @@ func (login *Login) verifyEmail(ctx context.Context, code string) (*Prompt, erro
 func (login *Login) resendCode(ctx context.Context) (*Prompt, error) {
 	sent, err := login.api.ResendCode(ctx, login.phone, login.codeHash)
 	if err != nil {
-		return nil, errors.Wrap(err, "resending the expired code")
+		return login.stepFailed(errors.Wrap(err, "resending the expired code"), "")
 	}
 
 	prompt, err := login.codeSent(login.phone, sent)
@@ -586,6 +586,9 @@ func (login *Login) stepFailed(err error, reason string, rejections ...string) (
 	case tgerr.Is(err, "PHONE_CODE_EXPIRED", "PHONE_HASH_EXPIRED"):
 		return login.restart("the login expired and has to start over")
 	default:
+		// The step may have gone through and only its answer been lost.
+		login.probed = false
+
 		return nil, err
 	}
 }

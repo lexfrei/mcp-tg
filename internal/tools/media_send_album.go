@@ -58,7 +58,7 @@ func NewMediaSendAlbumHandler(
 				validationErr(pmErr)
 		}
 
-		lintErr := validatePlainText(
+		lintErr := validateTextMarkup(
 			normalizeParseMode(params.ParseMode), deref(params.AllowRawMarkdown), deref(params.Caption))
 		if lintErr != nil {
 			return &mcp.CallToolResult{IsError: true}, MediaSendAlbumResult{},
@@ -137,7 +137,7 @@ func MediaSendAlbumTool() *mcp.Tool {
 			"The optional caption is attached to the FIRST file only — Telegram " +
 			"renders one caption per album, not per item. " +
 			"(caption parseMode is required: 'plain' or 'commonmark')",
-		InputSchema: inputSchemaWithEnum[MediaSendAlbumParams]("parseMode", parseModeEnum()),
+		InputSchema: textInputSchema[MediaSendAlbumParams](),
 		Annotations: writeAnnotations(),
 	}
 }

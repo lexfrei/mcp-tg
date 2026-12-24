@@ -101,7 +101,7 @@ func validateSendParams(params *MessagesSendParams) error {
 		return pmErr
 	}
 
-	return validatePlainText(normalizeParseMode(params.ParseMode), deref(params.AllowRawMarkdown), params.Text)
+	return validateTextMarkup(normalizeParseMode(params.ParseMode), deref(params.AllowRawMarkdown), params.Text)
 }
 
 // defaultNoWebpage is what an omitted noWebpage means. The schema states
@@ -136,7 +136,7 @@ func MessagesSendTool() *mcp.Tool {
 		Description: "Send a text message to a Telegram chat (silent mode, scheduling; " +
 			"parseMode is required: 'plain' or 'commonmark')",
 		InputSchema: withDefault(
-			inputSchemaWithEnum[MessagesSendParams]("parseMode", parseModeEnum()), "noWebpage", defaultNoWebpage),
+			textInputSchema[MessagesSendParams](), "noWebpage", defaultNoWebpage),
 		Annotations: writeAnnotations(),
 	}
 }

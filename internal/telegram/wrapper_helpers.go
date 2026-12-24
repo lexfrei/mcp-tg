@@ -928,15 +928,15 @@ func randIDSet(randIDs ...int64) map[int64]struct{} {
 // a caller following the documented self-correction recipe, who would
 // then re-edit correct text forever while every request in fact landed.
 // The submitted set is the honest answer for the same reason
-// shortSentEntities uses it: Telegram rejects malformed entities
-// outright rather than dropping them, so a successful request applied
-// every entity it carried.
+// shortSentEntities uses it, and with the same exception: Telegram
+// rejects malformed entities outright rather than dropping them, but it
+// does drop a custom emoji — see withoutCustomEmoji.
 func echoOrSubmitted(msg *Message, id int, submitted []tg.MessageEntityClass) *Message {
 	if msg != nil {
 		return msg
 	}
 
-	return &Message{ID: id, Entities: ConvertEntities(submitted)}
+	return &Message{ID: id, Entities: ConvertEntities(withoutCustomEmoji(submitted))}
 }
 
 // shortSentEntities resolves the entity set of an updateShortSentMessage
@@ -968,13 +968,13 @@ func shortSentEntities(upd *tg.UpdateShortSentMessage, submitted []tg.MessageEnt
 	return ConvertEntities(withoutCustomEmoji(submitted))
 }
 
-// withoutCustomEmoji drops the one entity kind the fallback above cannot
-// vouch for. Telegram does not reject a custom emoji it will not apply:
+// withoutCustomEmoji drops the one entity kind a fallback to the submitted
+// set cannot vouch for. Telegram does not reject a custom emoji it will not apply:
 // on a live account one whose placeholder was not a single emoji came
 // back as bare text from a send that succeeded. So an echo that carries
-// no entities says nothing about the custom emoji the request submitted,
-// and counting them would report as applied what the server may have
-// removed.
+// no entities, or cannot be read, says nothing about the custom emoji the
+// request submitted, and counting them would report as applied what the
+// server may have removed.
 func withoutCustomEmoji(entities []tg.MessageEntityClass) []tg.MessageEntityClass {
 	return slices.DeleteFunc(slices.Clone(entities), func(ent tg.MessageEntityClass) bool {
 		_, isCustomEmoji := ent.(*tg.MessageEntityCustomEmoji)

@@ -57,7 +57,7 @@ func NewMessagesSendFileHandler(
 				validationErr(pmErr)
 		}
 
-		lintErr := validatePlainText(
+		lintErr := validateTextMarkup(
 			normalizeParseMode(params.ParseMode), deref(params.AllowRawMarkdown), deref(params.Caption))
 		if lintErr != nil {
 			return &mcp.CallToolResult{IsError: true}, MessagesSendFileResult{},
@@ -136,7 +136,7 @@ func MessagesSendFileTool() *mcp.Tool {
 		Name: "tg_messages_send_file",
 		Description: "Send a file to a Telegram chat " +
 			"(caption parseMode is required: 'plain' or 'commonmark')",
-		InputSchema: inputSchemaWithEnum[MessagesSendFileParams]("parseMode", parseModeEnum()),
+		InputSchema: textInputSchema[MessagesSendFileParams](),
 		Annotations: writeAnnotations(),
 	}
 }

@@ -887,7 +887,7 @@ func (w *Wrapper) EditMessage(
 		// the call or a resend below this layer landed after the first copy
 		// applied. Same contract as tools.alreadyDone, which this package
 		// cannot import.
-		return echoOrSubmitted(nil, msgID, req.Entities), nil
+		return &Message{ID: msgID, Entities: ConvertEntities(req.Entities)}, nil
 	}
 
 	if err != nil {

@@ -185,13 +185,13 @@ func countFormatting(entities []telegram.Entity) int {
 	return count
 }
 
-// validatePlainText rejects markdown-looking text sent with
+// validateTextMarkup rejects markdown-looking text sent with
 // parseMode=plain unless allowRaw overrides. Empty text (a file or
 // album without a caption) always passes. In commonmark mode it rejects
-// markup the parser recognises but cannot turn into an entity — a custom
-// emoji with a malformed id — which would otherwise go out as its
+// markup the parser recognises but cannot turn into an entity, such as a
+// custom emoji with a malformed id, which would otherwise go out as its
 // placeholder alone, with nothing saying why.
-func validatePlainText(mode string, allowRaw bool, text string) error {
+func validateTextMarkup(mode string, allowRaw bool, text string) error {
 	if mode != telegram.ParseModePlain {
 		if allowRaw {
 			return ErrAllowRawMarkdownWithoutPlain

@@ -38,7 +38,10 @@ func serverInstructions(policy *tools.ToolPolicy) string {
 	if slices.ContainsFunc(textTools(), policy.Admits) {
 		text.WriteString("Text tools require parseMode ('plain' or 'commonmark'); results report entitiesParsed, " +
 			"the formatting-entity count of the sent message (auto-detected links and hashtags excluded) — " +
-			"0 after a commonmark send whose text CONTAINED formatting means the markdown did not parse. ")
+			"0 after a commonmark send whose text CONTAINED formatting means the markdown did not parse, " +
+			"unless that formatting was custom emoji: Telegram drops one it does not accept without an error. " +
+			"In commonmark a custom emoji is ![\U0001F916](tg://emoji?id=<document id>), with exactly one emoji " +
+			"between the brackets and never inside a link text. ")
 	}
 
 	text.WriteString("Read-only tools leave the account unchanged")

@@ -175,7 +175,7 @@ In `commonmark` mode a custom emoji is written the way the Bot API's MarkdownV2 
 Deployed ![🤖](tg://emoji?id=5384247740446315685) and done
 ```
 
-The text goes out as `Deployed 🤖 and done` with a `custom_emoji` entity over the `🤖`, and reads back with the same `customEmojiId`. It works wherever text is parsed: `tg_messages_send`, `tg_messages_edit` and the captions of `tg_messages_send_file` and `tg_media_send_album`.
+The text goes out as `Deployed 🤖 and done` with a `custom_emoji` entity over the `🤖`, and reads back with the same id in `customEmojiId`, a decimal string because the id does not fit the numbers of a client that parses JSON numbers as `float64`. It works wherever text is parsed: `tg_messages_send`, `tg_messages_edit` and the captions of `tg_messages_send_file` and `tg_media_send_album`.
 
 The id is the `id` that `tg_stickers_get_set` returns in `stickers` for each entry of a custom emoji pack, which is a sticker set and is read by its short name. `tg_stickers_search` with `type: "custom_emoji"` finds packs by keyword, and `tg_stickers_list_sets` with the same `type` lists the ones this account has installed or, with `source: "featured"`, the ones Telegram features; both return that short name as `name`. The text output shows the same number as `fileID`. The `emoji` next to each id is the one the pack's author assigned to it.
 

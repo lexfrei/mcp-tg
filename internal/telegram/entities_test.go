@@ -1,6 +1,7 @@
 package telegram
 
 import (
+	"encoding/json"
 	"testing"
 
 	"github.com/gotd/td/tg"
@@ -112,8 +113,30 @@ func TestConvertEntities_CustomEmoji(t *testing.T) {
 		t.Errorf("Type = %q, want %q", got[0].Type, EntityTypeCustomEmoji)
 	}
 
-	if got[0].CustomEmojiID != 12345 {
-		t.Errorf("CustomEmojiID = %d, want 12345", got[0].CustomEmojiID)
+	if got[0].CustomEmojiID != "12345" {
+		t.Errorf("CustomEmojiID = %q, want 12345", got[0].CustomEmojiID)
+	}
+}
+
+// Decoding into any parses a JSON number as float64, which is what
+// JavaScript's JSON.parse does as well.
+func TestEntity_CustomEmojiIDSurvivesAFloat64Decoder(t *testing.T) {
+	raw, err := json.Marshal(ConvertEntities([]tg.MessageEntityClass{
+		&tg.MessageEntityCustomEmoji{Length: 2, DocumentID: 5181593617004757506},
+	}))
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+
+	var decoded []map[string]any
+
+	err = json.Unmarshal(raw, &decoded)
+	if err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+
+	if got := decoded[0]["customEmojiId"]; got != "5181593617004757506" {
+		t.Errorf("customEmojiId = %v (%T), want the string 5181593617004757506", got, got)
 	}
 }
 

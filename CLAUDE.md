@@ -356,7 +356,7 @@ The five read tools (`messages_list`, `messages_get`, `messages_context`, `messa
 
 ### Message entities (formatting on read)
 
-`MessageItem` carries an optional `entities` array with the message's formatting spans as read from MTProto `Message.Entities`. Each entry has `type` (Bot API naming: `bold`, `italic`, `code`, `pre`, `text_url`, `url`, `mention`, `hashtag`, etc.), `offset` and `length` in UTF-16 code units, plus optional `url`/`language`/`userId` for types that carry metadata. Plain messages omit the field entirely.
+`MessageItem` carries an optional `entities` array with the message's formatting spans as read from MTProto `Message.Entities`. Each entry has `type` (Bot API naming: `bold`, `italic`, `code`, `pre`, `text_url`, `url`, `mention`, `hashtag`, etc.), `offset` and `length` in UTF-16 code units, plus optional `url`/`language`/`userId`/`customEmojiId` for types that carry metadata. `customEmojiId` is a decimal string, since a document ID needs 63 bits and a `float64` mantissa holds 53; `userId` fits and stays a number. Plain messages omit the field entirely.
 
 ### Parse mode (formatting on write)
 

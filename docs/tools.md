@@ -40,7 +40,7 @@ Every tool that takes a `peer` accepts the identifier formats described in [Peer
 ### Contacts & Users (12)
 
 - `tg_contacts_get` — Get contact info
-- `tg_contacts_search` — Search contacts
+- `tg_contacts_search` — Search contacts; users outside the contact list are left out
 - `tg_users_get` — Get user info
 - `tg_users_get_photos` — Get user profile photos
 - `tg_users_block` — Block or unblock a user

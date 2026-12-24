@@ -1342,20 +1342,26 @@ func extractStickerSets(result tg.MessagesFoundStickerSetsClass) []StickerSet {
 		return nil
 	}
 
-	sets := make([]StickerSet, 0, len(found.Sets))
+	return stickerSetsFromCovered(found.Sets)
+}
 
-	for _, s := range found.Sets {
-		if set, ok := s.(*tg.StickerSetCovered); ok {
-			sets = append(sets, StickerSet{
-				ID:    set.Set.ID,
-				Title: set.Set.Title,
-				Name:  set.Set.ShortName,
-				Count: set.Set.Count,
-			})
-		}
+func stickerSetsFromCovered(covered []tg.StickerSetCoveredClass) []StickerSet {
+	sets := make([]StickerSet, len(covered))
+	for idx, entry := range covered {
+		set := entry.GetSet()
+		sets[idx] = convertStickerSet(&set)
 	}
 
 	return sets
+}
+
+func convertStickerSet(set *tg.StickerSet) StickerSet {
+	return StickerSet{
+		ID:    set.ID,
+		Title: set.Title,
+		Name:  set.ShortName,
+		Count: set.Count,
+	}
 }
 
 func convertStickerSetFull(result *tg.MessagesStickerSet) *StickerSetFull {

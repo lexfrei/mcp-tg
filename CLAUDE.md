@@ -91,7 +91,7 @@ internal/telegram/           Telegram abstraction layer
   markdown_lint.go           LooksLikeMarkdown — plain-mode lint approximating what the parser would transform
   invite_link.go             Invite links: the primary link read from the full chat, plus list, create and revoke
   send_as.go                 send_as identity: GetSendAs, SetDefaultSendAs, peer-cache seeding
-  sticker_sets.go            Sticker set and custom emoji pack listings, custom emoji search
+  sticker_sets.go            Sticker set and custom emoji pack listings, custom emoji search and lookup by ID
   media_extra.go             Voice/video-note sends, media metadata, in-memory image view (ViewMedia), inline bot query/send
   message_utils.go           Message link, read receipts, unpin-all, all drafts, contact cards
   account.go                 Privacy settings (privacyKeys table), profile photo removal, public search, contact list/import, folder order

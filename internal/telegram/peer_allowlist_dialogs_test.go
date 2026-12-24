@@ -2,6 +2,8 @@ package telegram
 
 import (
 	"context"
+	"slices"
+	"strconv"
 	"testing"
 
 	"github.com/gotd/td/bin"
@@ -353,17 +355,17 @@ func TestPeerAllowlist_DialogsEndOnAShortPage(t *testing.T) {
 	}
 }
 
-// A full page whose cursor cannot advance (stuck, or a last dialog without a
-// date) stops the walk without reaching the end of the list, so it must not
-// read as "no more": later listed chats may exist past it.
+// A full page whose cursor cannot advance (stuck, or no dialog on it that is
+// dated or pinned) stops the walk without reaching the end of the list, so it
+// must not read as "no more": later listed chats may exist past it.
 func TestPeerAllowlist_DialogsStalledCursorKeepsHasMore(t *testing.T) {
 	for name, server := range map[string]*dialogServer{
 		"stuck":   {total: 250, stuck: true},
-		"undated": {total: 250, undated: map[int]bool{99: true}},
+		"undated": {total: 250, undated: undatedDialogs(0, 100)},
 	} {
 		result, err := allowlistOverServer(server, "1").GetDialogsResult(context.Background(), DialogOpts{Limit: 100})
-		if err != nil || !result.HasMore {
-			t.Errorf("%s: hasMore = %v, err = %v; want true after a stalled cursor", name, result.HasMore, err)
+		if err != nil || !result.HasMore || result.Next != nil {
+			t.Errorf("%s: hasMore = %v, next = %v, err = %v; want more and no cursor after a stall", name, result.HasMore, result.Next, err)
 		}
 	}
 }
@@ -375,7 +377,7 @@ func TestWrapper_DialogsStalledCursorKeepsHasMore(t *testing.T) {
 		want   bool
 	}{
 		"stuck":   {server: &dialogServer{total: 250, stuck: true}, want: true},
-		"undated": {server: &dialogServer{total: 250, undated: map[int]bool{99: true}}, want: true},
+		"undated": {server: &dialogServer{total: 250, undated: undatedDialogs(100, 200)}, want: true},
 		"ended":   {server: &dialogServer{total: 150}, want: false},
 	} {
 		result, err := newWrapperWithInvoker(tc.server).GetDialogsResult(context.Background(), DialogOpts{Limit: 300})
@@ -387,18 +389,35 @@ func TestWrapper_DialogsStalledCursorKeepsHasMore(t *testing.T) {
 }
 
 // A last dialog without a date gives no usable cursor: a zero offset_date
-// is what the first page is requested with, so the walk stops there.
-func TestPeerAllowlist_DialogsStopOnAnUndatedLastDialog(t *testing.T) {
-	server := &dialogServer{total: 250, undated: map[int]bool{99: true}}
-	list := allowlistOverServer(server, "1")
+// is what the first page is requested with. The listing goes on from a dated
+// dialog before it, or from the first unpinned one when only pinned dialogs
+// are, in one call and with every dialog once.
+func TestDialogPages_ReachPastAnUndatedLastDialog(t *testing.T) {
+	for name, server := range map[string]*dialogServer{
+		"at the page boundary":       {total: 250, undated: undatedDialogs(99, 100)},
+		"several at the boundary":    {total: 250, perDate: 4, undated: undatedDialogs(95, 101)},
+		"right after pinned dialogs": {total: 250, pinned: 99, undated: undatedDialogs(99, 100)},
+		"a page of pinned dialogs":   {total: 250, pinned: 100, undated: undatedDialogs(0, 100)},
+		"at the end of a full page":  {total: 200, undated: undatedDialogs(199, 200)},
+	} {
+		for _, archived := range []bool{false, true} {
+			server.archived = archived
+			last := dialogUserID(server.total - 1)
 
-	_, err := list.GetDialogs(context.Background(), DialogOpts{Limit: 100})
-	if err != nil {
-		t.Fatalf("GetDialogs: %v", err)
-	}
+			result, err := newWrapperWithInvoker(server).GetDialogsResult(t.Context(), DialogOpts{Limit: 1000, Archived: archived})
+			if ids := dialogIDs(result.Dialogs); err != nil || result.HasMore || !slices.Equal(ids, wantDialogIDs(server.total)) {
+				t.Errorf("%s, archived %v: hasMore = %v, err = %v, ids = %v; want the whole list once",
+					name, archived, result.HasMore, err, ids)
+			}
 
-	if len(server.requests) != 1 {
-		t.Errorf("requests = %d, want 1: dialog 99 has no date to page from", len(server.requests))
+			list := allowlistOverServer(server, strconv.FormatInt(last, 10), "77")
+
+			result, err = list.GetDialogsResult(t.Context(), DialogOpts{Limit: 100, Archived: archived})
+			if ids := dialogIDs(result.Dialogs); err != nil || result.HasMore || !slices.Equal(ids, []int64{last}) {
+				t.Errorf("%s, archived %v: hasMore = %v, err = %v, allowed ids = %v; want the last dialog",
+					name, archived, result.HasMore, err, ids)
+			}
+		}
 	}
 }
 

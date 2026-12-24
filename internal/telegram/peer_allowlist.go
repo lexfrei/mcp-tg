@@ -544,10 +544,10 @@ func (list *PeerAllowlist) allSeen(walk *dialogWalk) bool {
 }
 
 // appendAllowedDialogs appends the allowed dialogs of a source page not seen
-// on an earlier one (a server that treats the cursor as inclusive would
-// repeat the boundary dialog), up to the walk's limit. Every allowed dialog
-// is marked seen, kept or not, so the walk knows when the whole list has
-// turned up.
+// on an earlier one (a page after one that ended on undated dialogs repeats
+// them, and a server that treats the cursor as inclusive would repeat the
+// boundary dialog), up to the walk's limit. Every allowed dialog is marked
+// seen, kept or not, so the walk knows when the whole list has turned up.
 func (list *PeerAllowlist) appendAllowedDialogs(ctx context.Context, walk *dialogWalk, dialogs []Dialog) error {
 	allowed, err := filterAllowed(ctx, list, dialogs, func(dialog *Dialog) InputPeer { return dialog.Peer })
 	if err != nil {

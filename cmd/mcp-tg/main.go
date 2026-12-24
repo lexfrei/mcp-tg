@@ -647,7 +647,7 @@ func newGotdLogger(level slog.Level) *zap.Logger {
 
 // mcpDevice is the client identity sent to Telegram in initConnection and shown
 // in the account's Devices list. Without it gotd fills defaults that read as
-// "go1.26.4" (the Go version, as device model) and gotd's own version — this
+// the Go runtime version (as device model) and gotd's own version — this
 // names the client mcp-tg instead. SetDefaults only fills empty fields, so the
 // values set here are preserved and the language codes are filled in.
 func mcpDevice() telegram.DeviceConfig {

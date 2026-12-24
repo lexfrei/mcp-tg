@@ -86,8 +86,9 @@ func TestInputSchemaWithEnum_PatchesOnlyTheNamedProperty(t *testing.T) {
 
 func TestInputSchemaWithEnum_UnknownPropertyPanics(t *testing.T) {
 	defer func() {
-		if recover() == nil {
-			t.Error("expected a panic for an unknown property name")
+		const want = "inputSchemaWithEnum: no property noSuchField"
+		if got := recover(); got != want {
+			t.Errorf("panic = %v, want %q", got, want)
 		}
 	}()
 
@@ -96,8 +97,9 @@ func TestInputSchemaWithEnum_UnknownPropertyPanics(t *testing.T) {
 
 func TestWithDefault_UnknownPropertyPanics(t *testing.T) {
 	defer func() {
-		if recover() == nil {
-			t.Error("expected a panic for an unknown property name")
+		const want = "withDefault: no property noSuchField"
+		if got := recover(); got != want {
+			t.Errorf("panic = %v, want %q", got, want)
 		}
 	}()
 

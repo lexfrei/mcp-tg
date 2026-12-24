@@ -386,7 +386,7 @@ func TestReactionUserItemFieldShape(t *testing.T) {
 }
 
 // TestPeerKindConstantValues pins the wire-string values of the
-// kind labels. Tools across the surface (peerLabel, dialogPeerType,
+// kind labels. Tools across the surface (peerLabel,
 // participantTypeLabel, chats_create, etc.) all source from these
 // constants — a value drift like peerChannel = "broadcast" would
 // silently change every JSON consumer's expected "type" enum.

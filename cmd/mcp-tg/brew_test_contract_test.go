@@ -83,7 +83,7 @@ func TestBrewFormulaContract_NoCredentialsExitsOneWithoutNetwork(t *testing.T) {
 
 	cmd := exec.CommandContext(ctx, os.Args[0],
 		"-test.run=TestBrewFormulaContract_NoCredentialsExitsOneWithoutNetwork")
-	cmd.Env = append(os.Environ(),
+	cmd.Env = append(cleanEnviron(),
 		brewContractHelper+"=1",
 		"TELEGRAM_APP_ID=",
 		"TELEGRAM_APP_HASH=",

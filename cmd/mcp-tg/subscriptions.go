@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/cockroachdb/errors"
+	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/lexfrei/mcp-tg/v2/internal/resources"
@@ -85,6 +86,14 @@ func resolveWatchedPeer(
 	return nil
 }
 
+// fromListen reports whether the SDK made the request for a
+// subscriptions/listen: it builds those without an ID, while a dispatched
+// resources/subscribe or unsubscribe carries its own. No API promises that;
+// TestSDK_OnlyADispatchedSubscribeCarriesAnID pins it.
+func fromListen(id jsonrpc.ID) bool {
+	return !id.IsValid()
+}
+
 // newSubscribeHandler returns the MCP SubscribeHandler: it registers a broker
 // watch on the subscribed chat so later messages there fire a resources/updated
 // notification for the exact URI. A session's first watch also starts the one
@@ -94,7 +103,12 @@ func newSubscribeHandler(
 ) func(context.Context, *mcp.SubscribeRequest) error {
 	return func(ctx context.Context, req *mcp.SubscribeRequest) error {
 		return resolveWatchedPeer(ctx, client, req.Params.URI, func(peer tgclient.InputPeer) {
-			if broker.Watch(req.Session, peer, req.Params.URI) {
+			watch := broker.Watch
+			if fromListen(req.ID) {
+				watch = broker.WatchListen
+			}
+
+			if watch(req.Session, peer, req.Params.URI) {
 				go pruneWhenClosed(broker, req.Session)
 			}
 		})
@@ -114,17 +128,22 @@ func pruneWhenClosed(broker *tgclient.SubscriptionBroker, session *mcp.ServerSes
 
 // newUnsubscribeHandler drops this session's watch on a URI. It needs no client
 // and resolves no peer: the SDK tracks sessions per literal URI, so the broker
-// drops the watch by that same (session, URI). This is deliberately asymmetric
+// goes by that same (session, URI). This is deliberately asymmetric
 // with subscribe — resolving here would add a needless round-trip and, worse, a
 // resolution failure (the username was changed, a transient blip) could return
 // an error before the SDK removes the subscription, leaving the client stuck
 // receiving updates. An unsubscribe for a URI this session never watched (e.g.
-// the bare chat-info resource) is a harmless no-op.
+// the bare chat-info resource) is a harmless no-op. The end of a listen releases
+// that listen's hold only.
 func newUnsubscribeHandler(
 	broker *tgclient.SubscriptionBroker,
 ) func(context.Context, *mcp.UnsubscribeRequest) error {
 	return func(_ context.Context, req *mcp.UnsubscribeRequest) error {
-		broker.Unwatch(req.Session, req.Params.URI)
+		if fromListen(req.ID) {
+			broker.UnwatchListen(req.Session, req.Params.URI)
+		} else {
+			broker.Unwatch(req.Session, req.Params.URI)
+		}
 
 		return nil
 	}

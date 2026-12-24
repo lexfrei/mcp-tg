@@ -345,3 +345,65 @@ func TestLoginAPI_SignInWithEmailSendsNoPhoneCode(t *testing.T) {
 		t.Error("the emailed code must not travel as phone_code")
 	}
 }
+
+func TestLogin_EmailSetupTakesACorrectedAddress(t *testing.T) {
+	api := emailSetupAPI()
+	login := loginAt(t, api, LoginStepEmailSetupCode, "a@exmaple.com")
+
+	p, err := login.Next(t.Context(), LoginStepEmailSetupCode, " a@example.com ")
+	p = mustPrompt(t, p, err, LoginStepEmailSetupCode)
+
+	if !strings.Contains(p.Message, "another address") {
+		t.Errorf("the prompt must offer the correction, got %q", p.Message)
+	}
+
+	if got := api.calls[len(api.calls)-1]; got != "sendEmail:a@example.com@h1" {
+		t.Errorf("last call = %q, want a code sent to the corrected address", got)
+	}
+}
+
+// A refused correction must leave the code step, where the code already sent
+// can still be entered.
+func TestLogin_EmailSetupRejectedCorrectionKeepsTheCodeStep(t *testing.T) {
+	api := emailSetupAPI()
+	login := loginAt(t, api, LoginStepEmailSetupCode, "a@example.com")
+	api.sendEmail = func(string) (*tg.AccountSentEmailCode, error) {
+		return nil, tgerr.New(400, "EMAIL_NOT_ALLOWED")
+	}
+
+	p, err := login.Next(t.Context(), LoginStepEmailSetupCode, "a@example.org")
+	p = mustPrompt(t, p, err, LoginStepEmailSetupCode)
+
+	if !strings.Contains(p.Message, "email address was rejected") {
+		t.Errorf("the prompt must say why, got %q", p.Message)
+	}
+}
+
+// Each accepted correction mails a code, and a client answering by itself
+// would otherwise keep them coming within one call.
+func TestLogin_EmailCorrectionsAreLimited(t *testing.T) {
+	api := emailSetupAPI()
+	login := loginAt(t, api, LoginStepEmailSetupCode, "a@example.com")
+
+	for range maxLoginAttempts {
+		p, err := login.Next(t.Context(), LoginStepEmailSetupCode, "b@example.com")
+		mustPrompt(t, p, err, LoginStepEmailSetupCode)
+	}
+
+	sent := len(api.calls)
+
+	_, err := login.Next(t.Context(), LoginStepEmailSetupCode, "c@example.com")
+	if !errors.Is(err, ErrTooManyLoginAttempts) || len(api.calls) != sent {
+		t.Errorf("err = %v after %v; want ErrTooManyLoginAttempts and no further mail", err, api.calls)
+	}
+
+	// The limit is per flow: the next one corrects again.
+	p, err := login.Next(t.Context(), LoginStepPhone, "+15550100")
+	p = mustPrompt(t, p, err, LoginStepEmail)
+
+	p, err = login.Next(t.Context(), p.Step, "a@example.com")
+	p = mustPrompt(t, p, err, LoginStepEmailSetupCode)
+
+	p, err = login.Next(t.Context(), p.Step, "b@example.com")
+	mustPrompt(t, p, err, LoginStepEmailSetupCode)
+}

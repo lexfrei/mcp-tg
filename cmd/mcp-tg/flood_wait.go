@@ -36,14 +36,14 @@ const maxFloodSleep = 30 * time.Second
 func newFloodWaitMiddleware(logger *slog.Logger) telegram.MiddlewareFunc {
 	return func(next tg.Invoker) telegram.InvokeFunc {
 		return func(ctx context.Context, input bin.Encoder, output bin.Decoder) error {
-			for attempt := range maxFloodRetries {
+			for attempt := 0; ; attempt++ {
 				err := next.Invoke(ctx, input, output)
 				if err == nil {
 					return nil
 				}
 
 				wait, isFlood := tgerr.AsFloodWait(err)
-				if !isFlood || attempt == maxFloodRetries-1 {
+				if !isFlood || attempt >= maxFloodRetries-1 {
 					return err //nolint:wrapcheck // pass-through: middleware must return the original API error.
 				}
 
@@ -70,8 +70,6 @@ func newFloodWaitMiddleware(logger *slog.Logger) telegram.MiddlewareFunc {
 					return ctx.Err()
 				}
 			}
-
-			return nil
 		}
 	}
 }

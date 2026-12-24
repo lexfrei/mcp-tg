@@ -2,6 +2,7 @@ package config_test
 
 import (
 	"os"
+	"slices"
 	"testing"
 
 	"github.com/cockroachdb/errors"
@@ -274,7 +275,6 @@ func TestLoad_InsecureStorageInvalidFails(t *testing.T) {
 func TestLoad_FileRootsUnsetMeansNoRestriction(t *testing.T) {
 	t.Setenv("TELEGRAM_APP_ID", "123")
 	t.Setenv("TELEGRAM_APP_HASH", "test")
-	unsetEnv(t, "TELEGRAM_FILE_ROOTS")
 
 	cfg, err := config.Load()
 	if err != nil {
@@ -347,5 +347,24 @@ func TestLoad_FileRootsRejectsAValueWithNoEntries(t *testing.T) {
 				t.Fatalf("err = %v, want ErrFileRootsEmpty for a set variable with no entries", err)
 			}
 		})
+	}
+}
+
+// A blank after the separator is list punctuation; a blank at the end can be
+// part of a directory name.
+func TestLoad_FileRootsIgnoreLeadingBlanks(t *testing.T) {
+	setValidCredentials(t)
+
+	first, second := t.TempDir(), t.TempDir()+" "
+	t.Setenv("TELEGRAM_FILE_ROOTS", " "+first+string(os.PathListSeparator)+"\t "+second)
+
+	cfg, err := config.Load()
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	want := []string{first, second}
+	if !slices.Equal(cfg.FileRoots, want) {
+		t.Errorf("FileRoots = %q, want %q", cfg.FileRoots, want)
 	}
 }

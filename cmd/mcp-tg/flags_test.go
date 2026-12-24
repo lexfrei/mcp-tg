@@ -139,7 +139,7 @@ func TestVersionFlag_PrintsBuildAndExitsZero(t *testing.T) {
 
 	cmd := exec.CommandContext(ctx, os.Args[0],
 		"-test.run=TestVersionFlag_PrintsBuildAndExitsZero", "--", "--version")
-	cmd.Env = append(os.Environ(),
+	cmd.Env = append(cleanEnviron(),
 		versionHelperEnv+"=1",
 		"TELEGRAM_APP_ID=",
 		"TELEGRAM_APP_HASH=",

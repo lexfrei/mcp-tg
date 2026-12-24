@@ -655,3 +655,51 @@ func TestSubscriptionBroker_ConcurrentAccess(t *testing.T) {
 
 	wg.Wait()
 }
+
+// A listen is one of several holds on a URI; an unsubscribe drops them all, as
+// the SDK's registry does.
+func TestSubscriptionBroker_ListensAreCounted(t *testing.T) {
+	const uri = "tg://chat/42/messages"
+
+	peer := InputPeer{Type: PeerUser, ID: 42}
+
+	for name, tc := range map[string]struct {
+		act  func(*SubscriptionBroker)
+		want int
+	}{
+		"one of two listens ends": {func(b *SubscriptionBroker) {
+			b.WatchListen(sessA, peer, uri)
+			b.WatchListen(sessA, peer, uri)
+			b.UnwatchListen(sessA, uri)
+		}, 1},
+		"the last listen ends": {func(b *SubscriptionBroker) {
+			b.WatchListen(sessA, peer, uri)
+			b.UnwatchListen(sessA, uri)
+		}, 0},
+		"a listen ends beside a subscribe": {func(b *SubscriptionBroker) {
+			b.Watch(sessA, peer, uri)
+			b.WatchListen(sessA, peer, uri)
+			b.UnwatchListen(sessA, uri)
+		}, 1},
+		"an unsubscribe ends the listens": {func(b *SubscriptionBroker) {
+			b.WatchListen(sessA, peer, uri)
+			b.WatchListen(sessA, peer, uri)
+			b.Unwatch(sessA, uri)
+		}, 0},
+		"an unmatched listen end": {func(b *SubscriptionBroker) {
+			b.Watch(sessB, peer, uri)
+			b.UnwatchListen(sessA, uri)
+		}, 1},
+	} {
+		updater := &fakeUpdater{}
+		broker := NewSubscriptionBroker()
+		broker.SetNotifier(updater)
+
+		tc.act(broker)
+		fireMessage(t, broker, newMessageUpdate(&tg.PeerUser{UserID: 42}))
+
+		if got := len(updater.snapshot()); got != tc.want {
+			t.Errorf("%s: %d notifications, want %d", name, got, tc.want)
+		}
+	}
+}

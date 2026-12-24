@@ -9,6 +9,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"github.com/cockroachdb/errors"
 	"github.com/gotd/td/mtproxy"
@@ -159,11 +160,18 @@ func mtproxyHost(server string) (string, error) {
 	}
 
 	_, ipErr := netip.ParseAddr(host)
-	if host == "" || strings.ContainsAny(host, "[]") || (strings.Contains(host, ":") && ipErr != nil) {
+	// A query value is decoded unchecked, so what no host name holds is
+	// refused here rather than at every dial.
+	if host == "" || strings.ContainsAny(host, "[]/@?#") || strings.ContainsFunc(host, isSpaceOrControl) ||
+		(strings.Contains(host, ":") && ipErr != nil) {
 		return "", errors.Wrap(ErrInvalidProxy, "the MTProxy server must be a host name or an IP address")
 	}
 
 	return host, nil
+}
+
+func isSpaceOrControl(r rune) bool {
+	return unicode.IsSpace(r) || unicode.IsControl(r)
 }
 
 // decodeSecret accepts the two spellings MTProxy links use: hex, and the

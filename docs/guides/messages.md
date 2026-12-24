@@ -54,6 +54,8 @@ Deep-links to the original message can be constructed from `forward.channelPost`
 
 A service message records something that happened in the chat: somebody joined, a message was pinned, the title changed, a call ended. It has `type: "service"`, an empty `text`, and a `service` object that says what happened. Who did it is the sender (`fromId`, `fromName`), except for an auto-delete timer with `autoSettingFrom`, which nobody set by hand. In the text `output` the same is worded on a `service:` line, for example `service: added Bob [@bob]`.
 
+On a change of the chat photo, `tg_media_view`, `tg_media_download` and `tg_media_get_info` read the new photo from that message's ID.
+
 `tg_messages_list` leaves service messages out unless `includeService` is `true` or `type` is `"service"`, because in a busy group they would use up the `limit`. `tg_messages_get` and `tg_messages_context` always return them. So do `tg_messages_search` and `tg_messages_search_global` when Telegram's answer contains them. The `chat_photos`, `phone_calls` and `missed_calls` [filters](search.md) ask for them by kind; whether other searches also return them has not been checked against a live account. `tg_messages_wait`, [events](events.md), the chat messages resource and the `reply_to_message` and `summarize_chat` prompts never return them; the `search_and_reply` prompt searches, so it can.
 
 | Field | Meaning |
@@ -66,6 +68,7 @@ A service message records something that happened in the chat: somebody joined, 
 | `closed` / `hidden` | A topic was closed or hidden (`true`), or reopened or shown again (`false`); absent when the edit did not touch it |
 | `outgoing` | This account made the call; absent otherwise |
 | `video` | It was a video call |
+| `active` | This account is in the conference call now; absent otherwise |
 | `reason` | Why a call ended: `missed`, `busy`, `hangup`, `disconnect` or `moved_to_conference` |
 | `duration` | Length of a call in seconds |
 | `period` | New auto-delete timer in seconds; absent when it was turned off |

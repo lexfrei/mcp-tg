@@ -183,6 +183,10 @@ func TestConvertServiceMessage_MapsActions(t *testing.T) {
 			action: conferenceCall(),
 			want:   ServiceAction{Action: ServiceConferenceCall, Reason: "missed", Users: []PeerRef{userRefTo(8)}},
 		},
+		"conference call this account is in": {
+			action: &tg.MessageActionConferenceCall{Active: true},
+			want:   ServiceAction{Action: ServiceConferenceCall, Active: true},
+		},
 		"group call started": {action: groupCallAction(0), want: ServiceAction{Action: ServiceGroupCallStarted}},
 		"group call ended": {
 			action: groupCallAction(60), want: ServiceAction{Action: ServiceGroupCallEnded, Duration: 60},

@@ -1553,7 +1553,7 @@ func isPeer(messagePeer, requested InputPeer) bool {
 	return messagePeer.Type == requested.Type && messagePeer.ID == requested.ID
 }
 
-func firstRawMessage(result tg.MessagesMessagesClass, peer InputPeer) (*tg.Message, error) {
+func firstRawMessage(result tg.MessagesMessagesClass, peer InputPeer) (tg.NotEmptyMessage, error) {
 	var rawMsgs []tg.MessageClass
 
 	switch res := result.(type) {
@@ -1566,21 +1566,39 @@ func firstRawMessage(result tg.MessagesMessagesClass, peer InputPeer) (*tg.Messa
 	}
 
 	for _, raw := range rawMsgs {
-		if msg, ok := raw.(*tg.Message); ok && isPeer(extractPeerID(msg.PeerID), peer) {
+		if msg, ok := raw.AsNotEmpty(); ok && isPeer(extractPeerID(msg.GetPeerID()), peer) {
 			return msg, nil
 		}
 	}
 
-	return nil, errors.New("message not found")
+	return nil, errMessageNotFound
+}
+
+var errMessageNotFound = errors.New("message not found")
+
+// messageMedia is a message's attachment. The new photo of a chat-photo
+// service message counts as one.
+func messageMedia(msg tg.NotEmptyMessage) tg.MessageMediaClass {
+	switch typed := msg.(type) {
+	case *tg.Message:
+		return typed.Media
+	case *tg.MessageService:
+		if edit, ok := typed.Action.(*tg.MessageActionChatEditPhoto); ok {
+			if photo, ok := edit.Photo.(*tg.Photo); ok {
+				media := &tg.MessageMediaPhoto{}
+				media.SetPhoto(photo)
+
+				return media
+			}
+		}
+	}
+
+	return nil
 }
 
 //nolint:gocritic // unnamedResult: names add no clarity for extraction functions.
-func extractMediaLocation(msg *tg.Message) (tg.InputFileLocationClass, string) {
-	if msg == nil || msg.Media == nil {
-		return nil, ""
-	}
-
-	switch media := msg.Media.(type) {
+func extractMediaLocation(attached tg.MessageMediaClass) (tg.InputFileLocationClass, string) {
+	switch media := attached.(type) {
 	case *tg.MessageMediaDocument:
 		return extractDocumentLocation(media)
 	case *tg.MessageMediaPhoto:

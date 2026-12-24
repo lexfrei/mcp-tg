@@ -118,7 +118,7 @@ The tool reads the history and picks the matches out itself, as it does for `typ
 - [Service messages](#service-messages) in the chain are always returned.
 - `topicId`, `type`, `onlyReplies`, `repliesTo`, `offsetId`, `fromDate` and `toDate` select from the history, so a call that combines one of them with `replyChain` is rejected.
 
-Message IDs are numbered per chat. To follow a chain of comments under a channel post, pass the discussion group as `peer`, not the channel.
+A channel and its discussion group number their messages separately. To follow a chain of comments under a channel post, pass the discussion group as `peer`, not the channel.
 
 ### Resolving Parent Messages
 
@@ -140,6 +140,22 @@ The resolver is best-effort. When the parent fetch fails, or the parent is unrea
 **`resolveReplies` enriches the JSON only.** The `output` string is rendered from the batch as originally fetched, so it reads identically whether the flag is on or off: the same `reply to:` line, its `in <peer-ref>` form and any `quote:` line the reply already carried, and never a word of the resolved parent. Callers that need the parent's text must read `messages[].replyToMessage`.
 
 Two consequences follow. Combining `resolveReplies: true` with `format: "text"` does nothing at all: that shape drops the `messages` array the enrichment writes into, so the extra request is skipped rather than wasted — it is not an error, it simply has no effect. And because `tg_messages_search_global`'s `output` is only a `Found N of M` summary line, every reply detail from a global search must be read from the JSON `replyTo`.
+
+## Message IDs of Another Chat
+
+A channel or supergroup numbers its own messages. Private chats and basic groups share one sequence for the whole account, so there an ID belongs to exactly one chat, and passing it with another chat's `peer` is a mistake Telegram does not always catch. Checked on a live account on 2026-12-24 with a private chat as `peer` and the ID of a message in another private chat: Telegram edited that other message, put a reaction on it and returned its reactions; only pinning was refused.
+
+The server therefore checks the ID itself when `peer` is a private chat or a basic group. If it names a message of another chat, the whole call fails with "message is not in this chat" and nothing is sent, changed or uploaded. This covers:
+
+- `tg_messages_edit`, `tg_messages_react` and `tg_messages_get_reactions`, where the live check showed the need
+- `tg_messages_pin`, `tg_messages_get_read_by`, `replyTo` in the send tools and in `tg_drafts_set`, and `topicId` in `tg_topics_edit` and `tg_topics_delete`, where it is a precaution: whether Telegram would act on the other chat's message was not checked, except for pinning in a private chat
+- `tg_messages_delete` and `tg_messages_forward`, described under [Scheduled Messages](#scheduled-messages)
+
+The check costs one extra request per call. A call with a channel or supergroup as `peer`, and a send or draft without `replyTo`, makes no extra request. An ID that names no message at all is passed on, and Telegram answers for it; only `tg_messages_delete` and `tg_messages_forward` leave such IDs out.
+
+`topicId` in `tg_messages_list`, `tg_messages_search` and an [events poll](events.md) costs nothing extra: the messages that come back are checked, and one message of another chat refuses the whole page.
+
+In a private chat with a bot that has topics, the General topic has ID 1, a number the account-wide sequence can also give to a message. If message 1 exists and belongs to another chat, `tg_topics_edit` and `tg_topics_delete` refuse to touch the General topic there.
 
 ## Scheduled Messages
 

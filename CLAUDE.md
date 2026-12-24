@@ -110,6 +110,7 @@ internal/tools/              MCP tool handlers (116 tools)
   new_messages.go            One-page read of what is new in a chat or thread, behind tg_messages_wait and events/poll
   progress.go                Progress notification helper
   result_types.go            Structured JSON result types (DialogItem, MessageItem, etc.)
+  companions.go              Mentions of other tools in descriptions, errors and results, added only for tools the policy admits
   register.go                tools.AddTool wrapper (consults the Registry's policy, records bool fields into the coercer registry, applies the LoginGate) + inputSchemaWithEnum / withDefault for patched input schemas
   policy.go                  ToolPolicy (read-only / allow / deny / account-wide filtering) + Registry
   login_gate.go              LoginGate: runs the login on the first tool call that needs an account, by elicitation or input requests
@@ -137,6 +138,7 @@ internal/testutil/           NoopClient for registration tests
 5. Add noop method in `internal/testutil/noop_client.go`
 6. If the tool reads or changes chats WITHOUT taking a peer the caller names (or reaches one by an invite link or a phone number), add it to `accountWideTools` (`internal/tools/policy.go`) and refuse its client method in `telegram.PeerAllowlist` — otherwise `TELEGRAM_ALLOWED_PEERS` does not scope it (see "Access control")
 7. If the tool takes `parseMode`, add it to `textTools` (`cmd/mcp-tg/instructions.go`); `TestServerInstructions_ExplainParseModeExactlyForTextTools` fails until you do
+8. Write no other tool's name into its description, schema, error texts or output: `TELEGRAM_TOOLS`, `TELEGRAM_DISABLED_TOOLS` or read-only mode can remove that one. Word the text without it, and add the mention in `internal/tools/companions.go`, which writes a name only when the policy admits that tool (`definitionHints` for descriptions and properties, `errorHints` for failures, `addCompanionHint` for result text). `TestToolDefinitions_NameOnlyRegisteredTools` and `TestToolErrors_NameTheCompanionOnlyWhenRegistered` pin the gating, `TestToolDefinitions_NameTheirCompanions` that the full install keeps the guidance, and `TestToolStrings_NameNoTool` reads the string literals
 
 ### Tool annotations
 
@@ -259,7 +261,7 @@ A poll is stateless and does not touch `SubscriptionBroker`: it reads one page o
 
 ### Argument completion
 
-`internal/completions` answers `completion/complete` for a `peer` argument from one cached dialog listing (`listingCache`): a completion fires on every typed character. The listing is what `GetDialogsResult` returned, so the peer allowlist filters it before it is cached. Concurrent misses share one fetch on a context detached from its callers (`TestListing_SharedFetchOutlivesACancelledCaller`), and a failed fetch is not cached. A value is `@username` or the bot-API numeric ID, never the title, which a `peer` argument does not resolve. `TestDocsCompletionNumbers_MatchTheCode` pins the numbers `docs/guides/resources.md` states.
+`internal/completions` answers `completion/complete` for a `peer` argument from one cached dialog listing (`listingCache`): a completion fires on every typed character. One refresh asks for the main list and then the archive, under one timeout, and caches them as one listing, main first, a chat both return kept once; a failed archive pass keeps the main list with `HasMore` set, and is cached like a success. Both are what `GetDialogsResult` returned, so the peer allowlist filters them before they are cached. Concurrent misses share one fetch on a context detached from its callers (`TestListing_SharedFetchOutlivesACancelledCaller`), and a fetch whose main listing failed is not cached. A value is `@username` or the bot-API numeric ID, never the title, which a `peer` argument does not resolve. `TestDocsCompletionNumbers_MatchTheCode` pins the numbers `docs/guides/resources.md` states.
 
 ### Logging and log level
 

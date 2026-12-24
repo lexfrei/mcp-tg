@@ -32,10 +32,13 @@ const (
 var ErrNothingToView = errors.New("message has no photo, image or thumbnail to view")
 
 // ErrViewTooLarge is returned when the image to view exceeds the size limit.
-var ErrViewTooLarge = errors.New("image is larger than the viewing limit; download it with tg_media_download instead")
+var ErrViewTooLarge = errors.New("image is larger than the viewing limit; download it to a file instead")
 
 // ErrNoMedia is returned when a message carries no media at all.
 var ErrNoMedia = errors.New("message has no media")
+
+// ErrNoDownloadableMedia is returned when a message has no file to download.
+var ErrNoDownloadableMedia = errors.New("message has no downloadable media")
 
 // MediaInfo describes a message's media without downloading it.
 type MediaInfo struct {

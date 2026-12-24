@@ -18,7 +18,7 @@ type MessagesSendParams struct {
 	Silent       *bool   `json:"silent,omitempty"       jsonschema:"Send without notification sound"`
 	NoWebpage    *bool   `json:"noWebpage,omitempty"    jsonschema:"Suppress the link preview (default true; pass false for one)"`
 	ScheduleDate *int    `json:"scheduleDate,omitempty" jsonschema:"Unix timestamp to schedule message for later delivery"`
-	SendAs       *string `json:"sendAs,omitempty"       jsonschema:"Post as this channel; see tg_chats_get_send_as. Omit for the chat default"`
+	SendAs       *string `json:"sendAs,omitempty"       jsonschema:"Post as this channel, from the send-as list. Omit for the chat default"`
 
 	// AllowRawMarkdown skips the plain-mode markdown lint.
 	AllowRawMarkdown *bool `json:"allowRawMarkdown,omitempty" jsonschema:"Send markdown-looking characters literally in plain mode"`

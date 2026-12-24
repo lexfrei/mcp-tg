@@ -2,6 +2,7 @@ package completions
 
 import (
 	"context"
+	"slices"
 	"sync"
 	"time"
 
@@ -19,7 +20,7 @@ const (
 	listingFetchTimeout = time.Minute
 )
 
-// listingCache keeps one dialog listing for listingTTL: a completion fires on
+// listingCache keeps the main and archive listings, as one, for listingTTL: a completion fires on
 // every typed character, and a listing costs several requests. It stores only
 // what the client returned, so the client's peer filtering applies to it.
 type listingCache struct {
@@ -77,10 +78,31 @@ func (c *listingCache) fetch(ctx context.Context) (telegram.DialogResult, error)
 		return telegram.DialogResult{}, errors.Wrap(err, "fetching dialogs")
 	}
 
+	// A failed archive listing keeps the main one; HasMore says it is partial.
+	archive, err := tools.GetDialogs(ctx, c.client, telegram.DialogOpts{Limit: listingSize, Archived: true})
+	listing.Dialogs = appendUnlisted(listing.Dialogs, archive.Dialogs)
+	listing.HasMore = listing.HasMore || archive.HasMore || err != nil
+
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
 	c.listing, c.expires = listing, time.Now().Add(listingTTL)
 
 	return listing, nil
+}
+
+// appendUnlisted adds the archived dialogs the main listing did not return. A
+// chat can move between the two requests, and whether the main request leaves
+// the archive out has not been checked against a live account.
+func appendUnlisted(main, archive []telegram.Dialog) []telegram.Dialog {
+	listed := make(map[telegram.InputPeer]bool, len(main))
+	for idx := range main {
+		listed[telegram.InputPeer{Type: main[idx].Peer.Type, ID: main[idx].Peer.ID}] = true
+	}
+
+	unlisted := slices.DeleteFunc(slices.Clone(archive), func(dlg telegram.Dialog) bool {
+		return listed[telegram.InputPeer{Type: dlg.Peer.Type, ID: dlg.Peer.ID}]
+	})
+
+	return slices.Concat(main, unlisted)
 }

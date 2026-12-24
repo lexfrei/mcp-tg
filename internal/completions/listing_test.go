@@ -40,6 +40,10 @@ func (c countingClient) GetDialogsResult(ctx context.Context, opts telegram.Dial
 		return telegram.DialogResult{}, errors.New("unreachable")
 	}
 
+	if opts.Archived {
+		return telegram.DialogResult{}, nil
+	}
+
 	return telegram.DialogResult{Dialogs: dialogsNamed(1)}, nil
 }
 
@@ -59,15 +63,16 @@ func TestListing_CachedForItsTTL(t *testing.T) {
 		time.Sleep(listingTTL - time.Second)
 		fetch()
 
-		if got := client.calls.Load(); got != 1 {
-			t.Errorf("calls within the TTL = %d, want 1", got)
+		// One refresh lists the main chat list and the archive.
+		if got := client.calls.Load(); got != 2 {
+			t.Errorf("calls within the TTL = %d, want 2", got)
 		}
 
 		time.Sleep(time.Second)
 		fetch()
 
-		if got := client.calls.Load(); got != 2 {
-			t.Errorf("calls after the TTL = %d, want 2", got)
+		if got := client.calls.Load(); got != 4 {
+			t.Errorf("calls after the TTL = %d, want 4", got)
 		}
 
 		if got := client.limit.Load(); got != listingSize {
@@ -129,8 +134,9 @@ func TestListing_SharedFetchOutlivesACancelledCaller(t *testing.T) {
 			t.Errorf("waiting caller got %v", err)
 		}
 
-		if got := client.calls.Load(); got != 1 {
-			t.Errorf("calls = %d, want 1", got)
+		// One shared fetch is two listings.
+		if got := client.calls.Load(); got != 2 {
+			t.Errorf("calls = %d, want 2", got)
 		}
 	})
 }

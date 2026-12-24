@@ -17,7 +17,11 @@ type listingClient struct {
 	listing telegram.DialogResult
 }
 
-func (c listingClient) GetDialogsResult(context.Context, telegram.DialogOpts) (telegram.DialogResult, error) {
+func (c listingClient) GetDialogsResult(_ context.Context, opts telegram.DialogOpts) (telegram.DialogResult, error) {
+	if opts.Archived {
+		return telegram.DialogResult{}, nil
+	}
+
 	return c.listing, nil
 }
 
@@ -68,5 +72,17 @@ func TestHandler_HasMore(t *testing.T) {
 				t.Errorf("hasMore = %v, want %v", got.HasMore, tt.want)
 			}
 		})
+	}
+}
+
+func TestHandler_ListingErrorSuggestsNothing(t *testing.T) {
+	client := newCountingClient()
+	client.failures = 1
+
+	result, err := NewHandler(client)(t.Context(), &mcp.CompleteRequest{
+		Params: &mcp.CompleteParams{Argument: mcp.CompleteParamsArgument{Name: "peer", Value: ""}},
+	})
+	if err != nil || len(result.Completion.Values) != 0 {
+		t.Errorf("result = %+v, err = %v; want no values and no error", result, err)
 	}
 }

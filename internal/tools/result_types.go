@@ -112,12 +112,9 @@ type ParticipantItem struct {
 	Username string `json:"username,omitempty"`
 }
 
-// PeerRefItem is the canonical {id, type, name, username} shape used
-// for every peer JSON-rendered across the tool surface — sender,
-// forward-author, participant, dialog, channel/group reference,
-// reactor, contact. Tools that historically used ad-hoc shapes
-// (DialogItem, UserItem, ReactionUserItem, etc.) are converging on
-// this struct so a consumer can treat any peer uniformly.
+// PeerRefItem names ParticipantItem where the peer is not a participant of a
+// message batch: the raw ID next to its kind label. It is not the only shape a
+// peer takes in results.
 type PeerRefItem = ParticipantItem
 
 // InviteLinkItem is one exported chat invite as the tool surface renders it.

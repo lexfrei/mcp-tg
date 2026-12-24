@@ -6,7 +6,7 @@ Every tool that takes a `peer` accepts the identifier formats described in [Peer
 
 ### Messages (21)
 
-- `tg_messages_list` — List messages in a chat
+- `tg_messages_list` — List messages in a chat, only the replies among them, or the reply chain above one message
 - `tg_messages_get` — Get specific messages by ID
 - `tg_messages_context` — Get messages around a specific message
 - `tg_messages_search` — Search messages in a chat (optional topic, sender, kind and date filters)

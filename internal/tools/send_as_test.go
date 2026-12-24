@@ -212,10 +212,14 @@ func TestMessagesSendHandler_RejectsUnresolvableSendAs(t *testing.T) {
 	}
 }
 
+// sendAsListingHint is how an error points at the identity listing without
+// naming a tool the access settings may have removed.
+const sendAsListingHint = "send-as identities"
+
 func TestExplainMTProtoCode_SendAsPeerInvalid(t *testing.T) {
 	got := explainMTProtoCode("rpc error code 400: SEND_AS_PEER_INVALID")
-	if !strings.Contains(got, "tg_chats_get_send_as") {
-		t.Errorf("explanation %q must point at tg_chats_get_send_as", got)
+	if !strings.Contains(got, sendAsListingHint) {
+		t.Errorf("explanation %q must point at the %s", got, sendAsListingHint)
 	}
 }
 
@@ -268,8 +272,8 @@ func TestSendErr_BlamesTheIdentityWhenOneWasRequested(t *testing.T) {
 			t.Errorf("%s: error %q must name sendAs as a suspect", code, err)
 		}
 
-		if !strings.Contains(err.Error(), toolGetSendAs) {
-			t.Errorf("%s: error %q must point at %s", code, err, toolGetSendAs)
+		if !strings.Contains(err.Error(), sendAsListingHint) {
+			t.Errorf("%s: error %q must point at the %s", code, err, sendAsListingHint)
 		}
 	}
 }
@@ -362,8 +366,8 @@ func TestMessagesSendHandler_SurfacesTheIdentityHintOnRejection(t *testing.T) {
 		t.Errorf("error %q must name sendAs as a suspect", err)
 	}
 
-	if !strings.Contains(err.Error(), toolGetSendAs) {
-		t.Errorf("error %q must point at %s", err, toolGetSendAs)
+	if !strings.Contains(err.Error(), sendAsListingHint) {
+		t.Errorf("error %q must point at the %s", err, sendAsListingHint)
 	}
 
 	if result == nil || !result.IsError {

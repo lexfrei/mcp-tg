@@ -68,7 +68,8 @@ func definitionHints() []definitionHint {
 }
 
 // addDefinitionHints writes the mentions into tool before it is registered.
-// Every sendAs property gets the identity listing.
+// Every sendAs property gets the identity listing. A hint from the table
+// panics on a property the tool lacks, like inputSchemaWithEnum.
 func addDefinitionHints[In any](registry *Registry, tool *mcp.Tool) {
 	schema, ok := tool.InputSchema.(*jsonschema.Schema)
 	if !ok {
@@ -91,9 +92,18 @@ func addDefinitionHints[In any](registry *Registry, tool *mcp.Tool) {
 	for _, hint := range hints {
 		if hint.property == "" {
 			tool.Description += registry.Mention(hint.companion, hint.format)
-		} else if property := schema.Properties[hint.property]; property != nil {
+
+			continue
+		}
+
+		property := schema.Properties[hint.property]
+
+		switch {
+		case property != nil:
 			property.Description += registry.Mention(hint.companion, hint.format)
 			tool.InputSchema = schema
+		case hint.tool != nil: // only the sendAs hint names no tool
+			panic("addDefinitionHints: " + tool.Name + " has no property " + hint.property)
 		}
 	}
 }

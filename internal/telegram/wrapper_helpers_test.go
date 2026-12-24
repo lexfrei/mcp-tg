@@ -832,6 +832,20 @@ func TestEchoOrSubmitted_UnreadableEchoReportsSubmitted(t *testing.T) {
 	}
 }
 
+// Telegram drops a custom emoji it will not apply from a request that
+// succeeds, so an echo nobody could read is no evidence that it landed.
+func TestEchoOrSubmitted_UnreadableEchoDoesNotVouchForCustomEmoji(t *testing.T) {
+	submitted := []tg.MessageEntityClass{
+		&tg.MessageEntityBold{Offset: 0, Length: 4},
+		&tg.MessageEntityCustomEmoji{Offset: 5, Length: 2, DocumentID: 7},
+	}
+
+	repaired := echoOrSubmitted(nil, 42, submitted)
+	if len(repaired.Entities) != 1 || repaired.Entities[0].Type != EntityTypeBold {
+		t.Errorf("an unreadable echo must report the bold alone, got %+v", repaired.Entities)
+	}
+}
+
 // TestMessageFromUpdate_IdentifiesOwnMessageByRandomID pins the identity
 // signal MTProto actually gives: the server pairs our random_id with the
 // ID it assigned. An envelope can also carry a message from a completely

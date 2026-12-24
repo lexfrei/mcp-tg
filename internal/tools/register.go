@@ -18,6 +18,19 @@ func parseModeEnum() []any {
 	return []any{telegram.ParseModePlain, telegram.ParseModeCommonMark}
 }
 
+// customEmojiHint is in the schema because an MCP client sees no other
+// account of the spelling: it is this parser's own, not CommonMark.
+const customEmojiHint = ". In commonmark a custom emoji is ![\U0001F916](tg://emoji?id=<document id>): " +
+	"exactly one emoji between the brackets, never inside a link text"
+
+// textInputSchema is the input schema of a tool that takes parseMode.
+func textInputSchema[P any]() *jsonschema.Schema {
+	schema := inputSchemaWithEnum[P]("parseMode", parseModeEnum())
+	schema.Properties["parseMode"].Description += customEmojiHint
+
+	return schema
+}
+
 // inputSchemaWithEnum infers the input schema for P exactly as
 // mcp.AddTool would, then constrains one property to an enum. It
 // panics on a bad property name at registration time — the same

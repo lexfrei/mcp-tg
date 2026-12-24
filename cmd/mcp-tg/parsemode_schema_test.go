@@ -71,6 +71,10 @@ func TestParseModeSchema_RequiredEnumOnTheWire(t *testing.T) {
 		if !slices.Equal(enum, []string{"plain", "commonmark"}) {
 			t.Errorf("%s: parseMode enum = %v, want [plain commonmark]", tool.Name, enum)
 		}
+
+		if about := schema.Properties["parseMode"].Description; !strings.Contains(about, customEmojiSpelling) {
+			t.Errorf("%s: parseMode description does not spell a custom emoji: %q", tool.Name, about)
+		}
 	}
 
 	if found != len(want) {

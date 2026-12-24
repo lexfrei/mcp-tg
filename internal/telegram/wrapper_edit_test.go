@@ -26,7 +26,7 @@ func TestEditMessage_NotModifiedReportsTheSubmittedEntities(t *testing.T) {
 	wrap := NewWrapper(tg.NewClient(refusingInvoker{err: tgerr.New(400, "MESSAGE_NOT_MODIFIED")}))
 	peer := InputPeer{Type: PeerUser, ID: 1, AccessHash: 2}
 
-	msg, err := wrap.EditMessage(context.Background(), peer, 42, "**bold** text", ParseModeCommonMark, true)
+	msg, err := wrap.EditMessage(context.Background(), peer, 42, "**bold** ![\U0001F916](tg://emoji?id=5)", ParseModeCommonMark, true)
 	if err != nil {
 		t.Fatalf("EditMessage: %v, want success", err)
 	}
@@ -35,8 +35,8 @@ func TestEditMessage_NotModifiedReportsTheSubmittedEntities(t *testing.T) {
 		t.Fatalf("msg = %+v, want ID 42", msg)
 	}
 
-	if len(msg.Entities) != 1 || msg.Entities[0].Type != "bold" {
-		t.Errorf("entities = %+v, want the one submitted bold span", msg.Entities)
+	if len(msg.Entities) != 2 || msg.Entities[0].Type != EntityTypeBold || msg.Entities[1].Type != EntityTypeCustomEmoji {
+		t.Errorf("entities = %+v, want the submitted bold span and custom emoji", msg.Entities)
 	}
 }
 

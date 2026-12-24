@@ -1,0 +1,234 @@
+package telegram
+
+import (
+	"errors"
+	"fmt"
+	"math/rand/v2"
+	"slices"
+	"strings"
+	"testing"
+	"unicode/utf16"
+
+	"github.com/gotd/td/tg"
+)
+
+// describeEntities renders each entity as kind[covered text]target, in
+// order of appearance in the text.
+func describeEntities(t *testing.T, plain string, entities []tg.MessageEntityClass) []string {
+	t.Helper()
+
+	units := len(utf16.Encode([]rune(plain)))
+	out := make([]string, 0, len(entities))
+
+	sorted := slices.Clone(entities)
+	slices.SortStableFunc(sorted, func(a, b tg.MessageEntityClass) int { return a.GetOffset() - b.GetOffset() })
+
+	for _, ent := range sorted {
+		if ent.GetOffset() < 0 || ent.GetLength() <= 0 || ent.GetOffset()+ent.GetLength() > units {
+			t.Fatalf("entity %+v lies outside %q", ent, plain)
+		}
+
+		covered := preSlice(plain, ent.GetOffset(), ent.GetLength())
+
+		switch typed := ent.(type) {
+		case *tg.MessageEntityTextURL:
+			out = append(out, fmt.Sprintf("url[%s]%s", covered, typed.URL))
+		case *tg.MessageEntityCustomEmoji:
+			out = append(out, fmt.Sprintf("emoji[%s]%d", covered, typed.DocumentID))
+		case *tg.MessageEntityCode:
+			out = append(out, fmt.Sprintf("code[%s]", covered))
+		case *tg.MessageEntityBold:
+			out = append(out, fmt.Sprintf("bold[%s]", covered))
+		default:
+			out = append(out, fmt.Sprintf("%T[%s]", ent, covered))
+		}
+	}
+
+	return out
+}
+
+func TestParseMarkdown_BracketsPairWithTheirOwnTarget(t *testing.T) {
+	const docs = "url[docs]https://example.com"
+
+	emoji := emojiMarkup(robot, "5")
+
+	cases := []struct {
+		name, input, plain string
+		want               []string
+	}{
+		{"tag before a link", "[INFO] see [docs](https://example.com)", "[INFO] see docs", []string{docs}},
+		{"tag before an emoji", "[INFO] deployed " + emoji + " ok", "[INFO] deployed " + robot + " ok", []string{"emoji[" + robot + "]5"}},
+		{"task list item", "- [ ] todo " + emoji, "- [ ] todo " + robot, []string{"emoji[" + robot + "]5"}},
+		{"unclosed bracket", "a [b and [docs](https://example.com)", "a [b and docs", []string{docs}},
+		{"footnote after a bang", "wow![1] and " + emoji, "wow![1] and " + robot, []string{"emoji[" + robot + "]5"}},
+		{
+			"footnote, line breaks and other markup", "wow![1] and\n\n**b** `c` " + emoji, "wow![1] and\n\nb c " + robot,
+			[]string{"bold[b]", "code[c]", "emoji[" + robot + "]5"},
+		},
+		{"emoji spelling in code", "use ![alt] as `" + emoji + "`", "use ![alt] as " + emoji, []string{"code[" + emoji + "]"}},
+		{"link spelling in code", "[a `](b)` c", "[a ](b) c", []string{"code[](b)]"}},
+		{"code inside the link text", "[a `]` b](https://example.com)", "a `]` b", []string{"url[a `]` b]https://example.com"}},
+		{"unpaired backtick inside the link text", "[it`s](https://example.com)", "it`s", []string{"url[it`s]https://example.com"}},
+		{"nested brackets stay in the link text", "[[1]](https://example.com)", "[1]", []string{"url[[1]]https://example.com"}},
+		{"escaped closing bracket", `[a\]b](https://example.com)`, "a]b", []string{"url[a]b]https://example.com"}},
+		{"escaped opening bracket", `\[INFO] see [docs](https://example.com)`, "[INFO] see docs", []string{docs}},
+		{"escaped bracket inside the link text", `[a\[b](https://example.com)`, "a[b", []string{"url[a[b]https://example.com"}},
+		{"space before the target", "[a] (b) [docs](https://example.com)", "[a] (b) docs", []string{docs}},
+		{"link inside a link", "[a [docs](https://example.com) b](https://example.org)", "[a docs b](https://example.org)", []string{docs}},
+		{"unclosed target", "[a](b [c", "[a](b [c", nil},
+		{"bracket at the end", "[a]", "[a]", nil},
+		{
+			"closing bracket inside an autolink", "[see <https://example.com/?q=](x)>", "[see https://example.com/?q=](x)",
+			[]string{"url[https://example.com/?q=](x)]https://example.com/?q=](x)"},
+		},
+		{"link over several lines", "[a\nb](https://example.com)", "a\nb", []string{"url[a\nb]https://example.com"}},
+	}
+
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			plain, entities := ParseMarkdown(test.input)
+			if plain != test.plain {
+				t.Errorf("plain = %q, want %q", plain, test.plain)
+			}
+
+			if got := describeEntities(t, plain, entities); !slices.Equal(got, test.want) {
+				t.Errorf("entities = %q, want %q", got, test.want)
+			}
+
+			err := ValidateMarkdown(test.input)
+			if err != nil {
+				t.Errorf("ValidateMarkdown = %v, want nil", err)
+			}
+		})
+	}
+}
+
+func TestValidateMarkdown_IgnoresABadEmojiSpellingInCode(t *testing.T) {
+	err := ValidateMarkdown("use ![alt] as `![x](tg://emoji?id=N)` ok")
+	if err != nil {
+		t.Errorf("ValidateMarkdown = %v, want nil", err)
+	}
+}
+
+// ParseMarkdown cannot fail, so on that path the emoji survives and the
+// link does not.
+func TestCustomEmojiInsideALinkIsRefused(t *testing.T) {
+	emoji := emojiMarkup(robot, "5")
+
+	for _, input := range []string{
+		"[" + emoji + "](https://example.com)",
+		"[hi " + emoji + " there](https://example.com)",
+		"[**hi " + emoji + "**](https://example.com)",
+		"**[hi " + emoji + "](https://example.com)**",
+		"[[1] " + emoji + "](https://example.com)",
+		"[a [b " + emoji + "](https://example.org) c](https://example.com)",
+		"[" + emojiMarkup(robot, "x") + "](https://example.com)",
+		"![" + emoji + "](https://example.com/a.png)",
+		"![a " + emoji + "](tg://emoji?id=6)",
+		"[" + emojiMarkup(robot, "]") + " a](https://example.com)",
+	} {
+		err := ValidateMarkdown(input)
+		if !errors.Is(err, ErrCustomEmojiInLink) {
+			t.Errorf("ValidateMarkdown(%q) = %v, want ErrCustomEmojiInLink", input, err)
+		}
+	}
+
+	plain, entities := ParseMarkdown("[" + emoji + "](https://example.com)")
+	if want := "[" + robot + "](https://example.com)"; plain != want {
+		t.Errorf("plain = %q, want %q", plain, want)
+	}
+
+	if got := describeEntities(t, plain, entities); !slices.Equal(got, []string{"emoji[" + robot + "]5"}) {
+		t.Errorf("entities = %q, want the emoji alone", got)
+	}
+}
+
+func TestCustomEmojiNextToALinkIsAccepted(t *testing.T) {
+	emoji := emojiMarkup(robot, "5")
+
+	for _, input := range []string{
+		emoji + "[docs](https://example.com)",
+		"[docs](https://example.com)" + emoji,
+		"[INFO " + emoji + " [docs](https://example.com)",
+		"[INFO " + emoji + "] [docs](https://example.com)",
+		"[`" + emoji + "`](https://example.com)",
+		"[a [b](tg://emoji?id=5)](https://example.com)",
+		`[a \![b](tg://emoji?id=5)](https://example.com)`,
+	} {
+		err := ValidateMarkdown(input)
+		if err != nil {
+			t.Errorf("ValidateMarkdown(%q) = %v, want nil", input, err)
+		}
+	}
+}
+
+// Random text built from pieces whose rendering is known one by one: the
+// result must be the concatenation, and every entity must cover exactly
+// the text it was written over. Brackets that open nothing are mixed in
+// on purpose, and so is every rune width.
+func TestParseMarkdown_RandomTextKeepsEveryEntityOnItsText(t *testing.T) {
+	type piece struct {
+		source, plain string
+		entity        string
+	}
+
+	family := "\U0001F469\u200D\U0001F469\u200D\U0001F467"
+	flag := "\U0001F1E8\U0001F1FF"
+	keycap := "1\uFE0F\u20E3"
+
+	pieces := []piece{
+		{"[INFO] ", "[INFO] ", ""},
+		{"[ ] ", "[ ] ", ""},
+		{"![1] ", "![1] ", ""},
+		{"[", "[", ""},
+		{"![", "![", ""},
+		{"] ", "] ", ""},
+		{`\[`, "[", ""},
+		{`\]`, "]", ""},
+		{`\*`, "*", ""},
+		{`\` + robot, robot, ""},
+		{"\n", "\n", ""},
+		{"e\u0301", "e\u0301", ""},
+		{family, family, ""},
+		{"(x) ", "(x) ", ""},
+		{"`a](b)`", "a](b)", "code[a](b)]"},
+		{"`c\\d" + robot + "[`", "c\\d" + robot + "[", "code[c\\d" + robot + "[]"},
+		{"[docs](https://example.com)", "docs", "url[docs]https://example.com"},
+		{"[[1] " + family + "](https://example.com)", "[1] " + family, "url[[1] " + family + "]https://example.com"},
+		{"[`]`" + robot + `\]` + "](https://example.com)", "`]`" + robot + "]", "url[`]`" + robot + "]]https://example.com"},
+		{"**b [x] " + robot + "** ", "b [x] " + robot + " ", "bold[b [x] " + robot + "]"},
+		{emojiMarkup(robot, "1"), robot, "emoji[" + robot + "]1"},
+		{emojiMarkup(star, "2"), star, "emoji[" + star + "]2"},
+		{emojiMarkup(family, "3"), family, "emoji[" + family + "]3"},
+		{emojiMarkup(flag, "4"), flag, "emoji[" + flag + "]4"},
+		{emojiMarkup(keycap, "5"), keycap, "emoji[" + keycap + "]5"},
+	}
+
+	rng := rand.New(rand.NewPCG(1, 2))
+
+	for range 50000 {
+		var source, plain strings.Builder
+
+		var want []string
+
+		for range 1 + rng.IntN(10) {
+			next := pieces[rng.IntN(len(pieces))]
+
+			source.WriteString(next.source)
+			plain.WriteString(next.plain)
+
+			if next.entity != "" {
+				want = append(want, next.entity)
+			}
+		}
+
+		got, entities := ParseMarkdown(source.String())
+		if got != plain.String() {
+			t.Fatalf("%q: plain = %q, want %q", source.String(), got, plain.String())
+		}
+
+		if described := describeEntities(t, got, entities); !slices.Equal(described, want) {
+			t.Fatalf("%q: entities = %q, want %q", source.String(), described, want)
+		}
+	}
+}

@@ -99,10 +99,10 @@ func TestMediaSendAlbumHandler_EmptyCaptionSkipsLint(t *testing.T) {
 	}
 }
 
-// TestValidatePlainText_Matrix covers the (mode x allowRaw x text) grid
+// TestValidateTextMarkup_Matrix covers the (mode x allowRaw x text) grid
 // at the single point where the rule lives, instead of relying on the
 // per-tool handler tests to cover it by accident.
-func TestValidatePlainText_Matrix(t *testing.T) {
+func TestValidateTextMarkup_Matrix(t *testing.T) {
 	cases := []struct {
 		name     string
 		mode     string
@@ -123,7 +123,7 @@ func TestValidatePlainText_Matrix(t *testing.T) {
 	}
 
 	for _, tc := range cases {
-		got := validatePlainText(tc.mode, tc.allowRaw, tc.text)
+		got := validateTextMarkup(tc.mode, tc.allowRaw, tc.text)
 		if !errors.Is(got, tc.want) {
 			t.Errorf("%s: got %v, want %v", tc.name, got, tc.want)
 		}

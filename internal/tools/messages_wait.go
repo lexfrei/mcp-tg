@@ -3,6 +3,7 @@ package tools
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/cockroachdb/errors"
@@ -346,7 +347,9 @@ func buildMessagesWaitResult(page *NewMessagePage, service bool) MessagesWaitRes
 
 func (r *MessagesWaitResult) addCompanionHint(registry *Registry) {
 	if r.Truncated {
-		r.Output = registry.Mention(MessagesListTool, "%s reads the history.\n") + r.Output
+		// The first line is the sentence about the unread messages.
+		paging, rest, _ := strings.Cut(r.Output, "\n")
+		r.Output = paging + "\n" + registry.Mention(MessagesListTool, "%s reads the history.\n") + rest
 	}
 }
 

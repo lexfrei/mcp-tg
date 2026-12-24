@@ -1521,21 +1521,35 @@ func (w *Wrapper) AddGroupMember(ctx context.Context, group, user InputPeer) err
 	}
 
 	if group.Type == PeerChannel {
-		_, err = w.api.ChannelsInviteToChannel(ctx, &tg.ChannelsInviteToChannelRequest{
+		result, inviteErr := w.api.ChannelsInviteToChannel(ctx, &tg.ChannelsInviteToChannelRequest{
 			Channel: InputChannelFromPeer(group),
 			Users:   []tg.InputUserClass{member},
 		})
 
-		return errors.Wrap(err, "adding channel member")
+		return invited(result, inviteErr, "adding channel member")
 	}
 
-	_, err = w.api.MessagesAddChatUser(ctx, &tg.MessagesAddChatUserRequest{
+	result, err := w.api.MessagesAddChatUser(ctx, &tg.MessagesAddChatUserRequest{
 		ChatID:   group.ID,
 		UserID:   member,
 		FwdLimit: defaultLimit,
 	})
 
-	return errors.Wrap(err, "adding chat member")
+	return invited(result, err, "adding chat member")
+}
+
+// ErrNotInvited is returned when Telegram accepts the request to add a user
+// but leaves the user out.
+var ErrNotInvited = errors.New(
+	"the user was not added, usually because of their privacy settings or a Premium requirement")
+
+// invited is the outcome of a request that adds a single user.
+func invited(result *tg.MessagesInvitedUsers, err error, operation string) error {
+	if err == nil && len(result.MissingInvitees) > 0 {
+		err = ErrNotInvited
+	}
+
+	return errors.Wrap(err, operation)
 }
 
 // RemoveGroupMember removes a user from a group.

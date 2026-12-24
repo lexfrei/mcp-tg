@@ -15,7 +15,7 @@ import (
 var ErrNoPrimaryInviteLink = errors.New(
 	"no primary invite link is visible for this chat; Telegram shows it only to " +
 		"administrators with the invite-users right. If you hold that right, the chat " +
-		"simply has none, and tg_groups_invite_link_create makes one",
+		"simply has none, and creating an invite link makes one",
 )
 
 // ErrInviteLinkIsJoinRequestOnly is returned for chatInvitePublicJoinRequests,
@@ -25,7 +25,7 @@ var ErrNoPrimaryInviteLink = errors.New(
 // sends them down a dead end.
 var ErrInviteLinkIsJoinRequestOnly = errors.New(
 	"this chat's primary invite is a public join-request queue, which carries no link — " +
-		"call tg_groups_invite_link_create for a link of your own",
+		"create an additional link of your own",
 )
 
 // exportedInviteHolder is the half of tg.ChatFullClass that carries the primary

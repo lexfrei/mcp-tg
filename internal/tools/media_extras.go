@@ -23,7 +23,7 @@ const outputSent = "Sent"
 var ErrBotRequired = errors.New("bot is required")
 
 // ErrQueryIDRequired is returned when an inline send has no query ID.
-var ErrQueryIDRequired = errors.New("queryId is required: pass the one tg_inline_query returned")
+var ErrQueryIDRequired = errors.New("queryId is required: pass the one the inline query returned")
 
 // ErrResultIDRequired is returned when an inline send has no result ID.
 var ErrResultIDRequired = errors.New("resultId is required")
@@ -37,7 +37,7 @@ type MediaSendVoiceParams struct {
 	TopicID   *int    `json:"topicId,omitempty"   jsonschema:"Forum topic ID to send into"`
 	ReplyTo   *int    `json:"replyTo,omitempty"   jsonschema:"Message ID to reply to"`
 	Silent    *bool   `json:"silent,omitempty"    jsonschema:"Send without notification sound"`
-	SendAs    *string `json:"sendAs,omitempty"    jsonschema:"Post as this channel; see tg_chats_get_send_as. Omit for the chat default"`
+	SendAs    *string `json:"sendAs,omitempty"    jsonschema:"Post as this channel, from the send-as list. Omit for the chat default"`
 }
 
 // MediaSendVoiceResult is the output of the tg_media_send_voice tool.
@@ -340,7 +340,7 @@ func InlineQueryTool() *mcp.Tool {
 	return &mcp.Tool{
 		Name: "tg_inline_query",
 		Description: "Ask a Telegram inline bot (@gif, @vid, @wiki, @pic, ...) for results to send to a chat; " +
-			"send one with tg_inline_send",
+			"each result is sent by its queryId and result ID",
 		Annotations: readOnlyAnnotations(),
 	}
 }
@@ -369,13 +369,13 @@ func formatInlineResults(results *telegram.InlineResults) string {
 
 // InlineSendParams defines the parameters for the tg_inline_send tool.
 type InlineSendParams struct {
-	Peer     string  `json:"peer"              jsonschema:"The chat the tg_inline_query was made for"`
-	QueryID  string  `json:"queryId"           jsonschema:"queryId returned by tg_inline_query, as given"`
+	Peer     string  `json:"peer"              jsonschema:"The chat the inline query was made for"`
+	QueryID  string  `json:"queryId"           jsonschema:"queryId returned by the inline query, as given"`
 	ResultID string  `json:"resultId"          jsonschema:"id of the result to send"`
 	TopicID  *int    `json:"topicId,omitempty" jsonschema:"Forum topic ID to send into"`
 	ReplyTo  *int    `json:"replyTo,omitempty" jsonschema:"Message ID to reply to"`
 	Silent   *bool   `json:"silent,omitempty"  jsonschema:"Send without notification sound"`
-	SendAs   *string `json:"sendAs,omitempty"  jsonschema:"Post as this channel; see tg_chats_get_send_as. Omit for the chat default"`
+	SendAs   *string `json:"sendAs,omitempty"  jsonschema:"Post as this channel, from the send-as list. Omit for the chat default"`
 }
 
 // InlineSendResult is the output of the tg_inline_send tool.
@@ -444,7 +444,7 @@ func validateInlineSend(params *InlineSendParams) (int64, error) {
 func InlineSendTool() *mcp.Tool {
 	return &mcp.Tool{
 		Name:        "tg_inline_send",
-		Description: "Send one result of a tg_inline_query (a GIF, video, article, ...) to the chat it was made for",
+		Description: "Send one result of an inline query (a GIF, video, article, ...) to the chat it was made for",
 		Annotations: writeAnnotations(),
 	}
 }

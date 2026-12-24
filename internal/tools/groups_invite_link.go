@@ -206,7 +206,7 @@ func GroupsInviteLinkCreateTool() *mcp.Tool {
 	return &mcp.Tool{
 		Name: "tg_groups_invite_link_create",
 		Description: "Create an ADDITIONAL invite link for a chat. It does not touch the chat's " +
-			"primary link, which tg_groups_invite_link_get reads",
+			"primary link",
 		Annotations: writeAnnotations(),
 	}
 }

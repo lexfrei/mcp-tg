@@ -81,7 +81,7 @@ var ErrTitleRequired = errors.New("title is required")
 
 // ErrChannelWithUsers is returned when userPeers are given for a channel.
 var ErrChannelWithUsers = errors.New("userPeers cannot be used with isChannel: " +
-	"a channel is created without members, add them afterwards with tg_groups_members_add")
+	"a channel is created without members, add them afterwards as group members")
 
 // ErrGroupRequired is returned when a group parameter is missing.
 var ErrGroupRequired = errors.New("group is required")
@@ -118,7 +118,7 @@ var ErrStickerFileIDRequired = errors.New("sticker file ID is required")
 // that parses JSON numbers as float64 cannot hold the 63 bits a sticker
 // document id needs.
 var ErrInvalidStickerFileID = errors.New(
-	"sticker file ID must be a decimal integer string, as printed by tg_stickers_get_set",
+	"sticker file ID must be a decimal integer string, as printed in the sticker set listing",
 )
 
 // ErrEmojiRequired is returned when an emoji parameter is missing.
@@ -142,6 +142,9 @@ var ErrTooManyIDs = errors.New("too many IDs (max 100)")
 // ErrUserPeerRequired is returned when a user peer is needed but another type was provided.
 var ErrUserPeerRequired = errors.New("this operation requires a user peer, not a group or channel")
 
+// errSendAsRejected marks a send Telegram refused for its identity.
+var errSendAsRejected = errors.New("send-as identity rejected")
+
 // ErrSendAsUnresolved is returned when a sendAs reference names an
 // identity whose access hash is unknown — usually a channel, since your
 // own account always resolves. A bare numeric ID resolves to an access
@@ -149,7 +152,7 @@ var ErrUserPeerRequired = errors.New("this operation requires a user peer, not a
 // PEER_ID_INVALID that reads as a problem with the destination instead.
 var ErrSendAsUnresolved = errors.New(
 	"sendAs identity has no known access hash; pass @username, " +
-		"or call tg_chats_get_send_as on the destination first",
+		"or list the send-as identities of the destination first",
 )
 
 // ErrInvalidSlowmode is returned when seconds is not an allowed Telegram slowmode value.
@@ -242,7 +245,7 @@ var ErrSearchCriteriaRequired = errors.New("query, filter or from is required")
 // error. Sending it on would fail with a server error naming neither the
 // parameter nor the remedy.
 var ErrFromUnresolved = errors.New(
-	"from resolved without an access hash; pass @username, or look the peer up via tg_dialogs_list first",
+	"from resolved without an access hash; pass @username, or find the peer in the dialog list first",
 )
 
 // ErrPartialCursor is returned when only part of the global search
@@ -301,8 +304,15 @@ func telegramErr(msg string, err error) error {
 		return validationErr(err)
 	}
 
+	failure := errors.Mark(errors.Wrap(wrapTelegramError(err), msg), ErrTelegram)
+
+	// Telegram can refuse a chat's saved identity on a call that named none.
+	if strings.Contains(err.Error(), "SEND_AS_PEER_INVALID") {
+		failure = errors.Mark(failure, errSendAsRejected)
+	}
+
 	//nolint:wrapcheck // Mark adds a sentinel category on top of Wrap which provides context.
-	return errors.Mark(errors.Wrap(wrapTelegramError(err), msg), ErrTelegram)
+	return failure
 }
 
 // alreadyDone reports whether err is one of codes: refusals stating that the
@@ -325,8 +335,9 @@ func alreadyDone(err error, codes ...string) bool {
 // server rarely reaches for it.
 func sendErr(msg string, err error, sendAs *telegram.InputPeer) error {
 	if sendAs != nil && rejectsIdentity(err) {
-		return telegramErr(msg+"; the sendAs identity may be the cause, call "+
-			toolGetSendAs+" on the destination for the allowed ones", err)
+		//nolint:wrapcheck // Mark adds a sentinel category; telegramErr already wrapped.
+		return errors.Mark(telegramErr(msg+"; the sendAs identity may be the cause, "+
+			"list the send-as identities of the destination for the allowed ones", err), errSendAsRejected)
 	}
 
 	return telegramErr(msg, err)
@@ -386,7 +397,7 @@ func explainMTProtoCode(raw string) string {
 		return "the chat has slow mode enabled and this account must wait before sending"
 	case strings.Contains(raw, "SEND_AS_PEER_INVALID"):
 		return "this account cannot post as the requested identity here; " +
-			"call tg_chats_get_send_as on the destination for the allowed ones"
+			"list the send-as identities of the destination for the allowed ones"
 	default:
 		return ""
 	}

@@ -27,12 +27,6 @@ type SendAsItem struct {
 	PremiumRequired bool   `json:"premiumRequired,omitempty"`
 }
 
-// Tool names, referenced from each other's descriptions.
-const (
-	toolGetSendAs = "tg_chats_get_send_as"
-	toolSetSendAs = "tg_chats_set_send_as"
-)
-
 // ChatsGetSendAsResult is the output of the tg_chats_get_send_as tool.
 type ChatsGetSendAsResult struct {
 	Count      int          `json:"count"`
@@ -128,9 +122,9 @@ func formatSendAsOptions(options []telegram.SendAsOption) string {
 // ChatsGetSendAsTool returns the MCP tool definition for tg_chats_get_send_as.
 func ChatsGetSendAsTool() *mcp.Tool {
 	return &mcp.Tool{
-		Name: toolGetSendAs,
+		Name: "tg_chats_get_send_as",
 		Description: "List the identities this account may post under in a supergroup or channel. " +
-			"Pass one back as the sendAs argument of a send tool, or to " + toolSetSendAs + ".",
+			"Pass one back as the sendAs argument of a send, or as the chat default.",
 		Annotations: readOnlyAnnotations(),
 	}
 }

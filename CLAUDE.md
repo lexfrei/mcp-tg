@@ -109,6 +109,7 @@ internal/tools/              MCP tool handlers (113 tools)
   new_messages.go            One-page read of what is new in a chat or thread, behind tg_messages_wait and events/poll
   progress.go                Progress notification helper
   result_types.go            Structured JSON result types (DialogItem, MessageItem, etc.)
+  companions.go              Mentions of other tools in descriptions, errors and results, added only for tools the policy admits
   register.go                tools.AddTool wrapper (consults the Registry's policy, records bool fields into the coercer registry, applies the LoginGate) + inputSchemaWithEnum / withDefault for patched input schemas
   policy.go                  ToolPolicy (read-only / allow / deny / account-wide filtering) + Registry
   login_gate.go              LoginGate: runs the login on the first tool call that needs an account, by elicitation or input requests
@@ -136,6 +137,7 @@ internal/testutil/           NoopClient for registration tests
 5. Add noop method in `internal/testutil/noop_client.go`
 6. If the tool reads or changes chats WITHOUT taking a peer the caller names (or reaches one by an invite link or a phone number), add it to `accountWideTools` (`internal/tools/policy.go`) and refuse its client method in `telegram.PeerAllowlist` — otherwise `TELEGRAM_ALLOWED_PEERS` does not scope it (see "Access control")
 7. If the tool takes `parseMode`, add it to `textTools` (`cmd/mcp-tg/instructions.go`); `TestServerInstructions_ExplainParseModeExactlyForTextTools` fails until you do
+8. Write no other tool's name into its description, schema, error texts or output: `TELEGRAM_TOOLS`, `TELEGRAM_DISABLED_TOOLS` or read-only mode can remove that one. Word the text without it, and add the mention in `internal/tools/companions.go`, which writes a name only when the policy admits that tool (`definitionHints` for descriptions and properties, `errorHints` for failures, `addCompanionHint` for result text). `TestToolDefinitions_NameOnlyRegisteredTools` and `TestToolErrors_NameTheCompanionOnlyWhenRegistered` pin the gating, `TestToolDefinitions_NameTheirCompanions` that the full install keeps the guidance, and `TestToolStrings_NameNoTool` reads the string literals
 
 ### Tool annotations
 

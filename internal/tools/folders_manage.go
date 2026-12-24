@@ -139,7 +139,7 @@ func FoldersEditTool() *mcp.Tool {
 	return &mcp.Tool{
 		Name: "tg_folders_edit",
 		Description: "Edit a Telegram chat folder's title and chats; its chat-kind rules, excluded chats and emoticon are kept. " +
-			"peers replaces the whole chat list, the same list tg_folders_list returns in peers: " +
+			"peers replaces the whole chat list, the same list the folder listing returns in peers: " +
 			"a pinned chat stays pinned while it is listed, and a chat left out, pinned or not, is removed",
 		Annotations: idempotentAnnotations(),
 	}

@@ -176,7 +176,7 @@ func PollsGetTool() *mcp.Tool {
 type PollsVoteParams struct {
 	Peer      string `json:"peer"      jsonschema:"@username, t.me/ link, or numeric ID"`
 	MessageID int    `json:"messageId" jsonschema:"ID of the message carrying the poll"`
-	Options   []int  `json:"options"   jsonschema:"Zero-based option indexes from tg_polls_get; an explicit [] retracts the vote"`
+	Options   []int  `json:"options"   jsonschema:"Zero-based option indexes in poll order; an explicit [] retracts the vote"`
 }
 
 // PollsVoteResult is the output of the tg_polls_vote tool.

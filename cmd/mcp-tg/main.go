@@ -335,7 +335,7 @@ func buildServer(
 	resources.Register(server, client)
 	prompts.Register(server, client)
 
-	err := events.Register(server, client)
+	err := events.Register(server, client, registry)
 	if err != nil {
 		return nil, errors.Wrap(err, "registering events")
 	}

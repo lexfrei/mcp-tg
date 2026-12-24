@@ -171,10 +171,15 @@ Custom emoji are a Telegram Premium feature, apart from those a pack offers to e
 
 Reactions spell a custom emoji differently, as `custom:<document_id>` — see [Reactions](reactions.md).
 
+### Links
+
+The target of a `[text](url)` link may contain parentheses as long as they balance: `[docs](https://example.com/x_(y))` links to `https://example.com/x_(y)`. A single one is written with a backslash, `\(` or `\)`, and any other punctuation in the target can be escaped the same way.
+
 ## Markdown — Known Limitations
 
-The CommonMark subset supported via `parseMode: "commonmark"` covers most everyday formatting, but a handful of CommonMark spec features are intentionally not implemented. Each is captured as a commented-out test in `internal/telegram/markdown_audit_test.go` ready to be unblocked when work begins.
+The CommonMark subset supported via `parseMode: "commonmark"` covers most everyday formatting, but a handful of CommonMark spec features are intentionally not implemented. Each but the last, which is deliberate, is captured as a commented-out test in `internal/telegram/markdown_audit_test.go` ready to be unblocked when work begins.
 
 - **Nested blockquotes** (`> > x`). The inner `>` is treated as literal content of the outer blockquote rather than producing a nested level. Telegram renders any depth of `>` as a single quote bar visually, so the practical loss is minor.
 - **Nested emphasis** (`**bold *italic***`). The inner italic is dropped and its asterisks are kept as literal characters. The other way round, `*a **b***` comes out as two italics, `a` and `b`, with `**` left after them. Implementing the full delimiter-run algorithm from CommonMark §6.4 would be a rewrite of the inline parser.
 - **Hard line breaks via two trailing spaces or `\`** (CommonMark §6.7). Telegram has no break entity; a plain `\n` already renders as a line break. Stripping the trailing whitespace would be silent data corruption when the user did not intend a hard break, so the parser passes both forms through unchanged.
+- **Unbalanced parentheses in a link target** (`[a](https://example.com/x_(y)`). CommonMark sees no link there. The parser reads the target up to the first `)`, so this one links to `https://example.com/x_(y`.

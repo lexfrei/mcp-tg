@@ -206,8 +206,8 @@ func parseBracketLink(text string, open int) (bracketLink, bool) {
 		case '[':
 			images = append(images, bang == pos-1)
 		case ']':
-			target, hasTarget := linkTarget(text, pos+1)
-			end := pos + 1 + len("(") + len(target) + len(")")
+			target, end := linkTarget(text, pos+1)
+			hasTarget := end != -1
 
 			if len(images) == 0 {
 				return bracketLink{text: text[open+1 : pos], target: target, end: end, holdsEmoji: holdsEmoji}, hasTarget
@@ -238,16 +238,75 @@ func isCustomEmojiTarget(image bool, target string) bool {
 	return image && strings.HasPrefix(target, customEmojiURLPrefix)
 }
 
-// linkTarget returns what stands between "(" at pos and the next ")".
-func linkTarget(text string, pos int) (string, bool) {
+// linkTarget reads the "(target)" at pos and returns the target without
+// its escapes and the position after the closing parenthesis, or -1.
+//
+//nolint:gocritic // unnamedResult conflicts with nonamedreturns linter.
+func linkTarget(text string, pos int) (string, int) {
 	rest, opened := strings.CutPrefix(text[pos:], "(")
 	if !opened {
-		return "", false
+		return "", -1
 	}
 
-	target, _, closed := strings.Cut(rest, ")")
+	length := closingParen(rest)
+	if length == -1 {
+		return "", -1
+	}
 
-	return target, closed
+	target := rest[:length]
+	if strings.Contains(target, `\`) {
+		target = escapedPunctuation.ReplaceAllString(target, "$1")
+	}
+
+	return target, pos + len("(") + length + len(")")
+}
+
+// escapedPunctuation matches the backslash escapes of CommonMark §2.4,
+// which exist for ASCII punctuation only.
+var escapedPunctuation = regexp.MustCompile(`\\([[:punct:]])`)
+
+// maxParenDepth bounds the nesting closingParen follows, which keeps runs
+// of unclosed parentheses from being rescanned at every link. CommonMark
+// asks for three levels at least.
+const maxParenDepth = 8
+
+// closingParen returns the position of the ")" that ends the link target
+// text begins with, or -1.
+//
+// Parentheses inside a target have to balance, as in CommonMark §6.3.
+// Where they do not, CommonMark sees no link; here the first ")" ends the
+// target, because `[a](https://example.com/x_(y)` has one obvious reading.
+// A backslash does not hide that one: `[a](C:\dir\), (b)` must not reach
+// into the prose. Whitespace ends the search for a balance for the same
+// reason.
+func closingParen(text string) int {
+	first := strings.IndexByte(text, ')')
+	if first == -1 {
+		return -1
+	}
+
+	depth := 0
+
+	for idx := 0; idx < len(text) && depth <= maxParenDepth; idx++ {
+		switch text[idx] {
+		case '\\':
+			idx++
+		case '(':
+			depth++
+		case ')':
+			if depth == 0 {
+				return idx
+			}
+
+			depth--
+		case ' ', '\t', '\n':
+			if idx > first {
+				return first
+			}
+		}
+	}
+
+	return first
 }
 
 // skipVerbatim returns the position after the escape, code span or

@@ -1,6 +1,47 @@
 package prompts
 
-import "testing"
+import (
+	"context"
+	"testing"
+
+	"github.com/lexfrei/mcp-tg/v2/internal/telegram"
+	"github.com/lexfrei/mcp-tg/v2/internal/testutil"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+)
+
+type historyClient struct {
+	testutil.NoopClient
+
+	opts telegram.HistoryOpts
+}
+
+func (client *historyClient) GetHistory(
+	_ context.Context, _ telegram.InputPeer, opts telegram.HistoryOpts,
+) ([]telegram.Message, int, bool, error) {
+	client.opts = opts
+
+	return nil, 0, false, nil
+}
+
+func TestHistoryPrompts_LeaveServiceMessagesOut(t *testing.T) {
+	for name, handler := range map[string]func(telegram.Client) mcp.PromptHandler{
+		promptReplyToMessage: replyHandler,
+		promptSummarizeChat:  summarizeHandler,
+	} {
+		client := &historyClient{}
+
+		_, err := handler(client)(context.Background(), &mcp.GetPromptRequest{Params: &mcp.GetPromptParams{
+			Arguments: map[string]string{argPeer: "@x", "messageId": "5"},
+		}})
+		if err != nil {
+			t.Fatalf("%s: unexpected error: %v", name, err)
+		}
+
+		if client.opts.Limit == 0 || client.opts.IncludeService {
+			t.Errorf("%s: history opts = %+v, want a read without service messages", name, client.opts)
+		}
+	}
+}
 
 func TestReplyPrompt_Definition(t *testing.T) {
 	prompt := replyPrompt()

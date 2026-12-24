@@ -1,6 +1,7 @@
 package telegram
 
 import (
+	"context"
 	"reflect"
 	"slices"
 	"testing"
@@ -26,6 +27,10 @@ func searchFilterCases() map[string]tg.MessagesFilterClass {
 		SearchFilterContacts:   &tg.InputMessagesFilterContacts{},
 		SearchFilterPinned:     &tg.InputMessagesFilterPinned{},
 		SearchFilterPoll:       &tg.InputMessagesFilterPoll{},
+
+		SearchFilterChatPhotos:  &tg.InputMessagesFilterChatPhotos{},
+		SearchFilterPhoneCalls:  &tg.InputMessagesFilterPhoneCalls{},
+		SearchFilterMissedCalls: &tg.InputMessagesFilterPhoneCalls{Missed: true},
 	}
 }
 
@@ -38,25 +43,34 @@ func TestSearchFilterToTG_MapsEveryName(t *testing.T) {
 			continue
 		}
 
-		if reflect.TypeOf(got) != reflect.TypeOf(want) {
-			t.Errorf("searchFilterToTG(%q) = %T, want %T", name, got, want)
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("searchFilterToTG(%q) = %v, want %v", name, got, want)
 		}
 	}
 }
 
-// TestSearchFilterToTG_ServiceMessageFiltersRejected pins that the
-// filters matching only service messages stay out of the accepted set:
-// convertMessages drops tg.MessageService, so offering them would
-// return permanently empty pages while total reports matches.
-func TestSearchFilterToTG_ServiceMessageFiltersRejected(t *testing.T) {
-	for _, name := range []string{"chat_photos", "phone_calls", "missed_calls"} {
-		if IsSearchFilter(name) {
-			t.Errorf("IsSearchFilter(%q) = true, want false until service messages are surfaced", name)
-		}
+// The filter reaches the wire in both searches, its missed flag included, and
+// the service messages it matches come back.
+func TestSearch_ServiceMessageFilters(t *testing.T) {
+	inv := &searchInvoker{resp: &tg.MessagesMessagesSlice{
+		Count: 9, Messages: []tg.MessageClass{serviceMessage(10, missedVideoCall())},
+	}}
+	wrapper := newSearchWrapper(inv)
 
-		_, err := searchFilterToTG(name)
-		if !errors.Is(err, ErrUnknownSearchFilter) {
-			t.Errorf("searchFilterToTG(%q) must reject the name, got err = %v", name, err)
+	msgs, _, err := wrapper.SearchMessages(
+		context.Background(), searchChatPeer(), "", SearchOpts{Filter: SearchFilterMissedCalls})
+	if err != nil || len(msgs) != 1 || msgs[0].Service.Action != ServicePhoneCall {
+		t.Errorf("SearchMessages = %+v, err %v, want the missed call", msgs, err)
+	}
+
+	page, err := wrapper.SearchGlobal(context.Background(), "", &SearchGlobalOpts{Filter: SearchFilterMissedCalls})
+	if err != nil || len(page.Messages) != 1 {
+		t.Errorf("SearchGlobal = %+v, err %v, want the missed call", page.Messages, err)
+	}
+
+	for _, sent := range []tg.MessagesFilterClass{inv.search.Filter, inv.global.Filter} {
+		if calls, ok := sent.(*tg.InputMessagesFilterPhoneCalls); !ok || !calls.Missed {
+			t.Errorf("filter = %v, want missed phone calls", sent)
 		}
 	}
 }

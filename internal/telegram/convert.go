@@ -245,6 +245,7 @@ const (
 	MessageTypeGame        = "game"
 	MessageTypeInvoice     = "invoice"
 	MessageTypeUnsupported = "unsupported"
+	MessageTypeService     = "service"
 )
 
 // MessageTypes returns every value the type field can carry, in the
@@ -270,6 +271,7 @@ func MessageTypes() []string {
 		MessageTypeGame,
 		MessageTypeInvoice,
 		MessageTypeUnsupported,
+		MessageTypeService,
 	}
 }
 

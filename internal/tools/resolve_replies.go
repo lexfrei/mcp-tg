@@ -253,11 +253,17 @@ func buildReplyToMessage(parent *telegram.Message, refByID map[senderKey]senderR
 		}
 	}
 
-	return &ReplyToMessage{
+	resolved := &ReplyToMessage{
 		FromName:     name,
 		FromUsername: username,
 		Text:         TruncateText(parent.Text, replyParentTextLimit),
 	}
+
+	if parent.Service != nil {
+		resolved.Service = serviceText(parent.Service)
+	}
+
+	return resolved
 }
 
 type senderKey struct {

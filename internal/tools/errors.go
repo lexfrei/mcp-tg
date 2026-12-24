@@ -195,8 +195,7 @@ var ErrUnknownParseMode = errors.New(
 // ErrUnknownMessageType is returned when a messages_list type filter is
 // not one of the message types emitted in MessageItem.type.
 var ErrUnknownMessageType = errors.New(
-	"unknown message type; allowed: text, photo, voice, video_note, video, audio, sticker, animation, document, " +
-		"contact, location, venue, poll, webpage, game, invoice, unsupported",
+	"unknown message type; allowed: " + strings.Join(telegram.MessageTypes(), ", "),
 )
 
 // ErrUnknownMessageFilter is returned when a search filter is not one

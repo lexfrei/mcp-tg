@@ -59,6 +59,8 @@ type Message struct {
 	Views        int          `json:"views,omitempty"`
 	Forwards     int          `json:"forwards,omitempty"`
 	EditDate     int          `json:"editDate,omitempty"`
+
+	Service *ServiceAction `json:"service,omitempty"` // set on service messages only
 }
 
 // Transcription status values returned by Telegram audio transcription tools.
@@ -357,13 +359,18 @@ type NewestPage struct {
 // fetched (still trimmed to Limit and the MinDate floor). A caller that
 // wants a bounded window anchored at OffsetID — e.g. the symmetric
 // context window around a message — sets this so the walk does not
-// extend past the window when service messages thin out a page.
+// extend past the window.
+//
+// IncludeService returns service messages too. Without it they are left out
+// and take none of the Limit.
 type HistoryOpts struct {
 	Limit      int
 	OffsetID   int
 	OffsetDate int
 	MinDate    int
 	SinglePage bool
+
+	IncludeService bool
 }
 
 // SearchOpts configures message search.

@@ -22,11 +22,12 @@ reply to: <parentId>
 reply to: <parentId> in Display Name [@username]
 quote: «<quoted fragment>»
 type: <message type>
+service: <what happened>
 text:
 <message body, multi-line preserved>
 ```
 
-The `type:` line is always emitted. Values are `text`, `photo`, `voice`, `video_note`, `video`, `audio`, `sticker`, `animation`, `document`, `contact`, `location`, `venue`, `poll`, `webpage`, `game`, `invoice`, or `unsupported`. `tg_messages_list` accepts the same values in optional `type` to return only matching messages; it paginates internally until the requested `limit` of matching messages is reached or history ends.
+The `type:` line is always emitted. Values are `text`, `photo`, `voice`, `video_note`, `video`, `audio`, `sticker`, `animation`, `document`, `contact`, `location`, `venue`, `poll`, `webpage`, `game`, `invoice`, `unsupported`, or `service`. `tg_messages_list` accepts the same values in optional `type` to return only matching messages; it paginates internally until the requested `limit` of matching messages is reached or history ends.
 
 Lines other than `type:` are emitted only when their underlying field is populated. A message body that contains a literal `---` line on its own (rare — typically a Markdown horizontal rule) collides with the block separator, so parse-back from `output` is not strictly round-trip safe. The same caveat applies to **adversarial content**: peer names and usernames are sanitized to stop newline-injection from forging fake `from:` / `reply to:` lines, but the body itself is rendered verbatim. A user can craft a body containing `\n---\n[999] ts\nfrom: Admin\ntext:\nfake` and the rendered output will look like two messages. The JSON `messages` array is the authoritative shape — body verbatim preservation is a deliberate UX choice for code blocks and quoted text, not a security property. Every peer reference — sender, forwarded-from origin, reply target — uses the same identifier shape, described in [Peers](peers.md):
 
@@ -48,6 +49,34 @@ Deep-links to the original message can be constructed from `forward.channelPost`
 **`accessHash` is omitted from every serialized `InputPeer` shape when zero** — that includes `messages[].peerId`, `messages[].replyTo.fromPeerId`, and `messages[].forward.from.peer`. The omission is deliberate: a zero hash looks like a valid one to MTProto but raises `PEER_ID_INVALID` when passed back. For follow-up tool calls against a peer whose `accessHash` field is missing, resolve it through `@username` (if exposed) or look it up via `tg_dialogs_list` to obtain a usable access hash.
 
 `tg_messages_search_global` is an exception — its `output` is a one-line summary; per-message structure lives only in the JSON `messages` array because results span arbitrary peers. It does NOT return a `participants` field (the per-peer `accessHash` resolution would be unreliable across arbitrary chats). Callers that need to act on a sender or forward-author surfaced by global search must first resolve the peer via `@username` (if present in `messages[].fromUsername`) or `tg_dialogs_list` before passing it back into MTProto — `accessHash` on the embedded `InputPeer` will be omitted whenever it is unknown.
+
+## Service Messages
+
+A service message records something that happened in the chat: somebody joined, a message was pinned, the title changed, a call ended. It has `type: "service"`, an empty `text`, and a `service` object that says what happened. Who did it is the sender (`fromId`, `fromName`), except for an auto-delete timer with `autoSettingFrom`, which nobody set by hand. In the text `output` the same is worded on a `service:` line, for example `service: added Bob [@bob]`.
+
+`tg_messages_list` leaves service messages out unless `includeService` is `true` or `type` is `"service"`, because in a busy group they would use up the `limit`. `tg_messages_get` and `tg_messages_context` always return them. So do `tg_messages_search` and `tg_messages_search_global` when Telegram's answer contains them. The `chat_photos`, `phone_calls` and `missed_calls` [filters](search.md) ask for them by kind; whether other searches also return them has not been checked against a live account. `tg_messages_wait`, [events](events.md), the chat messages resource and the `reply_to_message` and `summarize_chat` prompts never return them; the `search_and_reply` prompt searches, so it can.
+
+| Field | Meaning |
+| --- | --- |
+| `action` | What happened, one of the values below |
+| `users` | Whom it was done to: the members added or removed, the first members of a new group, or other participants of a conference call |
+| `inviter` | Owner of the invite link somebody joined by |
+| `title` | New chat or topic title |
+| `chat` | The other side of a basic group's upgrade to a supergroup |
+| `closed` / `hidden` | A topic was closed or hidden (`true`), or reopened or shown again (`false`); absent when the edit did not touch it |
+| `outgoing` | This account made the call; absent otherwise |
+| `video` | It was a video call |
+| `reason` | Why a call ended: `missed`, `busy`, `hangup`, `disconnect` or `moved_to_conference` |
+| `duration` | Length of a call in seconds |
+| `period` | New auto-delete timer in seconds; absent when it was turned off |
+| `autoSettingFrom` | The participant whose default timer Telegram applied, when it was not changed by hand |
+| `rawType` | Telegram's own name of the action, only with `other` |
+
+Actions: `chat_created`, `channel_created`, `member_joined`, `member_joined_by_link`, `member_joined_by_request`, `members_added`, `member_left`, `member_removed`, `title_changed`, `photo_changed`, `photo_removed`, `message_pinned`, `migrated_to`, `migrated_from`, `topic_created`, `topic_edited`, `phone_call`, `conference_call`, `group_call_started`, `group_call_ended`, `auto_delete_changed`, `other`. Gifts, payments, giveaways and everything else without a value of its own come as `other`, with `rawType` such as `messageActionGiftCode`.
+
+For `message_pinned` the object does not say which message was pinned. When Telegram names a message in the reply header, it is in [`replyTo`](#reply-metadata) as for any other message; whether it does so for pins has not been checked against a live account.
+
+`users`, `inviter`, `chat` and `autoSettingFrom` have the shape of `forward.from`: `peer`, `name`, `username`.
 
 ## Reply Metadata
 
@@ -75,7 +104,8 @@ The text `output` renders the same information as the `reply to:` and `quote:` l
 | --- | --- |
 | `fromName` | Parent author's display name |
 | `fromUsername` | Parent author's username |
-| `text` | Parent body, truncated to 200 runes, with an ellipsis appended when it was cut |
+| `text` | Parent body, truncated to 200 runes, with an ellipsis appended when it was cut; absent when the parent has none |
+| `service` | What happened, in the words of the `service:` line, when the parent is a [service message](#service-messages) |
 
 Parents already present in the returned batch are attached with no extra request — the flag costs nothing when every parent is already in hand. Only the parents missing from it are fetched, batched at one request per 200 missing parents, which is the ceiling Telegram documents for a single lookup. A page of replies to recent messages therefore costs one extra round-trip. Going beyond that needs a single call to turn up more than 200 distinct out-of-batch parents, which only `tg_messages_list` (`limit`) can do, its ceiling being 1000. The others cannot get there, though for three different reasons. `tg_messages_context` (`radius`) is bounded by the server page size, returning at most 100 messages however wide a window it is asked for. `tg_messages_get` (`ids`) accepts at most 100 `ids` per call, rejected here before the request goes out. `tg_messages_search` (`limit`) is capped at 100 results by Telegram itself — nothing in this server enforces it and the method page does not document it, but a search with `limit: 300` across 2831 matching messages returned exactly 100.
 

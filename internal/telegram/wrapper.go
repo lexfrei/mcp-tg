@@ -448,7 +448,7 @@ func (w *Wrapper) GetNewestPage(ctx context.Context, peer InputPeer, topicID int
 	}
 
 	return NewestPage{
-		Messages: data.Messages,
+		Messages: withoutService(data.Messages),
 		Oldest:   data.NextOffset,
 		Newest:   data.Newest,
 		HasMore:  historyMayHaveMore(false, data.RawCount, maxHistoryPage, data.NextOffset),
@@ -487,10 +487,10 @@ func threadPages(api *tg.Client, peer InputPeer, topicID int) historyPageFunc {
 }
 
 // historyPageData is one fetched history page. Messages/Total come from
-// extractMessages (service messages already dropped); RawCount and
-// NextOffset are read from the raw reply so paging decisions are not
-// skewed by the dropped service messages — a full raw page whose visible
-// messages are all service entries must not read as "history ended".
+// extractMessages, service messages included; RawCount and NextOffset are
+// read from the raw reply so paging decisions are not skewed when the
+// reader leaves service messages out — a full raw page whose messages are
+// all service entries must not read as "history ended".
 type historyPageData struct {
 	Messages   []Message
 	Total      int
@@ -594,7 +594,7 @@ func pageHistory(ctx context.Context, opts HistoryOpts, fetch historyPageFunc) (
 		}
 
 		scanned += data.RawCount
-		floorHit := appendUntilFloor(&merged, data.Messages, opts.MinDate, limit)
+		floorHit := appendUntilFloor(&merged, visibleMessages(data.Messages, opts), opts.MinDate, limit)
 		offsetID = data.NextOffset
 		hasMore = historyMayHaveMore(floorHit, data.RawCount, want, offsetID)
 
@@ -604,6 +604,14 @@ func pageHistory(ctx context.Context, opts HistoryOpts, fetch historyPageFunc) (
 	}
 
 	return merged, total, hasMore, nil
+}
+
+func visibleMessages(msgs []Message, opts HistoryOpts) []Message {
+	if opts.IncludeService {
+		return msgs
+	}
+
+	return withoutService(msgs)
 }
 
 // historyMayHaveMore reports whether older messages remain after a page:
@@ -672,7 +680,7 @@ func appendUntilFloor(merged *[]Message, page []Message, minDate, limit int) boo
 }
 
 // rawHistoryMessages returns the raw message slice from a history reply,
-// before service messages are dropped by conversion.
+// before conversion drops the empty ones.
 func rawHistoryMessages(result tg.MessagesMessagesClass) []tg.MessageClass {
 	switch res := result.(type) {
 	case *tg.MessagesMessages:
@@ -3103,10 +3111,7 @@ func (w *Wrapper) searchGlobalPage(result tg.MessagesMessagesClass) SearchGlobal
 	case *tg.MessagesMessagesSlice:
 		// The documented cursor contract: when the slice carries no
 		// next_rate, the next call's offset_rate is the date of the
-		// last returned message. msgs holds converted messages only —
-		// a page whose tail were service messages would shift the
-		// fallback slightly. Unreachable with the current filter set,
-		// which excludes every service-message kind.
+		// last returned message.
 		rate, ok := res.GetNextRate()
 		if !ok && len(msgs) > 0 {
 			rate = msgs[len(msgs)-1].Date

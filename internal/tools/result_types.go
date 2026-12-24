@@ -2,6 +2,7 @@ package tools
 
 import (
 	"slices"
+	"strconv"
 
 	"github.com/lexfrei/mcp-tg/v2/internal/telegram"
 )
@@ -234,6 +235,14 @@ type StickerSetItem struct {
 	Count int    `json:"count"`
 }
 
+// StickerItem is a structured sticker or custom emoji entry for JSON
+// results. ID is a decimal string for the reason StickersSendParams gives.
+type StickerItem struct {
+	ID    string `json:"id"              jsonschema:"Document ID: stickerFileId of a sticker, or the id a custom emoji is written with"`
+	Emoji string `json:"emoji,omitempty"`
+	Free  *bool  `json:"free,omitempty"  jsonschema:"Custom emoji only: Telegram's flag that non-Premium users can send it"`
+}
+
 // PhotoItem is a structured photo entry for JSON results.
 type PhotoItem struct {
 	ID   int64 `json:"id"`
@@ -379,6 +388,19 @@ func stickerSetsToItems(sets []telegram.StickerSet) []StickerSetItem {
 	items := make([]StickerSetItem, len(sets))
 	for idx := range sets {
 		items[idx] = stickerSetToItem(&sets[idx])
+	}
+
+	return items
+}
+
+func stickersToItems(stickers []telegram.Sticker) []StickerItem {
+	items := make([]StickerItem, len(stickers))
+	for idx := range stickers {
+		items[idx] = StickerItem{
+			ID:    strconv.FormatInt(stickers[idx].FileID, 10),
+			Emoji: stickers[idx].Emoji,
+			Free:  stickers[idx].Free,
+		}
 	}
 
 	return items

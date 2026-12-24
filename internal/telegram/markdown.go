@@ -3,6 +3,7 @@ package telegram
 import (
 	"strings"
 	"unicode/utf16"
+	"unicode/utf8"
 
 	"github.com/cockroachdb/errors"
 	"github.com/gotd/td/tg"
@@ -69,12 +70,34 @@ var ErrCustomEmojiInLink = errors.New(
 	"a custom emoji cannot be part of a link text: put it before or after the link",
 )
 
+// ErrCustomEmojiNotImage is returned for a link to tg://emoji, which only
+// means something as the target of an image.
+var ErrCustomEmojiNotImage = errors.New(
+	"a tg://emoji target needs the image form ![\U0001F642](tg://emoji?id=5384247740446315685); " +
+		"to send the characters literally, escape the bracket: !\\[",
+)
+
+// MaxMarkdownSource is the longest commonmark source ValidateMarkdown
+// accepts, in characters. Telegram's own limit counts the text without its
+// markup, so a valid message may have a longer source; this one bounds the
+// work, since matching brackets takes quadratic time in the worst case.
+const MaxMarkdownSource = 4 * messageLengthFastPath
+
+// ErrMarkdownTooLong is returned for a source over MaxMarkdownSource.
+var ErrMarkdownTooLong = errors.New(
+	"the commonmark source is too long to parse: split the text into several messages",
+)
+
 // ValidateMarkdown reports markup ParseMarkdown recognises but cannot
 // turn into an entity. ParseMarkdown itself never fails — it sends such
 // a span as its placeholder text alone — so a caller that wants the
 // mistake named instead of a quietly unformatted message checks here
-// first.
+// first. It also refuses a source too long to parse in reasonable time.
 func ValidateMarkdown(text string) error {
+	if length := utf8.RuneCountInString(text); length > MaxMarkdownSource {
+		return errors.Wrapf(ErrMarkdownTooLong, "%d characters with the markup, at most %d are accepted", length, MaxMarkdownSource)
+	}
+
 	_, entities := parseMarkdown(text)
 
 	for _, ent := range entities {
@@ -85,6 +108,8 @@ func ValidateMarkdown(text string) error {
 			return errors.Wrapf(ErrCustomEmojiPlaceholder, "tg://emoji?id=%s", ent.extra)
 		case kindCustomEmojiInLink:
 			return errors.Wrapf(ErrCustomEmojiInLink, "link to %s", ent.extra)
+		case kindCustomEmojiNotImage:
+			return errors.Wrap(ErrCustomEmojiNotImage, ent.extra)
 		}
 	}
 
@@ -253,9 +278,8 @@ func findOpenFence(text string) (int, string) {
 
 // substituteCodeBlocks walks text, replacing each preHolder rune with the
 // corresponding saved body. It emits one rawEntity per block with its offset
-// taken from the final builder state, and shifts every previously-parsed
-// entity whose start lies past the placeholder by utf16Len(body) - 1 so the
-// blockquote/inline/bold entities continue to point at the right slice.
+// taken from the final builder state, and adjusts every previously-parsed
+// entity so that it keeps pointing at the right slice.
 func substituteCodeBlocks(
 	text string, entities []rawEntity, blocks []codeBlock,
 ) (string, []rawEntity) {
@@ -281,14 +305,14 @@ func substituteCodeBlocks(
 
 		result.WriteString(body)
 
+		makeRoom(out, start, bodyLen-1)
+
 		out = append(out, rawEntity{
 			start:  start,
 			length: bodyLen,
-			kind:   "pre",
+			kind:   EntityTypePre,
 			extra:  blocks[blockIdx].lang,
 		})
-
-		shiftAfter(out, start, bodyLen-1)
 
 		blockIdx++
 	}
@@ -296,18 +320,18 @@ func substituteCodeBlocks(
 	return result.String(), out
 }
 
-// shiftAfter adds delta to the start field of every entity whose start is
-// strictly greater than threshold. Equal-start entities are not shifted:
-// they belong at the placeholder position itself (the pre entity we just
-// emitted); nothing else should legitimately share that coordinate.
-func shiftAfter(entities []rawEntity, threshold, delta int) {
-	if delta == 0 {
-		return
-	}
-
+// makeRoom adjusts the entities for a one-unit placeholder at pos that
+// grew by delta: one that starts later moves, one that covers the
+// placeholder grows with it.
+func makeRoom(entities []rawEntity, pos, delta int) {
 	for idx := range entities {
-		if entities[idx].start > threshold {
-			entities[idx].start += delta
+		ent := &entities[idx]
+
+		switch {
+		case ent.start > pos:
+			ent.start += delta
+		case ent.start+ent.length > pos:
+			ent.length += delta
 		}
 	}
 }

@@ -2,6 +2,7 @@ package tools
 
 import (
 	"context"
+	"slices"
 	"testing"
 
 	"github.com/cockroachdb/errors"
@@ -200,6 +201,7 @@ func TestMessagesListHandler_TypeFilterOffsetDateFirstPageOnly(t *testing.T) {
 	from := 500
 	to := 3000
 	mock := &mockClient{
+		historyHasMore: true,
 		getHistoryFn: func(_ telegram.InputPeer, opts telegram.HistoryOpts) ([]telegram.Message, int, error) {
 			switch opts.OffsetID {
 			case 0:
@@ -239,6 +241,93 @@ func TestMessagesListHandler_TypeFilterOffsetDateFirstPageOnly(t *testing.T) {
 
 	if got := mock.getHistoryOpts[1].MinDate; got != from {
 		t.Errorf("second-page MinDate = %d, want %d (fromDate floor rides every page)", got, from)
+	}
+}
+
+// A match left unreturned in the last page is still an older match, so
+// hasMore must say so although the history itself has ended.
+func TestMessagesListHandler_TypeFilterHasMoreCountsLeftoverMatches(t *testing.T) {
+	for name, tc := range map[string]struct {
+		photos int
+		want   bool
+	}{
+		"matches left":     {photos: 11, want: true},
+		"no matches left":  {photos: 10},
+		"limit not filled": {photos: 9},
+	} {
+		limit := 10
+		mock := &mockClient{messages: append(typeFilterPage(1000, tc.photos, "photo"), telegram.Message{ID: 900, Type: "voice"})}
+
+		_, res, err := NewMessagesListHandler(mock)(context.Background(), nil, MessagesListParams{
+			Peer: "@x", Type: "photo", Limit: &limit,
+		})
+		if err != nil {
+			t.Fatalf("%s: unexpected error: %v", name, err)
+		}
+
+		if res.HasMore != tc.want {
+			t.Errorf("%s: HasMore = %v, want %v", name, res.HasMore, tc.want)
+		}
+
+		if want := min(tc.photos, limit); res.Count != want {
+			t.Errorf("%s: Count = %d, want %d", name, res.Count, want)
+		}
+	}
+}
+
+func TestMessagesListHandler_TypeFilterStopsAtTheScanCap(t *testing.T) {
+	mock := &mockClient{
+		historyHasMore: true,
+		getHistoryFn: func(_ telegram.InputPeer, opts telegram.HistoryOpts) ([]telegram.Message, int, error) {
+			start := 100000
+			if opts.OffsetID != 0 {
+				start = opts.OffsetID - 1
+			}
+
+			return typeFilterPage(start, telegram.DefaultLimit, "voice"), 90000, nil
+		},
+	}
+
+	_, res, err := NewMessagesListHandler(mock)(context.Background(), nil, MessagesListParams{Peer: "@x", Type: "photo"})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if want := maxFilterScan / telegram.DefaultLimit; mock.getHistoryCalls != want {
+		t.Errorf("GetHistory calls = %d, want %d", mock.getHistoryCalls, want)
+	}
+
+	if res.Count != 0 || !res.HasMore {
+		t.Errorf("Count = %d, HasMore = %v, want 0 and true", res.Count, res.HasMore)
+	}
+}
+
+// A short page of nothing but service messages must not end the scan while
+// the pager reports older history: the filter reads them to keep its cursor
+// moving, and drops them itself.
+func TestMessagesListHandler_TypeFilterWalksPastServiceMessages(t *testing.T) {
+	mock := &mockClient{historyHasMore: true}
+	mock.getHistoryFn = func(_ telegram.InputPeer, opts telegram.HistoryOpts) ([]telegram.Message, int, error) {
+		if opts.OffsetID == 971 {
+			mock.historyHasMore = false
+
+			return []telegram.Message{{ID: 900, Type: "photo"}}, 31, nil
+		}
+
+		if !opts.IncludeService {
+			return nil, 31, nil
+		}
+
+		return typeFilterPage(1000, 30, telegram.MessageTypeService), 31, nil
+	}
+
+	_, res, err := NewMessagesListHandler(mock)(context.Background(), nil, MessagesListParams{Peer: "@x", Type: "photo"})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if len(res.Messages) != 1 || res.Messages[0].ID != 900 || res.HasMore {
+		t.Errorf("messages = %+v, hasMore = %v, want only photo 900 and no more", res.Messages, res.HasMore)
 	}
 }
 
@@ -315,5 +404,211 @@ func TestMessagesListHandler_ThreadInANonForumChannel(t *testing.T) {
 
 	if mock.groupInfoCalls != 0 {
 		t.Errorf("groupInfoCalls = %d, want 0 (no forum check on a read)", mock.groupInfoCalls)
+	}
+}
+
+// chatHistory serves pages of a chat numbered newest down to 1 the way the
+// wrapper does, so a test can page through it with real cursors. Service
+// messages use up a page's slots even when they are left out of it.
+func chatHistory(mock *mockClient, newest int, build func(id int) telegram.Message) {
+	mock.getHistoryFn = func(_ telegram.InputPeer, opts telegram.HistoryOpts) ([]telegram.Message, int, error) {
+		start := newest
+		if opts.OffsetID != 0 {
+			start = opts.OffsetID - 1
+		}
+
+		limit := opts.Limit
+		if limit == 0 {
+			limit = telegram.DefaultLimit
+		}
+
+		oldest := max(start-limit+1, 1)
+		mock.historyHasMore = oldest > 1
+
+		var msgs []telegram.Message
+
+		for id := start; id >= oldest; id-- {
+			msg := build(id)
+			msg.ID = id
+
+			if msg.Type != telegram.MessageTypeService || opts.IncludeService {
+				msgs = append(msgs, msg)
+			}
+		}
+
+		return msgs, newest, nil
+	}
+}
+
+// listAllPages follows nextOffsetId until hasMore is false.
+func listAllPages(t *testing.T, mock *mockClient, params MessagesListParams) ([]int, int) {
+	t.Helper()
+
+	var ids []int
+
+	for call := 1; call <= 20; call++ {
+		_, res, err := NewMessagesListHandler(mock)(context.Background(), nil, params)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+
+		for idx := range res.Messages {
+			ids = append(ids, res.Messages[idx].ID)
+		}
+
+		if !res.HasMore {
+			if res.NextOffsetID != 0 {
+				t.Errorf("nextOffsetId = %d on the last page, want none", res.NextOffsetID)
+			}
+
+			return ids, call
+		}
+
+		params.OffsetID = &res.NextOffsetID
+	}
+
+	t.Fatal("nextOffsetId never reached the end of the history")
+
+	return nil, 0
+}
+
+func TestMessagesListHandler_NextOffsetIDWalksTheWholeHistory(t *testing.T) {
+	mock := &mockClient{}
+	chatHistory(mock, 25, func(int) telegram.Message { return telegram.Message{Type: "text"} })
+
+	limit := 10
+
+	ids, calls := listAllPages(t, mock, MessagesListParams{Peer: "@x", Limit: &limit})
+	if len(ids) != 25 || ids[0] != 25 || ids[24] != 1 || calls != 3 {
+		t.Errorf("walk returned %v in %d calls, want 25 down to 1 in 3", ids, calls)
+	}
+}
+
+// Matches packed closer than the limit, and a stretch longer than the scan
+// cap without any, both have to be passed without a loss or a repeat.
+func TestMessagesListHandler_NextOffsetIDWalksEveryMatch(t *testing.T) {
+	mock := &mockClient{}
+	chatHistory(mock, 12000, func(id int) telegram.Message {
+		if id > 11990 || id == 40 {
+			return telegram.Message{Type: "photo"}
+		}
+
+		return telegram.Message{Type: "text"}
+	})
+
+	limit := 4
+
+	ids, _ := listAllPages(t, mock, MessagesListParams{Peer: "@x", Type: "photo", Limit: &limit})
+
+	want := []int{12000, 11999, 11998, 11997, 11996, 11995, 11994, 11993, 11992, 11991, 40}
+	if !slices.Equal(ids, want) {
+		t.Errorf("walk returned %v, want %v", ids, want)
+	}
+}
+
+func TestMessagesListHandler_OnlyReplies(t *testing.T) {
+	yes := true
+	elsewhere := telegram.InputPeer{Type: telegram.PeerChannel, ID: 77}
+	build := func(id int) telegram.Message {
+		switch id {
+		case 9:
+			return telegram.Message{Type: "text", ReplyTo: &telegram.ReplyToInfo{MessageID: 8}}
+		case 7:
+			return telegram.Message{Type: "photo", ReplyTo: &telegram.ReplyToInfo{MessageID: 700, FromPeerID: &elsewhere}}
+		case 5:
+			return telegram.Message{Type: telegram.MessageTypeService, ReplyTo: &telegram.ReplyToInfo{MessageID: 4}}
+		case 3:
+			return telegram.Message{Type: telegram.MessageTypeService}
+		default:
+			return telegram.Message{Type: "text", TopicID: 2}
+		}
+	}
+
+	for name, tc := range map[string]struct {
+		params MessagesListParams
+		want   []int
+	}{
+		"alone":               {params: MessagesListParams{OnlyReplies: &yes}, want: []int{9, 7}},
+		"with a type":         {params: MessagesListParams{OnlyReplies: &yes, Type: "photo"}, want: []int{7}},
+		"with service":        {params: MessagesListParams{OnlyReplies: &yes, IncludeService: &yes}, want: []int{9, 7, 5}},
+		"with type service":   {params: MessagesListParams{OnlyReplies: &yes, Type: "service"}, want: []int{5}},
+		"type without filter": {params: MessagesListParams{Type: "service"}, want: []int{5, 3}},
+	} {
+		mock := &mockClient{}
+		chatHistory(mock, 10, build)
+
+		tc.params.Peer = "@x"
+
+		if ids, _ := listAllPages(t, mock, tc.params); !slices.Equal(ids, tc.want) {
+			t.Errorf("%s: messages = %v, want %v", name, ids, tc.want)
+		}
+	}
+}
+
+func TestMessagesListHandler_OnlyRepliesReadsTheThread(t *testing.T) {
+	yes := true
+	topic := 7
+	mock := &mockClient{messages: []telegram.Message{
+		{ID: 9, ReplyTo: &telegram.ReplyToInfo{MessageID: 8}},
+		{ID: 8},
+	}}
+
+	_, res, err := NewMessagesListHandler(mock)(context.Background(), nil, MessagesListParams{
+		Peer: "@x", TopicID: &topic, OnlyReplies: &yes,
+	})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if mock.lastTopicID != topic || len(res.Messages) != 1 || res.Messages[0].ID != 9 {
+		t.Errorf("topic = %d, messages = %+v, want topic 7 and only message 9", mock.lastTopicID, res.Messages)
+	}
+}
+
+func TestMessagesListHandler_RepliesTo(t *testing.T) {
+	here := telegram.InputPeer{Type: telegram.PeerChannel, ID: 1}
+	elsewhere := telegram.InputPeer{Type: telegram.PeerChannel, ID: 77}
+	target := 501
+
+	mock := &mockClient{}
+	chatHistory(mock, 1000, func(id int) telegram.Message {
+		msg := telegram.Message{Type: "text", PeerID: here}
+
+		switch id {
+		case 990:
+			msg.ReplyTo = &telegram.ReplyToInfo{MessageID: target}
+		case 980:
+			msg.ReplyTo = &telegram.ReplyToInfo{MessageID: target, FromPeerID: &elsewhere}
+		case 970:
+			msg.ReplyTo = &telegram.ReplyToInfo{MessageID: 990}
+		case 502:
+			msg.ReplyTo = &telegram.ReplyToInfo{MessageID: target, FromPeerID: &here}
+		}
+
+		return msg
+	})
+
+	ids, calls := listAllPages(t, mock, MessagesListParams{Peer: "@x", RepliesTo: &target})
+	if want := []int{990, 502}; !slices.Equal(ids, want) || calls != 1 {
+		t.Errorf("messages = %v in %d calls, want %v in 1", ids, calls, want)
+	}
+
+	// Pages of 100 from 1000 down: the target is the last message of the fifth.
+	if mock.getHistoryCalls != 5 {
+		t.Errorf("GetHistory calls = %d, want 5: nothing older than the target can reply to it", mock.getHistoryCalls)
+	}
+}
+
+func TestMessagesListHandler_RejectsANegativeReplyTarget(t *testing.T) {
+	target := -1
+	mock := &mockClient{}
+
+	_, _, err := NewMessagesListHandler(mock)(context.Background(), nil, MessagesListParams{Peer: "@x", RepliesTo: &target})
+	if !errors.Is(err, ErrNegativeReplyTarget) {
+		t.Errorf("error = %v, want ErrNegativeReplyTarget", err)
+	}
+
+	if mock.getHistoryCalls != 0 {
+		t.Errorf("GetHistory was called %d times for a refused request", mock.getHistoryCalls)
 	}
 }

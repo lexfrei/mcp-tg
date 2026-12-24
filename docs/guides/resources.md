@@ -26,6 +26,12 @@ After sending, always pass the sent message's ID as `afterMessageId`. A bot can 
 
 It is woken by the same update stream as subscriptions, and re-reads the chat every 15 seconds as well, so a gap in that stream costs a short delay rather than a missed message. Reads are at least 2 seconds apart however busy the chat is, so a wait in an active group costs one history read per 2 seconds, not one per message. Messages the account sent itself — from this server or another device — do not end the wait unless `includeOwn` is set; `from` narrows it further to one sender. "Sent itself" means that Telegram marks the message as outgoing or names the account as its sender, so a message sent as a channel with `sendAs` counts too when it carries that mark.
 
+## Argument completion
+
+A client that asks for completions of a `peer` argument gets up to 20 dialogs whose username or title starts with the typed text, ignoring case and a leading `@`. With nothing typed it gets the first dialogs of the list, pinned ones first. A suggestion is the chat's `@username`, or its bot-API numeric ID when it has none, because a title is not a form a `peer` argument accepts. A client that filters suggestions by the typed text may hide a numeric one; this has not been checked against a client.
+
+Suggestions come from the first 500 dialogs of the main chat list; archived chats are not suggested. The listing is reused for a minute, so a new chat can take up to a minute to appear. `hasMore` is set when more than 20 dialogs match or the listing was partial. With `TELEGRAM_ALLOWED_PEERS` set, only listed chats are suggested, and the 500 counts listed chats only, wherever they are in the list.
+
 ## Prompts
 
 - `reply_to_message` — Fetch context around a message for composing replies

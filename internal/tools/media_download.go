@@ -81,8 +81,9 @@ func downloadMedia(
 // MediaDownloadTool returns the MCP tool definition for tg_media_download.
 func MediaDownloadTool() *mcp.Tool {
 	return &mcp.Tool{
-		Name:        "tg_media_download",
-		Description: "Download media from a Telegram message to a local file",
+		Name: "tg_media_download",
+		Description: "Download media from a Telegram message to a local file; " +
+			"a chat-photo change or a profile-photo suggestion downloads its photo",
 		Annotations: readOnlyAnnotations(),
 	}
 }

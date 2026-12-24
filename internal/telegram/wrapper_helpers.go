@@ -1336,26 +1336,32 @@ func extractForumTopics(result *tg.MessagesForumTopics) []ForumTopic {
 	return topics
 }
 
-func extractStickerSets(result tg.MessagesFoundStickerSetsClass) []StickerSet {
+func extractStickerSets(result tg.MessagesFoundStickerSetsClass) ([]StickerSet, error) {
 	found, ok := result.(*tg.MessagesFoundStickerSets)
 	if !ok {
-		return nil
+		return nil, errStickersNotModified
 	}
 
-	sets := make([]StickerSet, 0, len(found.Sets))
+	return stickerSetsFromCovered(found.Sets), nil
+}
 
-	for _, s := range found.Sets {
-		if set, ok := s.(*tg.StickerSetCovered); ok {
-			sets = append(sets, StickerSet{
-				ID:    set.Set.ID,
-				Title: set.Set.Title,
-				Name:  set.Set.ShortName,
-				Count: set.Set.Count,
-			})
-		}
+func stickerSetsFromCovered(covered []tg.StickerSetCoveredClass) []StickerSet {
+	sets := make([]StickerSet, len(covered))
+	for idx, entry := range covered {
+		set := entry.GetSet()
+		sets[idx] = convertStickerSet(&set)
 	}
 
 	return sets
+}
+
+func convertStickerSet(set *tg.StickerSet) StickerSet {
+	return StickerSet{
+		ID:    set.ID,
+		Title: set.Title,
+		Name:  set.ShortName,
+		Count: set.Count,
+	}
 }
 
 func convertStickerSetFull(result *tg.MessagesStickerSet) *StickerSetFull {
@@ -1363,30 +1369,40 @@ func convertStickerSetFull(result *tg.MessagesStickerSet) *StickerSetFull {
 		return nil
 	}
 
-	full := &StickerSetFull{
-		ID:    result.Set.ID,
-		Title: result.Set.Title,
-		Name:  result.Set.ShortName,
-		Count: result.Set.Count,
+	return &StickerSetFull{
+		StickerSet: convertStickerSet(&result.Set),
+		Stickers:   convertStickers(result.Documents),
 	}
+}
 
-	for _, doc := range result.Documents {
+func convertStickers(documents []tg.DocumentClass) []Sticker {
+	stickers := make([]Sticker, 0, len(documents))
+
+	for _, doc := range documents {
 		if document, ok := doc.(*tg.Document); ok {
-			sticker := Sticker{
-				ID:         document.ID,
-				FileID:     document.ID,
-				AccessHash: document.AccessHash,
-			}
-
-			for _, attr := range document.Attributes {
-				sticker.Emoji = cmp.Or(stickerAlt(attr), sticker.Emoji)
-			}
-
-			full.Stickers = append(full.Stickers, sticker)
+			stickers = append(stickers, convertSticker(document))
 		}
 	}
 
-	return full
+	return stickers
+}
+
+func convertSticker(document *tg.Document) Sticker {
+	sticker := Sticker{
+		ID:         document.ID,
+		FileID:     document.ID,
+		AccessHash: document.AccessHash,
+	}
+
+	for _, attr := range document.Attributes {
+		sticker.Emoji = cmp.Or(stickerAlt(attr), sticker.Emoji)
+
+		if custom, ok := attr.(*tg.DocumentAttributeCustomEmoji); ok {
+			sticker.Free = &custom.Free
+		}
+	}
+
+	return sticker
 }
 
 // stickerAlt returns the emoji a sticker document stands for. A custom
@@ -1537,7 +1553,7 @@ func isPeer(messagePeer, requested InputPeer) bool {
 	return messagePeer.Type == requested.Type && messagePeer.ID == requested.ID
 }
 
-func firstRawMessage(result tg.MessagesMessagesClass, peer InputPeer) (*tg.Message, error) {
+func firstRawMessage(result tg.MessagesMessagesClass, peer InputPeer) (tg.NotEmptyMessage, error) {
 	var rawMsgs []tg.MessageClass
 
 	switch res := result.(type) {
@@ -1550,21 +1566,48 @@ func firstRawMessage(result tg.MessagesMessagesClass, peer InputPeer) (*tg.Messa
 	}
 
 	for _, raw := range rawMsgs {
-		if msg, ok := raw.(*tg.Message); ok && isPeer(extractPeerID(msg.PeerID), peer) {
+		if msg, ok := raw.AsNotEmpty(); ok && isPeer(extractPeerID(msg.GetPeerID()), peer) {
 			return msg, nil
 		}
 	}
 
-	return nil, errors.New("message not found")
+	return nil, errMessageNotFound
+}
+
+var errMessageNotFound = errors.New("message not found")
+
+// messageMedia is a message's attachment. The photo a service message
+// carries counts as one.
+func messageMedia(msg tg.NotEmptyMessage) tg.MessageMediaClass {
+	switch typed := msg.(type) {
+	case *tg.Message:
+		return typed.Media
+	case *tg.MessageService:
+		if photo, ok := actionPhoto(typed.Action).(*tg.Photo); ok {
+			media := &tg.MessageMediaPhoto{}
+			media.SetPhoto(photo)
+
+			return media
+		}
+	}
+
+	return nil
+}
+
+func actionPhoto(action tg.MessageActionClass) tg.PhotoClass {
+	switch typed := action.(type) {
+	case *tg.MessageActionChatEditPhoto:
+		return typed.Photo
+	case *tg.MessageActionSuggestProfilePhoto:
+		return typed.Photo
+	default:
+		return nil
+	}
 }
 
 //nolint:gocritic // unnamedResult: names add no clarity for extraction functions.
-func extractMediaLocation(msg *tg.Message) (tg.InputFileLocationClass, string) {
-	if msg == nil || msg.Media == nil {
-		return nil, ""
-	}
-
-	switch media := msg.Media.(type) {
+func extractMediaLocation(attached tg.MessageMediaClass) (tg.InputFileLocationClass, string) {
+	switch media := attached.(type) {
 	case *tg.MessageMediaDocument:
 		return extractDocumentLocation(media)
 	case *tg.MessageMediaPhoto:

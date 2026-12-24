@@ -121,6 +121,12 @@ var ErrInvalidStickerFileID = errors.New(
 	"sticker file ID must be a decimal integer string, as printed in the sticker set listing",
 )
 
+// ErrInvalidStickerType is returned for an unknown sticker set type.
+var ErrInvalidStickerType = errors.New("type must be stickers or custom_emoji")
+
+// ErrInvalidStickerSource is returned for an unknown sticker set source.
+var ErrInvalidStickerSource = errors.New("source must be installed or featured")
+
 // ErrEmojiRequired is returned when an emoji parameter is missing.
 var ErrEmojiRequired = errors.New("emoji is required")
 
@@ -129,6 +135,15 @@ var ErrTopicIDRequired = errors.New("topic ID is required")
 
 // ErrNegativeTopicID is returned when topicId is negative.
 var ErrNegativeTopicID = errors.New("topicId must not be negative")
+
+// ErrNegativeReplyTarget is returned when repliesTo or replyChain is negative.
+var ErrNegativeReplyTarget = errors.New("repliesTo and replyChain must not be negative")
+
+// ErrReplyChainCombined is returned when replyChain comes with a parameter that
+// selects messages from the history.
+var ErrReplyChainCombined = errors.New(
+	"replyChain reads one chain, not the history; leave out topicId, type, onlyReplies, repliesTo, offsetId, fromDate and toDate",
+)
 
 // ErrTopicIDOnNonForum is returned when topicId is supplied for a chat
 // that is not a forum-enabled supergroup.
@@ -395,6 +410,8 @@ func explainMTProtoCode(raw string) string {
 		return "the caption exceeds the server's length limit"
 	case strings.Contains(raw, "SLOWMODE_WAIT"):
 		return "the chat has slow mode enabled and this account must wait before sending"
+	case strings.Contains(raw, "PREMIUM_ACCOUNT_REQUIRED"):
+		return "this action is only available to accounts with Telegram Premium"
 	case strings.Contains(raw, "SEND_AS_PEER_INVALID"):
 		return "this account cannot post as the requested identity here; " +
 			"list the send-as identities of the destination for the allowed ones"

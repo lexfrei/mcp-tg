@@ -86,6 +86,11 @@ func runHackScript(t *testing.T, script string, stubs map[string]string, env []s
 	return run
 }
 
+// cutAtTimeout stands in for timeout(1) cutting a command off: it runs the
+// command and answers 124. A real limit would race the command's own start on
+// a loaded machine. Any other options answer 125, which reads as a refusal.
+const cutAtTimeout = `[[ "$1 $2" == "--kill-after=10 7" ]] || exit 125; shift 2; "$@"; exit 124`
+
 // failOnce fails the first time it runs and succeeds after that.
 const failOnce = `[[ -e "${STUB_CALLS}.once" ]] && exit 0; touch "${STUB_CALLS}.once"; exit 3`
 
@@ -106,13 +111,14 @@ var publishFastRetry = []string{
 func TestPublishScript_ReportsOutcomesInsteadOfFailing(t *testing.T) {
 	cases := []struct {
 		name, push, curl, status string
+		timeout                  string
 		env                      []string
 		calls                    int
 	}{
 		{name: "published", push: "exit 0", status: "published", calls: 1},
 		{
-			name: "slow", push: "exec sleep 20", status: "failed:slow",
-			env: []string{"PUBLISH_ATTEMPTS=1", "PUBLISH_ATTEMPT_TIMEOUT=1"}, calls: 1,
+			name: "slow", push: "exit 0", timeout: cutAtTimeout, status: "failed:slow",
+			env: []string{"PUBLISH_ATTEMPTS=1", "PUBLISH_ATTEMPT_TIMEOUT=7"}, calls: 2,
 		},
 		// Two pushes and the upload probe between them.
 		{name: "refused twice", push: "exit 3", curl: "printf 202", status: "failed:refused", calls: 3},
@@ -124,6 +130,10 @@ func TestPublishScript_ReportsOutcomesInsteadOfFailing(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			stubs := map[string]string{"pushcmd": tc.push, "curl": tc.curl}
+			if tc.timeout != "" {
+				stubs["timeout"] = tc.timeout
+			}
+
 			run := runHackScript(t, "publish.sh", stubs, append(publishFastRetry, tc.env...), "ttl.sh/mcp-tg", "pushcmd")
 
 			if run.exitCode != 0 {

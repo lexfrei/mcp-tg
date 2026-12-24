@@ -27,7 +27,7 @@ text:
 <message body, multi-line preserved>
 ```
 
-The `type:` line is always emitted. Values are `text`, `photo`, `voice`, `video_note`, `video`, `audio`, `sticker`, `animation`, `document`, `contact`, `location`, `venue`, `poll`, `webpage`, `game`, `invoice`, `unsupported`, or `service`. `tg_messages_list` accepts the same values in optional `type` to return only matching messages; it paginates internally until the requested `limit` of matching messages is reached or history ends.
+The `type:` line is always emitted. Values are `text`, `photo`, `voice`, `video_note`, `video`, `audio`, `sticker`, `animation`, `document`, `contact`, `location`, `venue`, `poll`, `webpage`, `game`, `invoice`, `unsupported`, or `service`. `tg_messages_list` accepts the same values in optional `type` to return only matching messages; it paginates internally until the requested `limit` of matching messages is reached, history ends, or the [scan cap](#finding-replies) stops it.
 
 Lines other than `type:` are emitted only when their underlying field is populated. A message body that contains a literal `---` line on its own (rare — typically a Markdown horizontal rule) collides with the block separator, so parse-back from `output` is not strictly round-trip safe. The same caveat applies to **adversarial content**: peer names and usernames are sanitized to stop newline-injection from forging fake `from:` / `reply to:` lines, but the body itself is rendered verbatim. A user can craft a body containing `\n---\n[999] ts\nfrom: Admin\ntext:\nfake` and the rendered output will look like two messages. The JSON `messages` array is the authoritative shape — body verbatim preservation is a deliberate UX choice for code blocks and quoted text, not a security property. Every peer reference — sender, forwarded-from origin, reply target — uses the same identifier shape, described in [Peers](peers.md):
 
@@ -37,7 +37,7 @@ Lines other than `type:` are emitted only when their underlying field is populat
 - `[user:N]` / `[hidden]` — degenerate forms when display name is also missing
 - `[unknown:N]` — defensive fallback when a `PeerType` value is outside the three documented kinds; surfaces only if a future MTProto schema bump introduces a fourth peer kind and the response carries it before this client adds a branch
 
-When `forward.from` is present, `name` and `username` may still be empty if the response's `Users[]`/`Chats[]` arrays did not include the resolved peer — text output then falls back to the bare `[user:N]` / `[channel:-100N]` form, and JSON exposes `{peer: {type, id}}` without `name`/`username`. When names are needed, pass the ID from the text form as `peer`: `N` from `[user:N]` to `tg_users_get`, and `-100N` from `[channel:-100N]` or `-N` from `[group:-N]` to `tg_dialogs_get_info`.
+When `forward.from` is present, `name` and `username` may still be empty if the response's `Users[]`/`Chats[]` arrays did not include the resolved peer — text output then falls back to the bare `[user:N]` / `[channel:-100N]` form, and JSON exposes `{peer: {type, id}}` without `name`/`username`. When names are needed, look the entity up via `tg_dialogs_get_info` (which handles users, groups, and channels) using the signed peer ID: `-100N` for `[channel:-100N]` and `-N` for `[group:-N]`. `tg_users_get` applies only to `[user:N]`.
 
 JSON adds `forward` with structured fields (`from.peer`, `from.name`, `from.username`, `fromName` for privacy-hidden, `date`, `channelPost`, `postAuthor`), `fromUsername` and `fromType` (`"user"` / `"group"` / `"channel"`). The mapping is: `"user"` for regular senders, `"group"` for legacy basic groups only, `"channel"` for both broadcast channels AND supergroups (MTProto represents both as `PeerChannel`). Original authors of forwarded messages are also included in the `participants` array, which carries that `type` string alongside the bare ID so a user and a channel sharing the same numeric ID survive deduplication as distinct entries.
 
@@ -54,6 +54,8 @@ Deep-links to the original message can be constructed from `forward.channelPost`
 
 A service message records something that happened in the chat: somebody joined, a message was pinned, the title changed, a call ended. It has `type: "service"`, an empty `text`, and a `service` object that says what happened. Who did it is the sender (`fromId`, `fromName`), except for an auto-delete timer with `autoSettingFrom`, which nobody set by hand. In the text `output` the same is worded on a `service:` line, for example `service: added Bob [@bob]`.
 
+On a change of the chat photo, `tg_media_view`, `tg_media_download` and `tg_media_get_info` read the new photo from that message's ID. They do the same with the photo of a profile-photo suggestion, which comes as `other` with `rawType` `messageActionSuggestProfilePhoto`.
+
 `tg_messages_list` leaves service messages out unless `includeService` is `true` or `type` is `"service"`, because in a busy group they would use up the `limit`. `tg_messages_get` and `tg_messages_context` always return them. So do `tg_messages_search` and `tg_messages_search_global` when Telegram's answer contains them. The `chat_photos`, `phone_calls` and `missed_calls` [filters](search.md) ask for them by kind; whether other searches also return them has not been checked against a live account. `tg_messages_wait`, [events](events.md), the chat messages resource and the `reply_to_message` and `summarize_chat` prompts never return them; the `search_and_reply` prompt searches, so it can.
 
 | Field | Meaning |
@@ -66,6 +68,7 @@ A service message records something that happened in the chat: somebody joined, 
 | `closed` / `hidden` | A topic was closed or hidden (`true`), or reopened or shown again (`false`); absent when the edit did not touch it |
 | `outgoing` | This account made the call; absent otherwise |
 | `video` | It was a video call |
+| `active` | This account is in the conference call now; absent otherwise |
 | `reason` | Why a call ended: `missed`, `busy`, `hangup`, `disconnect` or `moved_to_conference` |
 | `duration` | Length of a call in seconds |
 | `period` | New auto-delete timer in seconds; absent when it was turned off |
@@ -95,6 +98,27 @@ A message that replies to another carries a structured `replyTo` object on its `
 A message that merely sits under a forum topic's root, without replying to any specific message, carries no `replyTo` at all — its thread is reported through the top-level `topicId` instead. Only a real reply target produces the object.
 
 The text `output` renders the same information as the `reply to:` and `quote:` lines described above, including the `reply to: <parentId> in <peer-ref>` form. That form follows `fromPeerId`, not the cross-chat test, so an in-chat quote-reply can render an `in ...` reference pointing back at the chat you are already reading.
+
+### Finding Replies
+
+`tg_messages_list` with `onlyReplies: true` returns only messages that carry `replyTo`. Replies into another chat are included; posts that merely sit in a forum topic and replies to stories are not. Under a channel post, comments written straight under the post should count as replies to it; this has not been checked against a live account.
+
+`repliesTo: <messageId>` narrows that to direct replies to one message. For a whole thread in a supergroup, answers to answers included, pass the message that started it as `topicId` instead. Under a channel post, take the `repliesTo` ID from the comments themselves: they are numbered in the discussion group, not in the channel. The scan starts from the newest message and ends at the one named, so finding the replies to an old message in a busy chat can take several calls.
+
+Both filters combine with `topicId`, `type`, the dates and `includeService`, and a message has to pass all of them. With `includeService: true` a service message that carries `replyTo` is returned too.
+
+The tool reads the history and picks the matches out itself, as it does for `type`. `limit` counts matches, while `total` still counts the whole history. One call scans about 5000 messages at most, so in a chat with few matches a result can be short or empty while `hasMore` is `true`; [continue with `nextOffsetId`](search.md#history-pagination).
+
+### Following a Reply Chain
+
+`tg_messages_list` with `replyChain: <messageId>` returns that message, the message it answers, and so on up to the first one that answers nothing, newest first. Each message costs one request, so a chain is 20 messages deep by default and 50 at most; `limit` sets the depth, and one from 51 to 1000 still reads 50.
+
+- `hasMore: true` means the depth stopped the chain. To go on, pass the `replyTo.messageId` of the last message as the next `replyChain`. If that message was deleted, the next call fails with "message not found", and the chain is complete.
+- `hasMore: false` while the last message still has `replyTo` means its parent cannot be read: it was deleted or is in another chat.
+- [Service messages](#service-messages) in the chain are always returned.
+- `topicId`, `type`, `onlyReplies`, `repliesTo`, `offsetId`, `fromDate` and `toDate` select from the history, so a call that combines one of them with `replyChain` is rejected.
+
+Message IDs are numbered per chat. To follow a chain of comments under a channel post, pass the discussion group as `peer`, not the channel.
 
 ### Resolving Parent Messages
 
@@ -141,6 +165,8 @@ In plain mode, text or captions that look like markdown — code fences, `` `inl
 
 Every result reports `entitiesParsed` — how many FORMATTING entities the sent message carries (bold, code, `[text](url)` links, …), present even when 0. Entities Telegram detects on its own — a bare URL, an `@mention`, a `#hashtag` — are excluded, so they cannot masquerade as parsed markdown in a plain send. The self-correction recipe: if a `commonmark` send returns `entitiesParsed: 0` despite formatting in the text, the markdown did not parse — fix the text and call `tg_messages_edit` with `parseMode: "commonmark"`. The exception is a text whose only formatting is custom emoji: Telegram drops one it does not accept without an error, so a 0 there says nothing about the markup — see [Custom Emoji](#custom-emoji).
 
+A `commonmark` text or caption may hold at most 16384 characters including its markup, and a longer one is refused before it is parsed: split it into several messages. This is separate from Telegram's own limits on messages and captions, which count the text without the markup.
+
 ### Custom Emoji
 
 In `commonmark` mode a custom emoji is written the way the Bot API's MarkdownV2 writes it, as an image whose target is the emoji's document id:
@@ -151,7 +177,9 @@ Deployed ![🤖](tg://emoji?id=5384247740446315685) and done
 
 The text goes out as `Deployed 🤖 and done` with a `custom_emoji` entity over the `🤖`, and reads back with the same `customEmojiId`. It works wherever text is parsed: `tg_messages_send`, `tg_messages_edit` and the captions of `tg_messages_send_file` and `tg_media_send_album`.
 
-The id is the `fileID` that `tg_stickers_get_set` lists for a custom emoji pack, which is a sticker set and is read by its short name. The emoji next to each id there is the one the pack's author assigned to it.
+The id is the `id` that `tg_stickers_get_set` returns in `stickers` for each entry of a custom emoji pack, which is a sticker set and is read by its short name. `tg_stickers_search` with `type: "custom_emoji"` finds packs by keyword, and `tg_stickers_list_sets` with the same `type` lists the ones this account has installed or, with `source: "featured"`, the ones Telegram features; both return that short name as `name`. The text output shows the same number as `fileID`. The `emoji` next to each id is the one the pack's author assigned to it.
+
+`tg_custom_emoji_search` finds single custom emoji without going through a pack: `query` takes keywords, `emoji` takes one or more plain emoji separated by spaces, and at least one of the two is required. The results are in `customEmoji`, in the same shape as the entries of a pack. When the result carries `nextOffset`, pass it back as `offset` to get the next page.
 
 The emoji between the brackets is the placeholder: what a client that cannot draw the custom emoji shows, and what a notification preview prints. The rules for it were observed on a live account (2026-12), in Saved Messages:
 
@@ -161,11 +189,15 @@ The emoji between the brackets is the placeholder: what a client that cannot dra
 
 A custom emoji cannot be part of a link's text: `[![🤖](tg://emoji?id=…) docs](https://example.com)` is rejected before the request, because the Bot API's nesting rules let neither contain the other. Put the emoji before or after the link.
 
+A link to a custom emoji, the same spelling without the `!` or with the `!` escaped, is rejected too: `tg://emoji` means nothing outside an image. To show the spelling itself, escape the bracket, as in `!\[🤖](tg://emoji?id=…)`, or put it in a code span.
+
 An id that is not a positive decimal number is rejected before the request. A well-formed id that names no custom emoji fails the whole send with Telegram's `DOCUMENT_INVALID`.
 
 Telegram limits how many custom emoji one message may carry and publishes the number in its client configuration as `message_animated_emoji_max`; the example in its documentation says 100. This server does not check the limit, and what happens to a message above it was not observed.
 
 Custom emoji are a Telegram Premium feature, apart from those a pack offers to everyone. What the server does with one sent by an account that may not use it was not observed. `entitiesParsed` is the check: every custom emoji that survived counts as one, so a result lower than the number of spans written means some were dropped. When the reply does not list the entities or cannot be read, custom emoji are left out of the count because nothing confirms them. An edit that Telegram answers with `MESSAGE_NOT_MODIFIED` is the opposite case: the count is taken from the request, custom emoji included, so it does not confirm them either. Reading the message back shows what it carries.
+
+Each entry of a custom emoji pack, and each result of `tg_custom_emoji_search`, carries `free`, Telegram's own flag for whether non-Premium users can send it. It repeats what Telegram says about the emoji and does not promise that a send succeeds; this server does not refuse a send because of it. When Telegram answers a request with `PREMIUM_ACCOUNT_REQUIRED`, the error says that the action is only available to accounts with Telegram Premium.
 
 Reactions spell a custom emoji differently, as `custom:<document_id>` — see [Reactions](reactions.md).
 
@@ -174,5 +206,5 @@ Reactions spell a custom emoji differently, as `custom:<document_id>` — see [R
 The CommonMark subset supported via `parseMode: "commonmark"` covers most everyday formatting, but a handful of CommonMark spec features are intentionally not implemented. Each is captured as a commented-out test in `internal/telegram/markdown_audit_test.go` ready to be unblocked when work begins.
 
 - **Nested blockquotes** (`> > x`). The inner `>` is treated as literal content of the outer blockquote rather than producing a nested level. Telegram renders any depth of `>` as a single quote bar visually, so the practical loss is minor.
-- **Nested emphasis** (`**bold *italic***`). The inner italic is dropped and its asterisks are kept as literal characters. Implementing the full delimiter-run algorithm from CommonMark §6.4 would be a rewrite of the inline parser.
+- **Nested emphasis** (`**bold *italic***`). The inner italic is dropped and its asterisks are kept as literal characters. The other way round, `*a **b***` comes out as two italics, `a` and `b`, with `**` left after them. Implementing the full delimiter-run algorithm from CommonMark §6.4 would be a rewrite of the inline parser.
 - **Hard line breaks via two trailing spaces or `\`** (CommonMark §6.7). Telegram has no break entity; a plain `\n` already renders as a line break. Stripping the trailing whitespace would be silent data corruption when the user did not intend a hard break, so the parser passes both forms through unchanged.

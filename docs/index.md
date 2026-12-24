@@ -1,6 +1,6 @@
 # mcp-tg
 
-MCP server for Telegram Client API (MTProto). Provides 113 tools, 4 resources, 3 prompts, and argument completions for comprehensive Telegram account management.
+MCP server for Telegram Client API (MTProto). Provides 115 tools, 4 resources, 3 prompts, and argument completions for comprehensive Telegram account management.
 
 Uses [gotd/td](https://github.com/gotd/td) for MTProto protocol — this is a **user account** client, not a bot.
 
@@ -15,7 +15,7 @@ Uses [gotd/td](https://github.com/gotd/td) for MTProto protocol — this is a **
 
 | Feature | Status |
 | --- | --- |
-| Tools | 113 tools with annotations (read-only / idempotent / write / destructive) |
+| Tools | 115 tools with annotations (read-only / idempotent / write / destructive) |
 | Resources | 4 (dialogs, profile, chat info, chat messages) |
 | Prompts | 3 (reply, summarize, search and reply) |
 | Completions | Peer argument autocompletion from dialogs |
@@ -38,7 +38,7 @@ Uses [gotd/td](https://github.com/gotd/td) for MTProto protocol — this is a **
 - **Resend after a dropped connection** — Telegram closes a long-lived connection on its own schedule, and a query the server had already acknowledged when that happens comes back from the client library as a lost result rather than an answer. Such a query is resent once on the new connection, with one WARN naming the request. The creating requests held back from the server-error resend are held back here too and come back asking you to check whether the call took effect; a resend that is lost again surfaces as a readable retry hint instead of `context canceled`
 - **Already in place** — editing a message, joining or leaving a group or channel, adding someone to a basic group, setting a title, slow mode, description or default permissions, turning forum mode on or off, removing a chat photo, and renaming a forum topic report success when Telegram refuses the change because the state it asks for already holds, and the reply describes that state. Pinning, reactions and removing a member still report such a refusal as an error, because it is not established that Telegram's code means the same thing there. Telegram gives the same answer whether you repeated the call yourself or a resend reached it after the first copy had applied, and does not say which, so the answer describes the state, not how it got there
 - **Auth guard** — resource reads, prompts and event polls are blocked with a clear error until the Telegram login completes; tool calls are not, since the login runs inside the first one that needs an account
-- **Pagination** — a ready-made `nextOffset*` cursor for dialog and group listing, `offset` for the blocked list, `offsetId` for message search and history; `tg_messages_list` can additionally filter by message `type`; `tg_messages_search_global` pages through a compound cursor (`offsetRate` + `offsetId` + `offsetPeer`)
+- **Pagination** — a ready-made `nextOffset*` cursor for dialog and group listing, `offset` for the blocked list, `offsetId` for message search and history, with a ready-made `nextOffsetId` from `tg_messages_list`, which can also filter by message `type`, `onlyReplies` and `repliesTo`; `tg_messages_search_global` pages through a compound cursor (`offsetRate` + `offsetId` + `offsetPeer`)
 
 ## Guides
 

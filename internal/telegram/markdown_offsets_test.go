@@ -1,0 +1,266 @@
+package telegram
+
+import (
+	"errors"
+	"math/rand/v2"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+	"unicode/utf16"
+)
+
+func TestParseMarkdown_EntityAroundAFencedBlockCoversAllOfIt(t *testing.T) {
+	cases := []struct {
+		name, input, plain string
+		want               []string
+	}{
+		{"quote", "> ```\ncode\n```", "code", []string{"quote[code]", "pre[code]"}},
+		{"bold with text around", "**x ```\ncode\n``` y**", "x code y", []string{"bold[x code y]", "pre[code]"}},
+		{
+			"two blocks and a later entity", "**```\nab" + robot + "\n``` ```\ncd\n```** *z*", "ab" + robot + " cd z",
+			[]string{"bold[ab" + robot + " cd]", "pre[ab" + robot + "]", "pre[cd]", "italic[z]"},
+		},
+		{"entity before the block", "**a** ```\ncode\n```", "a code", []string{"bold[a]", "pre[code]"}},
+		{"entity that ends where the block begins", "**a**```\ncode\n```", "acode", []string{"bold[a]", "pre[code]"}},
+		{"one-character block", "**x ```\nc\n```**", "x c", []string{"bold[x c]", "pre[c]"}},
+	}
+
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			plain, entities := ParseMarkdown(test.input)
+			if plain != test.plain {
+				t.Errorf("plain = %q, want %q", plain, test.plain)
+			}
+
+			if got := describeEntities(t, plain, entities); !slices.Equal(got, test.want) {
+				t.Errorf("entities = %q, want %q", got, test.want)
+			}
+		})
+	}
+}
+
+func TestParseMarkdown_MarkupAroundNothingStaysAsWritten(t *testing.T) {
+	for _, text := range []string{
+		"a ** b", "2 ** 3", "****", "a **** b", "a __ b", "____", "a || b", "||||", "~~", "a `` b", "``code``",
+		"__init", "**bold no close", "a **", "[](https://example.com)",
+	} {
+		plain, entities := ParseMarkdown(text)
+		if plain != text || len(entities) != 0 {
+			t.Errorf("ParseMarkdown(%q) = %q with %v, want the text alone", text, plain, entities)
+		}
+	}
+}
+
+func TestParseMarkdown_UnpairedMarkerLeavesLaterMarkupAlone(t *testing.T) {
+	cases := []struct {
+		input, plain string
+		want         []string
+	}{
+		{"[a **b](https://example.com) c**", "a **b c**", []string{"url[a **b]https://example.com"}},
+		{"a ** b *c*", "a ** b c", []string{"italic[c]"}},
+		{"a `` b `c`", "a `` b c", []string{"code[c]"}},
+	}
+
+	for _, test := range cases {
+		plain, entities := ParseMarkdown(test.input)
+		if plain != test.plain {
+			t.Errorf("%q: plain = %q, want %q", test.input, plain, test.plain)
+		}
+
+		if got := describeEntities(t, plain, entities); !slices.Equal(got, test.want) {
+			t.Errorf("%q: entities = %q, want %q", test.input, got, test.want)
+		}
+	}
+}
+
+// Telegram rejects an entity of length zero, so none may leave the parser
+// whatever the input: later passes can also empty a span that held text.
+func TestParseMarkdown_RandomMarkupNeverYieldsAnEmptyEntity(t *testing.T) {
+	tokens := []string{
+		"*", "**", "_", "__", "~~", "||", "`", "```", "```\n\n```", "```\nx\n```", "~~~\n~~~",
+		"[", "]", "](", "![", "(", ")", "<", ">", "\n> ", "\n>", "> ", "\n", "\n\n    ", " ", `\`,
+		"a", robot, "https://example.com", "tg://emoji?id=5", "<https://example.com>", emojiMarkup(robot, "7"), "[](u)",
+	}
+
+	rng := rand.New(rand.NewPCG(3, 4))
+
+	for range 200000 {
+		var source strings.Builder
+
+		for range 1 + rng.IntN(12) {
+			source.WriteString(tokens[rng.IntN(len(tokens))])
+		}
+
+		plain, entities := ParseMarkdown(source.String())
+		units := len(utf16.Encode([]rune(plain)))
+
+		for _, ent := range entities {
+			if ent.GetLength() <= 0 || ent.GetOffset() < 0 || ent.GetOffset()+ent.GetLength() > units {
+				t.Fatalf("%q -> %q: entity %+v is empty or outside the text", source.String(), plain, ent)
+			}
+		}
+	}
+}
+
+func TestValidateMarkdown_RefusesACustomEmojiTargetOnALink(t *testing.T) {
+	for _, text := range []string{
+		`\` + emojiMarkup(robot, "5"),
+		"[" + robot + "](tg://emoji?id=5)",
+		"[a [b](tg://emoji?id=5)](https://example.com)",
+		`[a \![b](tg://emoji?id=5)](https://example.com)`,
+		"![" + robot + "](tg://emoji?x=1&id=5)",
+		"[](tg://emoji?id=5)",
+		`\![](tg://emoji?id=5)`,
+	} {
+		err := ValidateMarkdown(text)
+		if !errors.Is(err, ErrCustomEmojiNotImage) {
+			t.Errorf("ValidateMarkdown(%q) = %v, want ErrCustomEmojiNotImage", text, err)
+		}
+
+		_, entities := ParseMarkdown(text)
+		if len(entities) != 0 {
+			t.Errorf("ParseMarkdown(%q) = %v, want no entity", text, entities)
+		}
+	}
+
+	literal := `!\[` + robot + "](tg://emoji?id=5)"
+
+	err := ValidateMarkdown(literal)
+	if err != nil {
+		t.Errorf("ValidateMarkdown(%q) = %v, want nil", literal, err)
+	}
+
+	if plain, entities := ParseMarkdown(literal); plain != emojiMarkup(robot, "5") || len(entities) != 0 {
+		t.Errorf("ParseMarkdown(%q) = %q with %v, want the markup as text", literal, plain, entities)
+	}
+}
+
+// The conversion to Telegram entities drops an empty one whatever produced
+// it, which would hide a parser that builds them again.
+func TestParseMarkdown_EmptyMarkupYieldsNoRawEntity(t *testing.T) {
+	for _, input := range []string{
+		"2 ** 3", "a**b", "****", "**", "__", "____", "~~~~", "||||", "``code``", "**a** ** b",
+		"[](https://example.com)", "a [](https://example.com/_b_) c", `[](https://example.com/\_b)`,
+	} {
+		_, entities := parseMarkdown(input)
+
+		for _, ent := range entities {
+			if ent.length <= 0 {
+				t.Errorf("%q: raw entity %+v is empty", input, ent)
+			}
+		}
+	}
+}
+
+func TestParseMarkdown_ALinkWithNoTextStaysAsWritten(t *testing.T) {
+	const input = "a [](https://example.com/_b_) *c*"
+
+	plain, entities := ParseMarkdown(input)
+	if want := "a [](https://example.com/_b_) c"; plain != want {
+		t.Errorf("plain = %q, want %q", plain, want)
+	}
+
+	if got, want := describeEntities(t, plain, entities), []string{"italic[c]"}; !slices.Equal(got, want) {
+		t.Errorf("entities = %q, want %q", got, want)
+	}
+}
+
+func TestParseMarkdown_ADoubledUnderscoreMayOpenAnItalic(t *testing.T) {
+	for input, want := range map[string]string{"__a_": "_a", "__foo and bar_": "_foo and bar"} {
+		plain, entities := ParseMarkdown(input)
+		if plain != want {
+			t.Errorf("%q: plain = %q, want %q", input, plain, want)
+		}
+
+		if got := describeEntities(t, plain, entities); !slices.Equal(got, []string{"italic[" + want[1:] + "]"}) {
+			t.Errorf("%q: entities = %q, want the italic", input, got)
+		}
+	}
+}
+
+func TestValidateMarkdown_CapsTheSourceLength(t *testing.T) {
+	// Characters, not bytes: the robot takes four.
+	longest := strings.Repeat(robot, MaxMarkdownSource)
+
+	err := ValidateMarkdown(longest)
+	if err != nil {
+		t.Errorf("a source of exactly the limit: ValidateMarkdown = %v, want nil", err)
+	}
+
+	err = ValidateMarkdown(longest + "a")
+	if !errors.Is(err, ErrMarkdownTooLong) {
+		t.Errorf("a source one over the limit: ValidateMarkdown = %v, want ErrMarkdownTooLong", err)
+	}
+}
+
+// parseTime is the best of up to three runs, which stops early once one is
+// within the budget: only a slow input needs the noise removed.
+func parseTime(t *testing.T, source string, budget time.Duration) time.Duration {
+	t.Helper()
+
+	var best time.Duration
+
+	for run := range 3 {
+		started := time.Now()
+
+		err := ValidateMarkdown(source)
+		if errors.Is(err, ErrMarkdownTooLong) {
+			t.Fatal("the source is over the cap and was not parsed")
+		}
+
+		if elapsed := time.Since(started); run == 0 || elapsed < best {
+			best = elapsed
+		}
+
+		if best <= budget {
+			break
+		}
+	}
+
+	return best
+}
+
+// A run of open brackets is quadratic by itself. An input of the same
+// length that takes many times longer rescans the text once more per
+// bracket, and at the cap such a call blocks for many seconds.
+func TestValidateMarkdown_NoRepeatedTargetIsCubic(t *testing.T) {
+	const (
+		length = MaxMarkdownSource / 3
+		factor = 8
+	)
+
+	budget := factor * parseTime(t, strings.Repeat("[", length)+")", 0)
+	tokens := []string{`\)`, `\(`, "(", ")", " ", "a", "!", "<", "`", "*", "tg://emoji?id="}
+
+	for _, first := range tokens {
+		for _, second := range tokens {
+			unit := "](" + first + second
+			count := length / (1 + len(unit))
+			source := strings.Repeat("[", count) + strings.Repeat(unit, count) + ")"
+
+			if elapsed := parseTime(t, source, budget); elapsed > budget {
+				t.Errorf("%q repeated %d times took %v, budget %v", unit, count, elapsed, budget)
+			}
+		}
+	}
+}
+
+func TestValidateMarkdown_IsNotCubicAtTheCap(t *testing.T) {
+	const unit = `](\) `
+
+	count := (MaxMarkdownSource - 1) / (1 + len(unit))
+	source := strings.Repeat("[", count) + strings.Repeat(unit, count) + ")"
+
+	if elapsed := parseTime(t, source, 10*time.Second); elapsed > 10*time.Second {
+		t.Errorf("took %v", elapsed)
+	}
+}
+
+// The cap must leave room for the markup of a message that uses all of
+// Telegram's own limit.
+func TestMaxMarkdownSource_LeavesRoomForMarkup(t *testing.T) {
+	if MaxMarkdownSource < 2*messageLengthFastPath {
+		t.Errorf("MaxMarkdownSource = %d, too close to the message limit %d", MaxMarkdownSource, messageLengthFastPath)
+	}
+}

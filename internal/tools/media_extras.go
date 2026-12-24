@@ -186,8 +186,9 @@ func readMediaInfo(ctx context.Context, client telegram.Client, params *MediaGet
 // MediaGetInfoTool returns the MCP tool definition for tg_media_get_info.
 func MediaGetInfoTool() *mcp.Tool {
 	return &mcp.Tool{
-		Name:        "tg_media_get_info",
-		Description: "Describe a message's media (type, MIME type, size, file name, duration, dimensions) without downloading it",
+		Name: "tg_media_get_info",
+		Description: "Describe a message's media (type, MIME type, size, file name, duration, dimensions) without downloading it; " +
+			"a chat-photo change or a profile-photo suggestion describes its photo",
 		Annotations: readOnlyAnnotations(),
 	}
 }
@@ -267,7 +268,8 @@ func MediaViewTool() *mcp.Tool {
 	return &mcp.Tool{
 		Name: "tg_media_view",
 		Description: "Look at a photo, image or video/document thumbnail from a Telegram message: " +
-			"the image is returned in the tool result, nothing is saved to disk",
+			"the image is returned in the tool result, nothing is saved to disk; " +
+			"a chat-photo change or a profile-photo suggestion shows its photo",
 		Annotations: readOnlyAnnotations(),
 	}
 }

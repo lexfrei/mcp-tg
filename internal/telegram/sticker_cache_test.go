@@ -3,6 +3,7 @@ package telegram
 import (
 	"bytes"
 	"context"
+	"slices"
 	"testing"
 
 	"github.com/cockroachdb/errors"
@@ -265,5 +266,60 @@ func TestConvertStickerSetFull_ReadsTheEmojiOfACustomEmojiPack(t *testing.T) {
 
 	if full.Stickers[1].Emoji != "\U0001F44D" {
 		t.Errorf("sticker: Emoji = %q, want the attribute's alt", full.Stickers[1].Emoji)
+	}
+}
+
+// messages.searchStickerSets may answer with any StickerSetCovered
+// constructor; they differ only in how many preview documents come along.
+func TestExtractStickerSets_KeepsEveryCoveredVariant(t *testing.T) {
+	set := func(id int64, name string) tg.StickerSet {
+		return tg.StickerSet{ID: id, Title: "Title " + name, ShortName: name, Count: int(id)}
+	}
+
+	got, err := extractStickerSets(&tg.MessagesFoundStickerSets{Sets: []tg.StickerSetCoveredClass{
+		&tg.StickerSetCovered{Set: set(1, "covered"), Cover: &tg.DocumentEmpty{}},
+		&tg.StickerSetMultiCovered{Set: set(2, "multi")},
+		&tg.StickerSetFullCovered{Set: set(3, "full")},
+		&tg.StickerSetNoCovered{Set: set(4, "none")},
+	}})
+	if err != nil {
+		t.Fatalf("extractStickerSets: %v", err)
+	}
+
+	want := []StickerSet{
+		{ID: 1, Title: "Title covered", Name: "covered", Count: 1},
+		{ID: 2, Title: "Title multi", Name: "multi", Count: 2},
+		{ID: 3, Title: "Title full", Name: "full", Count: 3},
+		{ID: 4, Title: "Title none", Name: "none", Count: 4},
+	}
+
+	if !slices.Equal(got, want) {
+		t.Errorf("extractStickerSets = %+v, want %+v", got, want)
+	}
+}
+
+// Only documentAttributeCustomEmoji says who may send its emoji, so a
+// sticker carries no such flag rather than a false one.
+func TestConvertStickerSetFull_CarriesTheFreeFlagOfCustomEmojiOnly(t *testing.T) {
+	full := convertStickerSetFull(&tg.MessagesStickerSet{Documents: []tg.DocumentClass{
+		&tg.Document{ID: 1, Attributes: []tg.DocumentAttributeClass{&tg.DocumentAttributeCustomEmoji{Free: true}}},
+		&tg.Document{ID: 2, Attributes: []tg.DocumentAttributeClass{&tg.DocumentAttributeCustomEmoji{}}},
+		&tg.Document{ID: 3, Attributes: []tg.DocumentAttributeClass{&tg.DocumentAttributeSticker{}}},
+	}})
+
+	if len(full.Stickers) != 3 {
+		t.Fatalf("got %d stickers, want 3", len(full.Stickers))
+	}
+
+	if free := full.Stickers[0].Free; free == nil || !*free {
+		t.Errorf("free custom emoji: Free = %v, want true", free)
+	}
+
+	if free := full.Stickers[1].Free; free == nil || *free {
+		t.Errorf("Premium custom emoji: Free = %v, want false", free)
+	}
+
+	if free := full.Stickers[2].Free; free != nil {
+		t.Errorf("sticker: Free = %v, want none", *free)
 	}
 }

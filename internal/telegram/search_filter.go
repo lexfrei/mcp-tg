@@ -12,10 +12,6 @@ import (
 // — a client-side classification applied after fetching — these map 1:1
 // onto Telegram's server-side InputMessagesFilter constructors, so the
 // server returns only matching messages.
-// Telegram's chatPhotos and phoneCalls filters are deliberately not
-// offered: they match service messages (messageActionChatEditPhoto,
-// messageActionPhoneCall), which convertMessages does not surface, so
-// every result page would come back empty while total reports matches.
 const (
 	SearchFilterPhotos     = "photos"
 	SearchFilterVideo      = "video"
@@ -32,6 +28,10 @@ const (
 	SearchFilterContacts   = "contacts"
 	SearchFilterPinned     = "pinned"
 	SearchFilterPoll       = "poll"
+
+	SearchFilterChatPhotos  = "chat_photos"
+	SearchFilterPhoneCalls  = "phone_calls"
+	SearchFilterMissedCalls = "missed_calls"
 )
 
 // Search scope names accepted by SearchGlobalOpts.Scope, restricting a
@@ -68,6 +68,10 @@ func searchFilterFactories() map[string]func() tg.MessagesFilterClass {
 		SearchFilterContacts:   func() tg.MessagesFilterClass { return &tg.InputMessagesFilterContacts{} },
 		SearchFilterPinned:     func() tg.MessagesFilterClass { return &tg.InputMessagesFilterPinned{} },
 		SearchFilterPoll:       func() tg.MessagesFilterClass { return &tg.InputMessagesFilterPoll{} },
+
+		SearchFilterChatPhotos:  func() tg.MessagesFilterClass { return &tg.InputMessagesFilterChatPhotos{} },
+		SearchFilterPhoneCalls:  func() tg.MessagesFilterClass { return &tg.InputMessagesFilterPhoneCalls{} },
+		SearchFilterMissedCalls: func() tg.MessagesFilterClass { return &tg.InputMessagesFilterPhoneCalls{Missed: true} },
 	}
 }
 

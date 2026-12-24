@@ -1,0 +1,312 @@
+package telegram
+
+import "github.com/gotd/td/tg"
+
+// Actions a service message reports in ServiceAction.Action.
+const (
+	ServiceChatCreated           = "chat_created"
+	ServiceChannelCreated        = "channel_created"
+	ServiceMemberJoined          = "member_joined"
+	ServiceMemberJoinedByLink    = "member_joined_by_link"
+	ServiceMemberJoinedByRequest = "member_joined_by_request"
+	ServiceMembersAdded          = "members_added"
+	ServiceMemberLeft            = "member_left"
+	ServiceMemberRemoved         = "member_removed"
+	ServiceTitleChanged          = "title_changed"
+	ServicePhotoChanged          = "photo_changed"
+	ServicePhotoRemoved          = "photo_removed"
+	ServiceMessagePinned         = "message_pinned"
+	ServiceMigratedTo            = "migrated_to"
+	ServiceMigratedFrom          = "migrated_from"
+	ServiceTopicCreated          = "topic_created"
+	ServiceTopicEdited           = "topic_edited"
+	ServicePhoneCall             = "phone_call"
+	ServiceConferenceCall        = "conference_call"
+	ServiceGroupCallStarted      = "group_call_started"
+	ServiceGroupCallEnded        = "group_call_ended"
+	ServiceAutoDeleteChanged     = "auto_delete_changed"
+	ServiceOther                 = "other"
+)
+
+// ServiceActions returns every value ServiceAction.Action can carry.
+func ServiceActions() []string {
+	return []string{
+		ServiceChatCreated,
+		ServiceChannelCreated,
+		ServiceMemberJoined,
+		ServiceMemberJoinedByLink,
+		ServiceMemberJoinedByRequest,
+		ServiceMembersAdded,
+		ServiceMemberLeft,
+		ServiceMemberRemoved,
+		ServiceTitleChanged,
+		ServicePhotoChanged,
+		ServicePhotoRemoved,
+		ServiceMessagePinned,
+		ServiceMigratedTo,
+		ServiceMigratedFrom,
+		ServiceTopicCreated,
+		ServiceTopicEdited,
+		ServicePhoneCall,
+		ServiceConferenceCall,
+		ServiceGroupCallStarted,
+		ServiceGroupCallEnded,
+		ServiceAutoDeleteChanged,
+		ServiceOther,
+	}
+}
+
+const callMissed = "missed"
+
+// ServiceAction says what a service message reports. Who did it is the
+// message's sender, unless AutoSettingFrom is set.
+type ServiceAction struct {
+	Action   string    `json:"action"`
+	Users    []PeerRef `json:"users,omitempty"`    // whom it was done to, or who else is in the call
+	Inviter  *PeerRef  `json:"inviter,omitempty"`  // owner of the invite link used
+	Title    string    `json:"title,omitempty"`    // of the chat or topic
+	Chat     *PeerRef  `json:"chat,omitempty"`     // other side of a basic group's upgrade
+	Closed   *bool     `json:"closed,omitempty"`   // topic edits: nil = not changed
+	Hidden   *bool     `json:"hidden,omitempty"`   // topic edits: nil = not changed
+	Outgoing bool      `json:"outgoing,omitempty"` // calls: this account made it
+	Video    bool      `json:"video,omitempty"`
+	Reason   string    `json:"reason,omitempty"`   // why a call ended
+	Duration int       `json:"duration,omitempty"` // of a call, in seconds
+	Period   int       `json:"period,omitempty"`   // auto-delete timer in seconds; 0 = turned off
+	// AutoSettingFrom is set when nobody changed the auto-delete timer by hand:
+	// it came from this participant's default for new chats.
+	AutoSettingFrom *PeerRef `json:"autoSettingFrom,omitempty"`
+	RawType         string   `json:"rawType,omitempty"` // TL constructor behind ServiceOther
+}
+
+func convertServiceMessage(raw *tg.MessageService) Message {
+	msg := Message{
+		ID:      raw.ID,
+		Out:     raw.Out,
+		Date:    raw.Date,
+		Type:    MessageTypeService,
+		PeerID:  extractPeerID(raw.PeerID),
+		ReplyTo: extractReplyTo(raw.ReplyTo),
+		TopicID: extractTopicID(raw.ReplyTo),
+		Service: serviceAction(raw),
+	}
+	msg.FromID, msg.FromType = extractFromIDAndType(raw.FromID)
+
+	return msg
+}
+
+func serviceAction(raw *tg.MessageService) *ServiceAction {
+	action := memberAction(raw)
+	if action == nil {
+		action = chatAction(raw.Action)
+	}
+
+	if action == nil {
+		action = topicAction(raw.Action)
+	}
+
+	if action == nil {
+		action = callAction(raw)
+	}
+
+	if action == nil {
+		action = &ServiceAction{Action: ServiceOther}
+		if raw.Action != nil {
+			action.RawType = raw.Action.TypeName()
+		}
+	}
+
+	return action
+}
+
+func memberAction(raw *tg.MessageService) *ServiceAction {
+	switch typed := raw.Action.(type) {
+	case *tg.MessageActionChatAddUser:
+		if len(typed.Users) == 1 && isSender(raw, typed.Users[0]) {
+			return &ServiceAction{Action: ServiceMemberJoined}
+		}
+
+		return &ServiceAction{Action: ServiceMembersAdded, Users: userPeerRefs(typed.Users)}
+	case *tg.MessageActionChatJoinedByLink:
+		return &ServiceAction{
+			Action:  ServiceMemberJoinedByLink,
+			Inviter: &PeerRef{Peer: InputPeer{Type: PeerUser, ID: typed.InviterID}},
+		}
+	case *tg.MessageActionChatJoinedByRequest:
+		return &ServiceAction{Action: ServiceMemberJoinedByRequest}
+	case *tg.MessageActionChatDeleteUser:
+		if isSender(raw, typed.UserID) {
+			return &ServiceAction{Action: ServiceMemberLeft}
+		}
+
+		return &ServiceAction{Action: ServiceMemberRemoved, Users: userPeerRefs([]int64{typed.UserID})}
+	default:
+		return nil
+	}
+}
+
+func isSender(raw *tg.MessageService, userID int64) bool {
+	fromID, fromType := extractFromIDAndType(raw.FromID)
+
+	return fromType == PeerUser && fromID == userID
+}
+
+func chatAction(action tg.MessageActionClass) *ServiceAction {
+	switch typed := action.(type) {
+	case *tg.MessageActionChatCreate:
+		return &ServiceAction{Action: ServiceChatCreated, Title: typed.Title, Users: userPeerRefs(typed.Users)}
+	case *tg.MessageActionChannelCreate:
+		return &ServiceAction{Action: ServiceChannelCreated, Title: typed.Title}
+	case *tg.MessageActionChatEditTitle:
+		return &ServiceAction{Action: ServiceTitleChanged, Title: typed.Title}
+	case *tg.MessageActionChatEditPhoto:
+		return &ServiceAction{Action: ServicePhotoChanged}
+	case *tg.MessageActionChatDeletePhoto:
+		return &ServiceAction{Action: ServicePhotoRemoved}
+	case *tg.MessageActionPinMessage:
+		return &ServiceAction{Action: ServiceMessagePinned}
+	case *tg.MessageActionSetMessagesTTL:
+		return autoDeleteAction(typed)
+	default:
+		return migrationAction(action)
+	}
+}
+
+func autoDeleteAction(raw *tg.MessageActionSetMessagesTTL) *ServiceAction {
+	action := &ServiceAction{Action: ServiceAutoDeleteChanged, Period: raw.Period}
+
+	if userID, automatic := raw.GetAutoSettingFrom(); automatic {
+		action.AutoSettingFrom = &PeerRef{Peer: InputPeer{Type: PeerUser, ID: userID}}
+	}
+
+	return action
+}
+
+func migrationAction(action tg.MessageActionClass) *ServiceAction {
+	switch typed := action.(type) {
+	case *tg.MessageActionChatMigrateTo:
+		return &ServiceAction{
+			Action: ServiceMigratedTo,
+			Chat:   &PeerRef{Peer: InputPeer{Type: PeerChannel, ID: typed.ChannelID}},
+		}
+	case *tg.MessageActionChannelMigrateFrom:
+		return &ServiceAction{
+			Action: ServiceMigratedFrom,
+			Chat:   &PeerRef{Peer: InputPeer{Type: PeerChat, ID: typed.ChatID}, Name: typed.Title},
+		}
+	default:
+		return nil
+	}
+}
+
+func topicAction(action tg.MessageActionClass) *ServiceAction {
+	switch typed := action.(type) {
+	case *tg.MessageActionTopicCreate:
+		return &ServiceAction{Action: ServiceTopicCreated, Title: typed.Title}
+	case *tg.MessageActionTopicEdit:
+		edit := &ServiceAction{Action: ServiceTopicEdited, Title: typed.Title}
+
+		if closed, changed := typed.GetClosed(); changed {
+			edit.Closed = &closed
+		}
+
+		if hidden, changed := typed.GetHidden(); changed {
+			edit.Hidden = &hidden
+		}
+
+		return edit
+	default:
+		return nil
+	}
+}
+
+func callAction(raw *tg.MessageService) *ServiceAction {
+	switch typed := raw.Action.(type) {
+	case *tg.MessageActionPhoneCall:
+		return &ServiceAction{
+			Action: ServicePhoneCall, Outgoing: raw.Out, Video: typed.Video,
+			Reason: callEndReason(typed.Reason), Duration: typed.Duration,
+		}
+	case *tg.MessageActionConferenceCall:
+		call := &ServiceAction{
+			Action: ServiceConferenceCall, Outgoing: raw.Out, Video: typed.Video, Duration: typed.Duration,
+		}
+
+		if typed.Missed {
+			call.Reason = callMissed
+		}
+
+		for _, other := range typed.OtherParticipants {
+			call.Users = append(call.Users, PeerRef{Peer: extractPeerID(other)})
+		}
+
+		return call
+	case *tg.MessageActionGroupCall:
+		// Telegram sets the duration only on a call that is over.
+		if duration, ended := typed.GetDuration(); ended {
+			return &ServiceAction{Action: ServiceGroupCallEnded, Duration: duration}
+		}
+
+		return &ServiceAction{Action: ServiceGroupCallStarted}
+	default:
+		return nil
+	}
+}
+
+func callEndReason(reason tg.PhoneCallDiscardReasonClass) string {
+	switch reason.(type) {
+	case *tg.PhoneCallDiscardReasonMissed:
+		return callMissed
+	case *tg.PhoneCallDiscardReasonDisconnect:
+		return "disconnect"
+	case *tg.PhoneCallDiscardReasonHangup:
+		return "hangup"
+	case *tg.PhoneCallDiscardReasonBusy:
+		return "busy"
+	case *tg.PhoneCallDiscardReasonMigrateConferenceCall:
+		return "moved_to_conference"
+	default:
+		return ""
+	}
+}
+
+func userPeerRefs(ids []int64) []PeerRef {
+	refs := make([]PeerRef, len(ids))
+	for idx, userID := range ids {
+		refs[idx].Peer = InputPeer{Type: PeerUser, ID: userID}
+	}
+
+	return refs
+}
+
+func fillServiceRefs(action *ServiceAction, users, chats map[int64]peerRef) {
+	for idx := range action.Users {
+		fillPeerRef(&action.Users[idx], users, chats)
+	}
+
+	fillPeerRef(action.Inviter, users, chats)
+	fillPeerRef(action.Chat, users, chats)
+	fillPeerRef(action.AutoSettingFrom, users, chats)
+}
+
+func fillPeerRef(target *PeerRef, users, chats map[int64]peerRef) {
+	if target == nil {
+		return
+	}
+
+	if ref, ok := lookupRefByPeer(target.Peer, users, chats); ok {
+		applyPeerRef(&target.Name, &target.Username, ref)
+	}
+}
+
+func withoutService(msgs []Message) []Message {
+	kept := make([]Message, 0, len(msgs))
+
+	for idx := range msgs {
+		if msgs[idx].Service == nil {
+			kept = append(kept, msgs[idx])
+		}
+	}
+
+	return kept
+}

@@ -142,6 +142,74 @@ func TestWarmFolder_ReachesPastAPageOfPinnedDialogs(t *testing.T) {
 	}
 }
 
+// A dialog without a top message has no date, and a request from date zero is
+// the first page again. The scan goes on from a dated dialog before it.
+func TestWarmFolder_ReachesPastUndatedDialogs(t *testing.T) {
+	for name, server := range map[string]*dialogServer{
+		"at the page boundary":        {total: 250, undated: undatedDialogs(99, 100)},
+		"several at the boundary":     {total: 250, perDate: 4, undated: undatedDialogs(95, 101)},
+		"right after pinned dialogs":  {total: 250, pinned: 99, undated: undatedDialogs(99, 100)},
+		"a page of pinned dialogs":    {total: 250, pinned: 100, undated: undatedDialogs(0, 100)},
+		"at the end of the list":      {total: 250, undated: undatedDialogs(249, 250)},
+		"at the end of a full page":   {total: 200, undated: undatedDialogs(199, 200)},
+		"with the boundary repeated":  {total: 250, inclusive: true, undated: undatedDialogs(249, 250)},
+		"a last page of nothing else": {total: 250, undated: undatedDialogs(200, 250)},
+	} {
+		for folderID, archived := range map[int]bool{0: false, warmArchiveFolderID: true} {
+			server.archived = archived
+			wrapper := newWrapperWithInvoker(server)
+
+			err := wrapper.warmFolder(t.Context(), folderID)
+			if err != nil {
+				t.Errorf("%s, folder %d: %v", name, folderID, err)
+			}
+
+			for idx := range server.total {
+				if _, hit := wrapper.cache.Lookup(PeerUser, dialogUserID(idx)); !hit {
+					t.Errorf("%s, folder %d: dialog %d is not cached", name, folderID, idx)
+
+					break
+				}
+			}
+		}
+	}
+}
+
+func undatedDialogs(from, to int) map[int]bool {
+	undated := make(map[int]bool, to-from)
+	for idx := from; idx < to; idx++ {
+		undated[idx] = true
+	}
+
+	return undated
+}
+
+// A full page without a dated dialog hides whatever follows it, so the scan
+// is held as a failure and not taken for a finished one.
+func TestWarmDialogsCache_HoldsAScanStoppedByUndatedDialogs(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		stopped := &dialogServer{total: 250, undated: undatedDialogs(100, 200)}
+		wrapper := newWrapperWithInvoker(folderServers{main: stopped, archive: &dialogServer{archived: true}})
+
+		for range 2 {
+			err := wrapper.warmDialogsCache(t.Context())
+			if !errors.Is(err, ErrDialogScanStalled) || wrapper.warmedAt.Load() != 0 || len(stopped.requests) != 2 {
+				t.Errorf("err = %v, warmedAt = %d, requests = %d; want the failure held after one scan of two pages",
+					err, wrapper.warmedAt.Load(), len(stopped.requests))
+			}
+		}
+
+		stopped.undated = nil
+
+		time.Sleep(warmRetryFirst)
+
+		err := wrapper.warmDialogsCache(t.Context())
+		if err != nil || wrapper.warmedAt.Load() == 0 {
+			t.Errorf("err = %v, warmedAt = %d; want a completed scan on the retry", err, wrapper.warmedAt.Load())
+		}
+	})
+}
+
 // folderServers answers for the main list and the archive, each with its own
 // server.
 type folderServers struct {
@@ -232,6 +300,17 @@ func TestContinueAfter_NamesAPinnedDialogByPeerAlone(t *testing.T) {
 		if next == nil || next.OffsetDate != 0 || next.OffsetID != 0 || next.OffsetPeer == nil || *next.OffsetPeer != peer {
 			t.Errorf("next = %+v, want the peer alone", next)
 		}
+	}
+}
+
+// Basic groups have no access hash by design, so its absence does not keep one
+// from marking a place.
+func TestContinueAfter_NamesABasicGroupWithoutAnAccessHash(t *testing.T) {
+	peer := InputPeer{Type: PeerChat, ID: 1}
+
+	next := continueAfter(DialogOpts{Limit: 1}, []Dialog{{Peer: peer, TopMessageID: 5, LastMessageDate: 9}})
+	if next == nil || next.OffsetDate != 9 || next.OffsetID != 5 || next.OffsetPeer == nil || *next.OffsetPeer != peer {
+		t.Errorf("next = %+v, want the date, the message and the group", next)
 	}
 }
 

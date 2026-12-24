@@ -17,6 +17,7 @@ type MessagesListParams struct {
 	FromDate       *int   `json:"fromDate,omitempty"       jsonschema:"Only messages at or after this unix timestamp; still capped at limit"`
 	ToDate         *int   `json:"toDate,omitempty"         jsonschema:"Start from the newest message at or before this unix timestamp"`
 	Type           string `json:"type,omitempty"           jsonschema:"Optional message type filter"`
+	IncludeService *bool  `json:"includeService,omitempty" jsonschema:"Also return service messages: joins, pins, calls... (default false)"`
 	Format         string `json:"format,omitempty"         jsonschema:"Output shape: full (default), json (messages only), text (output only)"`
 	ResolveReplies *bool  `json:"resolveReplies,omitempty" jsonschema:"Fetch reply parent text (default false; one call per 200 unseen)"`
 }
@@ -111,6 +112,8 @@ func fetchMessages(
 		OffsetID:   deref(params.OffsetID),
 		OffsetDate: deref(params.ToDate),
 		MinDate:    deref(params.FromDate),
+
+		IncludeService: deref(params.IncludeService),
 	})
 }
 
@@ -293,6 +296,8 @@ func fetchMessageTypeFilterPage(
 		OffsetID:   offsetID,
 		OffsetDate: offsetDate,
 		MinDate:    deref(params.FromDate),
+
+		IncludeService: params.Type == telegram.MessageTypeService,
 	}
 
 	msgs, total, err := getMessageHistoryPage(ctx, client, peer, deref(params.TopicID), opts)

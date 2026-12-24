@@ -761,12 +761,18 @@ func convertMessages(
 	msgs := make([]Message, 0, len(raw))
 
 	for _, m := range raw {
-		msg, ok := m.(*tg.Message)
-		if !ok {
+		var converted Message
+
+		switch typed := m.(type) {
+		case *tg.Message:
+			converted = ConvertMessage(typed)
+		case *tg.MessageService:
+			converted = convertServiceMessage(typed)
+			fillServiceRefs(converted.Service, users, chats)
+		default:
 			continue
 		}
 
-		converted := ConvertMessage(msg)
 		fillSenderRef(&converted, users, chats, peer)
 		fillForwardRefs(&converted, users, chats)
 		fillReplyToRef(&converted, users, chats)

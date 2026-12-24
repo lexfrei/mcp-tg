@@ -20,6 +20,7 @@ type chatMessagesMock struct {
 
 	resolved telegram.InputPeer
 	messages []telegram.Message
+	opts     telegram.HistoryOpts
 }
 
 func (m *chatMessagesMock) ResolvePeer(_ context.Context, _ string) (telegram.InputPeer, error) {
@@ -27,8 +28,10 @@ func (m *chatMessagesMock) ResolvePeer(_ context.Context, _ string) (telegram.In
 }
 
 func (m *chatMessagesMock) GetHistory(
-	_ context.Context, _ telegram.InputPeer, _ telegram.HistoryOpts,
+	_ context.Context, _ telegram.InputPeer, opts telegram.HistoryOpts,
 ) ([]telegram.Message, int, bool, error) {
+	m.opts = opts
+
 	return m.messages, len(m.messages), false, nil
 }
 
@@ -61,6 +64,21 @@ func TestChatMessagesTemplateMIMETypeMatchesHandler(t *testing.T) {
 	if template.MIMEType != result.Contents[0].MIMEType {
 		t.Errorf("template MIMEType=%q vs handler MIMEType=%q — must agree so MCP clients render the resource correctly",
 			template.MIMEType, result.Contents[0].MIMEType)
+	}
+}
+
+func TestChatMessagesHandler_LeavesServiceMessagesOut(t *testing.T) {
+	mock := &chatMessagesMock{resolved: telegram.InputPeer{Type: telegram.PeerUser, ID: 1}}
+
+	_, err := chatMessagesHandler(mock)(context.Background(), &mcp.ReadResourceRequest{
+		Params: &mcp.ReadResourceParams{URI: "tg://chat/durov/messages"},
+	})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if mock.opts.Limit == 0 || mock.opts.IncludeService {
+		t.Errorf("history opts = %+v, want a read without service messages", mock.opts)
 	}
 }
 

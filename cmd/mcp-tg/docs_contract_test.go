@@ -1768,6 +1768,42 @@ func TestDocsTypeValues_MatchMessageTypes(t *testing.T) {
 	}
 }
 
+var docsServiceActions = regexp.MustCompile(`(?m)^Actions: ([^.]+)\.`)
+
+// TestDocsServiceMessages_MatchTheCode pins the documented service actions and
+// fields against what a service message can carry, both ways.
+func TestDocsServiceMessages_MatchTheCode(t *testing.T) {
+	body := readDocsPage(t, docsMessagesPage)
+
+	match := docsServiceActions.FindStringSubmatch(body)
+	if match == nil {
+		t.Fatalf("%s no longer lists the service actions", docsMessagesPage)
+	}
+
+	want := telegram.ServiceActions()
+	slices.Sort(want)
+
+	if documented := backtickedValues(match[1]); !slices.Equal(documented, want) {
+		t.Errorf("%s documents service actions %v, code has %v", docsMessagesPage, documented, want)
+	}
+
+	var tags []string
+
+	for field := range reflect.TypeFor[telegram.ServiceAction]().Fields() {
+		tag, _, _ := strings.Cut(field.Tag.Get("json"), ",")
+		tags = append(tags, tag)
+	}
+
+	documented := docsFieldTable(t, body, "## Service Messages")
+
+	slices.Sort(tags)
+	slices.Sort(documented)
+
+	if !slices.Equal(documented, tags) {
+		t.Errorf("%s documents service fields %v, the code serializes %v", docsMessagesPage, documented, tags)
+	}
+}
+
 var docsScopeValues = regexp.MustCompile(`takes ` + "`scope`" + ` \(([^)]+)\)`)
 
 // TestDocsScopeValues_MatchTheCode pins the documented global-search

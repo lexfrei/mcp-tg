@@ -65,10 +65,20 @@ func TestMedia_ReadsTheNewChatPhoto(t *testing.T) {
 	}
 }
 
+func TestMedia_ReadsASuggestedProfilePhoto(t *testing.T) {
+	wrapper := serviceWrapper(mediaPeer.ID, &tg.MessageActionSuggestProfilePhoto{Photo: newChatPhoto().Photo})
+
+	info, err := wrapper.GetMediaInfo(t.Context(), mediaPeer, 10)
+	if err != nil || info.Type != MessageTypePhoto || info.Width != 640 {
+		t.Errorf("GetMediaInfo = %+v, %v; want a 640px photo", info, err)
+	}
+}
+
 func TestMedia_ServiceMessageWithoutAPhoto(t *testing.T) {
 	for name, action := range map[string]tg.MessageActionClass{
-		"a pin":       &tg.MessageActionPinMessage{},
-		"empty photo": &tg.MessageActionChatEditPhoto{Photo: &tg.PhotoEmpty{ID: 4}},
+		"a pin":                 &tg.MessageActionPinMessage{},
+		"empty photo":           &tg.MessageActionChatEditPhoto{Photo: &tg.PhotoEmpty{ID: 4}},
+		"empty suggested photo": &tg.MessageActionSuggestProfilePhoto{Photo: &tg.PhotoEmpty{ID: 4}},
 	} {
 		wrapper := serviceWrapper(mediaPeer.ID, action)
 

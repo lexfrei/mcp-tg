@@ -188,7 +188,7 @@ func MediaGetInfoTool() *mcp.Tool {
 	return &mcp.Tool{
 		Name: "tg_media_get_info",
 		Description: "Describe a message's media (type, MIME type, size, file name, duration, dimensions) without downloading it; " +
-			"a chat-photo change describes its new photo",
+			"a chat-photo change or a profile-photo suggestion describes its photo",
 		Annotations: readOnlyAnnotations(),
 	}
 }
@@ -269,7 +269,7 @@ func MediaViewTool() *mcp.Tool {
 		Name: "tg_media_view",
 		Description: "Look at a photo, image or video/document thumbnail from a Telegram message: " +
 			"the image is returned in the tool result, nothing is saved to disk; " +
-			"a chat-photo change shows its new photo",
+			"a chat-photo change or a profile-photo suggestion shows its photo",
 		Annotations: readOnlyAnnotations(),
 	}
 }

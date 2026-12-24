@@ -234,10 +234,12 @@ func TestMediaTools_PropagateClientErrors(t *testing.T) {
 	}
 }
 
-func TestMediaReadTools_SayTheyReadAChatPhotoChange(t *testing.T) {
+func TestMediaReadTools_SayTheyReadServiceMessagePhotos(t *testing.T) {
 	for _, tool := range []*mcp.Tool{MediaViewTool(), MediaDownloadTool(), MediaGetInfoTool()} {
-		if !strings.Contains(tool.Description, "chat-photo change") {
-			t.Errorf("%s: description = %q", tool.Name, tool.Description)
+		for _, source := range []string{"chat-photo change", "profile-photo suggestion"} {
+			if !strings.Contains(tool.Description, source) {
+				t.Errorf("%s: description lacks %q: %q", tool.Name, source, tool.Description)
+			}
 		}
 	}
 }

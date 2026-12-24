@@ -56,7 +56,7 @@ Every tool that takes a `peer` accepts the identifier formats described in [Peer
 
 - `tg_groups_list` — List groups
 - `tg_groups_info` — Get group info
-- `tg_groups_join` — Join a public channel or supergroup
+- `tg_groups_join` — Join a public channel or supergroup; reports `requestSent` when the chat approves new members
 - `tg_groups_leave` — Leave a group or channel
 - `tg_groups_rename` — Rename a group
 - `tg_groups_members_add` — Add a member; fails when Telegram leaves the user out

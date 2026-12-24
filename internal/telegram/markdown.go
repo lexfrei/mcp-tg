@@ -253,9 +253,8 @@ func findOpenFence(text string) (int, string) {
 
 // substituteCodeBlocks walks text, replacing each preHolder rune with the
 // corresponding saved body. It emits one rawEntity per block with its offset
-// taken from the final builder state, and shifts every previously-parsed
-// entity whose start lies past the placeholder by utf16Len(body) - 1 so the
-// blockquote/inline/bold entities continue to point at the right slice.
+// taken from the final builder state, and adjusts every previously-parsed
+// entity so that it keeps pointing at the right slice.
 func substituteCodeBlocks(
 	text string, entities []rawEntity, blocks []codeBlock,
 ) (string, []rawEntity) {
@@ -281,14 +280,14 @@ func substituteCodeBlocks(
 
 		result.WriteString(body)
 
+		makeRoom(out, start, bodyLen-1)
+
 		out = append(out, rawEntity{
 			start:  start,
 			length: bodyLen,
-			kind:   "pre",
+			kind:   EntityTypePre,
 			extra:  blocks[blockIdx].lang,
 		})
-
-		shiftAfter(out, start, bodyLen-1)
 
 		blockIdx++
 	}
@@ -296,18 +295,18 @@ func substituteCodeBlocks(
 	return result.String(), out
 }
 
-// shiftAfter adds delta to the start field of every entity whose start is
-// strictly greater than threshold. Equal-start entities are not shifted:
-// they belong at the placeholder position itself (the pre entity we just
-// emitted); nothing else should legitimately share that coordinate.
-func shiftAfter(entities []rawEntity, threshold, delta int) {
-	if delta == 0 {
-		return
-	}
-
+// makeRoom adjusts the entities for a one-unit placeholder at pos that
+// grew by delta: one that starts later moves, one that covers the
+// placeholder grows with it.
+func makeRoom(entities []rawEntity, pos, delta int) {
 	for idx := range entities {
-		if entities[idx].start > threshold {
-			entities[idx].start += delta
+		ent := &entities[idx]
+
+		switch {
+		case ent.start > pos:
+			ent.start += delta
+		case ent.start+ent.length > pos:
+			ent.length += delta
 		}
 	}
 }

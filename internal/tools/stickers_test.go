@@ -204,3 +204,17 @@ func TestStickerSchemas_OptionalEnums(t *testing.T) {
 		}
 	}
 }
+
+func TestCustomEmojiSearch_AcceptsAFullPage(t *testing.T) {
+	mock := &mockClient{}
+
+	_, _, err := NewCustomEmojiSearchHandler(mock)(context.Background(), nil,
+		CustomEmojiSearchParams{Query: "x", Limit: new(100)})
+	if err != nil {
+		t.Fatalf("limit 100: %v", err)
+	}
+
+	if mock.lastEmojiSearch.Limit != 100 {
+		t.Errorf("limit = %d, want 100", mock.lastEmojiSearch.Limit)
+	}
+}

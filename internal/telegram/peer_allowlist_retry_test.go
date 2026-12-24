@@ -2,6 +2,7 @@ package telegram
 
 import (
 	"context"
+	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -143,61 +144,148 @@ func TestPeerAllowlist_FloodWaitHoldsTheEntryForItsDelay(t *testing.T) {
 func TestPeerAllowlist_CancellationIsNotRemembered(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
-		expired bool
+		expires bool
 		err     error
 	}{
-		{name: "the caller's context ended", expired: true, err: context.DeadlineExceeded},
+		{name: "the caller's context ended", expires: true, err: context.DeadlineExceeded},
 		{name: "the connection closed under a live request", err: context.Canceled},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			ctx := t.Context()
+			synctest.Test(t, func(t *testing.T) {
+				ctx := t.Context()
 
-			if tc.expired {
-				var cancel context.CancelFunc
+				if tc.expires {
+					var cancel context.CancelFunc
 
-				ctx, cancel = context.WithDeadline(ctx, time.Unix(0, 0))
-				defer cancel()
-			}
+					ctx, cancel = context.WithTimeout(ctx, time.Second)
+					defer cancel()
+				}
 
-			fake := &flakyResolver{errs: []error{tc.err}}
-			list := NewPeerAllowlist(fake, []string{"@friend"})
-			_ = checkFriend(ctx, list)
+				fake := &flakyResolver{errs: []error{tc.err}, onResolve: func() { time.Sleep(2 * time.Second) }}
+				list := NewPeerAllowlist(fake, []string{"@friend"})
+				_ = checkFriend(ctx, list)
 
-			err := checkFriend(t.Context(), list)
-			if err != nil || fake.calls != 2 {
-				t.Fatalf("next live check: err = %v, calls = %d; want a fresh resolution", err, fake.calls)
-			}
+				time.Sleep(2 * time.Second)
+
+				err := checkFriend(t.Context(), list)
+				if err != nil || fake.calls != 2 {
+					t.Fatalf("next live check: err = %v, calls = %d; want a fresh resolution", err, fake.calls)
+				}
+			})
 		})
 	}
 }
 
-// Two checks racing on one failing entry both fail, but the wait doubles
-// once: the failure recorded while the other attempt was in flight stands,
-// even when that attempt outlives the wait it recorded.
-func TestPeerAllowlist_RacingFailuresWaitOnce(t *testing.T) {
-	for _, outerTakes := range []time.Duration{0, allowlistRetryFirst + time.Second} {
-		t.Run(outerTakes.String(), func(t *testing.T) {
+// raceChecks starts count checks at once and returns their errors.
+func raceChecks(ctx context.Context, list *PeerAllowlist, count int) []error {
+	var group sync.WaitGroup
+
+	errs := make([]error, count)
+	for idx := range errs {
+		group.Go(func() { errs[idx] = checkFriend(ctx, list) })
+	}
+
+	group.Wait()
+
+	return errs
+}
+
+// Checks that arrive while an entry is being resolved share that resolution,
+// on the first attempt and on the one that ends a failure's wait.
+func TestPeerAllowlist_RacingChecksShareOneResolution(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		fake := &flakyResolver{
+			errs:      []error{errFakeUnknownUsername, errFakeUnknownUsername},
+			onResolve: func() { time.Sleep(time.Second) },
+		}
+		list := NewPeerAllowlist(fake, []string{"@friend"})
+
+		for round, wait := range []time.Duration{allowlistRetryFirst, 2 * allowlistRetryFirst} {
+			for _, err := range raceChecks(t.Context(), list, 8) {
+				if !errors.Is(err, errFakeUnknownUsername) {
+					t.Errorf("round %d: err = %v, want the shared failure", round, err)
+				}
+			}
+
+			if fake.calls != round+1 {
+				t.Fatalf("round %d: resolver calls = %d, want %d", round, fake.calls, round+1)
+			}
+
+			time.Sleep(wait)
+		}
+
+		for _, err := range raceChecks(t.Context(), list, 8) {
+			if err != nil {
+				t.Errorf("after the last failure's wait: err = %v, want the entry admitted", err)
+			}
+		}
+
+		if fake.calls != 3 {
+			t.Errorf("resolver calls = %d, want 3", fake.calls)
+		}
+	})
+}
+
+// ctxResolver takes a second to resolve and gives up when its context ends.
+type ctxResolver struct {
+	flakyResolver
+}
+
+func (fake *ctxResolver) ResolvePeer(ctx context.Context, identifier string) (InputPeer, error) {
+	select {
+	case <-ctx.Done():
+		fake.calls++
+
+		return InputPeer{}, errors.Wrap(ctx.Err(), "resolving peer")
+	case <-time.After(time.Second):
+		return fake.flakyResolver.ResolvePeer(ctx, identifier)
+	}
+}
+
+// Each check answers to its own context: one that is cancelled returns at
+// once, and one sharing the cancelled check's resolution starts its own.
+func TestPeerAllowlist_SharedResolutionKeepsEachCallersContext(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		leaderCancel bool
+		calls        int
+	}{
+		{name: "the resolving check is cancelled", leaderCancel: true, calls: 2},
+		{name: "the waiting check is cancelled", calls: 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
-				fake := &flakyResolver{errs: []error{errFakeUnknownUsername, errFakeUnknownUsername}}
+				fake := &ctxResolver{}
 				list := NewPeerAllowlist(fake, []string{"@friend"})
-				nested := false
+				doomed, cancel := context.WithCancel(t.Context())
 
-				fake.onResolve = func() {
-					if !nested {
-						nested = true
-						_ = checkFriend(t.Context(), list)
+				defer cancel()
 
-						time.Sleep(outerTakes)
-					}
+				leader, waiter := t.Context(), doomed
+				if tc.leaderCancel {
+					leader, waiter = doomed, t.Context()
 				}
 
-				_ = checkFriend(t.Context(), list)
+				results := map[context.Context]chan error{leader: make(chan error, 1), waiter: make(chan error, 1)}
 
-				time.Sleep(max(0, allowlistRetryFirst-outerTakes))
+				for _, ctx := range []context.Context{leader, waiter} {
+					go func() { results[ctx] <- checkFriend(ctx, list) }()
 
-				err := checkFriend(t.Context(), list)
-				if err != nil || fake.calls != 3 {
-					t.Fatalf("at the first failure's retry: err = %v, calls = %d; want the retry it scheduled", err, fake.calls)
+					synctest.Wait()
+				}
+
+				start := time.Now()
+
+				cancel()
+
+				err := <-results[doomed]
+				if !errors.Is(err, context.Canceled) || time.Since(start) != 0 {
+					t.Errorf("cancelled check: err = %v after %v, want its cancellation at once", err, time.Since(start))
+				}
+
+				err = <-results[t.Context()]
+				if err != nil || fake.calls != tc.calls {
+					t.Errorf("live check: err = %v, calls = %d; want the entry admitted in %d", err, fake.calls, tc.calls)
 				}
 			})
 		})

@@ -312,47 +312,6 @@ func TestPeerAllowlist_ResolvesEntriesWithoutTheLock(t *testing.T) {
 	}
 }
 
-// Two first-time resolutions of one entry can race. If the username is
-// reassigned between them, only the first stored peer may be admitted:
-// storing both would silently grow one entry into two identities.
-func TestPeerAllowlist_RacingResolutionsAdmitOnlyTheFirstPeer(t *testing.T) {
-	fake := newAllowlistFake()
-	list := NewPeerAllowlist(fake, []string{"@friend"})
-	first := InputPeer{Type: PeerUser, ID: 100, AccessHash: 1}
-	reassigned := InputPeer{Type: PeerUser, ID: 777, AccessHash: 7}
-	nested := false
-
-	fake.onResolve = func() {
-		if nested {
-			return
-		}
-
-		nested = true
-		fake.usernames["@friend"] = reassigned
-		_, _ = list.Allows(context.Background(), reassigned)
-		fake.usernames["@friend"] = first
-	}
-
-	_, _ = list.Allows(context.Background(), first)
-
-	var admitted []int64
-
-	for _, peer := range []InputPeer{first, reassigned} {
-		allowed, err := list.Allows(context.Background(), peer)
-		if err != nil {
-			t.Fatalf("Allows(%d): %v", peer.ID, err)
-		}
-
-		if allowed {
-			admitted = append(admitted, peer.ID)
-		}
-	}
-
-	if len(admitted) != 1 {
-		t.Errorf("admitted %v, want exactly one identity for the one entry", admitted)
-	}
-}
-
 // Checks racing on unresolved entries all see the complete list.
 func TestPeerAllowlist_ConcurrentChecksResolveTheList(t *testing.T) {
 	list := NewPeerAllowlist(lengthResolver{}, []string{"@a", "@bb", "@ccc"})

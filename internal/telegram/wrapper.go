@@ -2577,7 +2577,12 @@ func (w *Wrapper) fetchChannelByID(ctx context.Context, channelID int64) error {
 	return nil
 }
 
-// shared collapses racing callers of the same key onto one call while
+// shared is sharedCall over the wrapper's own lookups.
+func (w *Wrapper) shared(ctx context.Context, key string, call func(context.Context) error) error {
+	return sharedCall(ctx, &w.warmSF, key, call)
+}
+
+// sharedCall collapses racing callers of the same key onto one call while
 // keeping each caller's OWN context authoritative. singleflight hands the
 // leader's context to the shared call and its error to every waiter, which
 // crosses two callers' lifetimes in both directions: a waiter whose request
@@ -2587,7 +2592,7 @@ func (w *Wrapper) fetchChannelByID(ctx context.Context, channelID int64) error {
 // false verdict this resolver exists to stop giving. So a dead context
 // stops waiting, and a leader's cancellation is retried on the waiter's own
 // context rather than reported as an answer about the peer.
-func (w *Wrapper) shared(ctx context.Context, key string, call func(context.Context) error) error {
+func sharedCall(ctx context.Context, group *singleflight.Group, key string, call func(context.Context) error) error {
 	var err error
 
 	// Two attempts: ours, plus one more for a leader cancelled under us.
@@ -2598,7 +2603,7 @@ func (w *Wrapper) shared(ctx context.Context, key string, call func(context.Cont
 	// context is one of gotd's own timeouts (the request deadline, a DC
 	// migration), and a retry would wait it out a second time.
 	for range 2 {
-		result := w.warmSF.DoChan(key, func() (any, error) {
+		result := group.DoChan(key, func() (any, error) {
 			return nil, call(ctx)
 		})
 

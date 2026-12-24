@@ -24,7 +24,7 @@ type MessagesSendContactParams struct {
 	TopicID   *int    `json:"topicId,omitempty"  jsonschema:"Forum topic ID to send into"`
 	ReplyTo   *int    `json:"replyTo,omitempty"  jsonschema:"Message ID to reply to"`
 	Silent    *bool   `json:"silent,omitempty"   jsonschema:"Send without notification sound"`
-	SendAs    *string `json:"sendAs,omitempty"   jsonschema:"Post as this channel; see tg_chats_get_send_as. Omit for the chat default"`
+	SendAs    *string `json:"sendAs,omitempty"   jsonschema:"Post as this channel, from the send-as list. Omit for the chat default"`
 }
 
 // MessagesSendContactResult is the output of the tg_messages_send_contact tool.

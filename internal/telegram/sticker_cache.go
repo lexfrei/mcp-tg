@@ -21,7 +21,7 @@ const maxStickerCacheEntries = 5000
 // alone answers MEDIA_EMPTY, which names neither the sticker nor the
 // remedy.
 var ErrStickerNotCached = errors.New(
-	"sticker is unknown; call tg_stickers_get_set for its set first, " +
+	"sticker is unknown; read its sticker set first, " +
 		"which caches the access hash and file reference the send needs",
 )
 

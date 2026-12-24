@@ -111,7 +111,7 @@ var ErrPrivacyExceptionNotUser = errors.New("privacy exceptions must be users")
 // without an access hash.
 var ErrPrivacyExceptionUnresolved = errors.New(
 	"privacy exception user could not be resolved with an access hash; " +
-		"read the setting with tg_privacy_get first, or pass an @username",
+		"read the setting first, or pass an @username",
 )
 
 // ErrPrivacyValueNotOffered is returned for a value a setting does not take:
@@ -120,7 +120,7 @@ var ErrPrivacyValueNotOffered = errors.New("this setting does not take that valu
 
 // PrivacySetParams defines the parameters for the tg_privacy_set tool.
 type PrivacySetParams struct {
-	Key           string   `json:"key"                     jsonschema:"Which setting, as in tg_privacy_get"`
+	Key           string   `json:"key"                     jsonschema:"Which privacy setting"`
 	Value         string   `json:"value"                   jsonschema:"Who: everybody, contacts, close_friends or nobody"`
 	AllowUsers    []string `json:"allowUsers,omitempty"    jsonschema:"Users always allowed, whatever the value"`
 	DisallowUsers []string `json:"disallowUsers,omitempty" jsonschema:"Users never allowed, whatever the value"`
@@ -308,8 +308,7 @@ func ChatsSearchPublicTool() *mcp.Tool {
 		Name: "tg_chats_search_public",
 		Description: "Search public Telegram channels, groups, bots and users by name or username — " +
 			"beyond the chats the account already has. Lists the account's own matches first, then global ones, " +
-			"without duplicates, labels bots, and takes a limit. tg_dialogs_search and tg_contacts_search " +
-			"wrap the same search but return the raw dialogs or only contacts",
+			"without duplicates, labels bots, and takes a limit",
 		Annotations: readOnlyAnnotations(),
 	}
 }
@@ -461,7 +460,7 @@ func ContactsImportTool() *mcp.Tool {
 
 // FoldersReorderParams defines the parameters for the tg_folders_reorder tool.
 type FoldersReorderParams struct {
-	FolderIDs []int `json:"folderIds" jsonschema:"Every folder ID, in the new order (from tg_folders_list)"`
+	FolderIDs []int `json:"folderIds" jsonschema:"Every folder ID from the folder listing, in the new order"`
 }
 
 // FoldersReorderResult is the output of the tg_folders_reorder tool.

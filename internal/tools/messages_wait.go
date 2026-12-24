@@ -318,7 +318,7 @@ func buildMessagesWaitResult(page *NewMessagePage) MessagesWaitResult {
 
 	if page.Truncated {
 		output = fmt.Sprintf("More than one page of messages arrived; older ones were not read. "+
-			"Page them with tg_messages_list (offsetId %d).\n", page.Oldest) + output
+			"Page them from the message history with offsetId %d.\n", page.Oldest) + output
 	}
 
 	return MessagesWaitResult{
@@ -331,6 +331,12 @@ func buildMessagesWaitResult(page *NewMessagePage) MessagesWaitResult {
 	}
 }
 
+func (r *MessagesWaitResult) addCompanionHint(registry *Registry) {
+	if r.Truncated {
+		r.Output = registry.Mention(MessagesListTool, "%s reads the history.\n") + r.Output
+	}
+}
+
 // MessagesWaitTool returns the MCP tool definition for tg_messages_wait.
 func MessagesWaitTool() *mcp.Tool {
 	return &mcp.Tool{
@@ -340,7 +346,7 @@ func MessagesWaitTool() *mcp.Tool {
 			"a quick reply can land before this call starts, and the default baseline would then skip it. " +
 			"Pass the returned lastMessageId back to keep waiting. One call reads the newest 100 messages: " +
 			"when more arrived since afterMessageId, truncated is set (even with count 0, when the filter rejected the whole page) " +
-			"and the older ones must be paged with tg_messages_list",
+			"and the older ones must be paged from the message history",
 		Annotations: readOnlyAnnotations(),
 	}
 }

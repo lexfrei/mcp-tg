@@ -266,7 +266,7 @@ func TestMessagesWait_FullPageOfServiceMessagesIsTruncated(t *testing.T) {
 		t.Fatalf("result = %+v, err = %v; want truncated at 151 with no messages", result, err)
 	}
 
-	if !strings.Contains(result.Output, "tg_messages_list (offsetId 52)") {
+	if !strings.Contains(result.Output, "message history with offsetId 52") {
 		t.Errorf("output = %q, want it to point below the page", result.Output)
 	}
 
@@ -463,8 +463,8 @@ func TestMessagesWait_TruncatedPageEndsTheWaitWhenTheFilterRejectsIt(t *testing.
 			result.LastMessageID)
 	}
 
-	if !strings.Contains(result.Output, "tg_messages_list (offsetId 52)") {
-		t.Errorf("output = %q, want it to point at tg_messages_list from the page's oldest message", result.Output)
+	if !strings.Contains(result.Output, "message history with offsetId 52") {
+		t.Errorf("output = %q, want it to point at the history below the page's oldest message", result.Output)
 	}
 
 	if time.Since(started) > 2*time.Second {

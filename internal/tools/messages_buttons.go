@@ -55,7 +55,7 @@ func MessagesGetButtonsTool() *mcp.Tool {
 	return &mcp.Tool{
 		Name: "tg_messages_get_buttons",
 		Description: "List the buttons of a Telegram message (a bot's inline keyboard or reply keyboard), " +
-			"with the row and column tg_messages_press_button takes",
+			"with the row and column that address each one",
 		Annotations: readOnlyAnnotations(),
 	}
 }
@@ -64,8 +64,8 @@ func MessagesGetButtonsTool() *mcp.Tool {
 type MessagesPressButtonParams struct {
 	Peer      string `json:"peer"      jsonschema:"@username, t.me/ link, or numeric ID"`
 	MessageID int    `json:"messageId" jsonschema:"ID of the message carrying the button"`
-	Row       int    `json:"row"       jsonschema:"Zero-based row of the button, from tg_messages_get_buttons"`
-	Column    int    `json:"column"    jsonschema:"Zero-based column of the button, from tg_messages_get_buttons"`
+	Row       int    `json:"row"       jsonschema:"Zero-based row of the button, as listed with the message buttons"`
+	Column    int    `json:"column"    jsonschema:"Zero-based column of the button, as listed with the message buttons"`
 }
 
 // MessagesPressButtonResult is the output of the tg_messages_press_button tool.

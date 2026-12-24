@@ -5,6 +5,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/cockroachdb/errors"
@@ -469,6 +470,64 @@ func TestMessagesWait_TruncatedPageEndsTheWaitWhenTheFilterRejectsIt(t *testing.
 
 	if time.Since(started) > 2*time.Second {
 		t.Error("the truncated page did not end the wait at once")
+	}
+}
+
+// Traffic the filter rejects adds up to more than a page over a long wait. The
+// wait read every page of it, so nothing was missed and it must go on.
+func TestWaiter_RejectedPagesDoNotAddUpToATruncation(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		script := &historyScript{reads: make(chan struct{}, 8)}
+		for id := 1; id <= 100; id++ {
+			script.add(waitMessage(id, waitOtherID))
+		}
+
+		mock := newWaitMock(script)
+		mock.historyHasMore = true
+		signal := make(chan struct{}, 1)
+
+		wait := waiter{
+			client: mock, peer: mock.peer, filter: &NewMessageFilter{From: &mock.peer}, signal: signal,
+			timeout: 300 * time.Millisecond, poll: time.Hour, minGap: time.Millisecond,
+		}
+
+		go func() {
+			for _, last := range []int{160, 220} {
+				<-script.reads
+
+				for id := last - 59; id <= last; id++ {
+					script.add(waitMessage(id, waitOtherID))
+				}
+
+				signal <- struct{}{}
+			}
+		}()
+
+		result, err := wait.run(context.Background(), 100, time.Time{})
+		if err != nil || !result.TimedOut || result.Truncated {
+			t.Fatalf("result = %+v, err = %v; want a timeout, not a truncation", result, err)
+		}
+
+		if result.LastMessageID != 220 {
+			t.Errorf("lastMessageId = %d, want 220: the next wait must not start below what this one read", result.LastMessageID)
+		}
+	})
+}
+
+// Deleting the newest messages leaves the page below the baseline.
+func TestWaiter_TimeoutNeverReportsBelowTheBaseline(t *testing.T) {
+	script := &historyScript{}
+	script.add(waitMessage(5, waitFriendID))
+
+	mock := newWaitMock(script)
+	wait := waiter{
+		client: mock, peer: mock.peer, filter: &NewMessageFilter{}, signal: make(chan struct{}),
+		timeout: 20 * time.Millisecond, poll: time.Hour, minGap: time.Millisecond,
+	}
+
+	result, err := wait.run(context.Background(), 10, time.Time{})
+	if err != nil || !result.TimedOut || result.LastMessageID != 10 {
+		t.Errorf("result = %+v, err = %v; want a timeout at 10", result, err)
 	}
 }
 

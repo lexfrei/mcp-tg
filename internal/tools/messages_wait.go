@@ -148,6 +148,7 @@ type waiter struct {
 	timeout time.Duration
 	poll    time.Duration
 	minGap  time.Duration
+	seen    int // nothing up to this ID is left to read
 }
 
 // fromBaseline waits for messages newer than after, or, when after is 0,
@@ -181,12 +182,13 @@ func (wait *waiter) run(ctx context.Context, after int, lastRead time.Time) (Mes
 	defer ticker.Stop()
 
 	readAt, read, expired := lastRead, lastRead.IsZero(), false
+	wait.seen = after
 
 	for {
 		if read {
 			readAt = time.Now()
 
-			result, found, err := wait.look(ctx, after)
+			result, found, err := wait.look(ctx)
 			if err != nil || found {
 				return result, err
 			}
@@ -244,13 +246,16 @@ func (wait *waiter) rest(ctx context.Context, deadline, ticker <-chan time.Time,
 // look reads one page and reports whether it ends the wait. A truncated
 // page does even when the filter rejects all of it: the awaited message may
 // be among the unread older ones, and waiting on would report that none came.
-func (wait *waiter) look(ctx context.Context, after int) (MessagesWaitResult, bool, error) {
-	page, err := NewMessages(ctx, wait.client, wait.peer, 0, after, wait.filter)
+func (wait *waiter) look(ctx context.Context) (MessagesWaitResult, bool, error) {
+	page, err := NewMessages(ctx, wait.client, wait.peer, 0, wait.seen, wait.filter)
 	if err != nil {
 		return MessagesWaitResult{}, false, telegramErr("failed to read new messages", err)
 	}
 
 	if len(page.Fresh) == 0 && !page.Truncated {
+		// The page can end below seen when the newest messages were deleted.
+		wait.seen = max(wait.seen, page.Newest)
+
 		return MessagesWaitResult{}, false, nil
 	}
 
@@ -296,8 +301,8 @@ func (wait *waiter) pause(ctx context.Context, deadline <-chan time.Time, gap ti
 func (wait *waiter) timedOut(after int) MessagesWaitResult {
 	return MessagesWaitResult{
 		TimedOut:      true,
-		LastMessageID: after,
-		Output:        fmt.Sprintf("No new messages after %d within %s", after, wait.timeout),
+		LastMessageID: wait.seen,
+		Output:        fmt.Sprintf("No matching message after %d within %s", after, wait.timeout),
 	}
 }
 
@@ -344,8 +349,9 @@ func MessagesWaitTool() *mcp.Tool {
 		Description: "Wait until a new message arrives in a Telegram chat, then return it. " +
 			"To wait for a reply, pass the messageId of the message you sent as afterMessageId: " +
 			"a quick reply can land before this call starts, and the default baseline would then skip it. " +
-			"Pass the returned lastMessageId back to keep waiting. One call reads the newest 100 messages: " +
-			"when more arrived since afterMessageId, truncated is set (even with count 0, when the filter rejected the whole page) " +
+			"Pass the returned lastMessageId back to keep waiting. One read covers the newest 100 messages: " +
+			"when more arrived since the previous read, or since afterMessageId on the first one, " +
+			"truncated is set (even with count 0, when the filter rejected the whole page) " +
 			"and the older ones must be paged from the message history",
 		Annotations: readOnlyAnnotations(),
 	}

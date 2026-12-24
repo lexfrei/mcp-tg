@@ -58,6 +58,9 @@ func uploadedFileID(file tg.InputFileClass) int64 {
 	}
 }
 
+// ErrNotAnImage is returned for a photo file that is not an image.
+var ErrNotAnImage = errors.New("file is not an image (expected jpg, png, or webp)")
+
 func isImagePath(path string) bool {
 	mimeType := mimeByPath(path)
 

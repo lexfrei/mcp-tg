@@ -1405,7 +1405,7 @@ func (w *Wrapper) SetProfileBio(ctx context.Context, bio string) error {
 // SetProfilePhoto sets the authenticated user's profile photo.
 func (w *Wrapper) SetProfilePhoto(ctx context.Context, path string) error {
 	if !isImagePath(path) {
-		return errors.New("file is not an image (expected jpg, png, or webp)")
+		return ErrNotAnImage
 	}
 
 	file, err := w.up.FromPath(ctx, path)
@@ -1675,7 +1675,7 @@ func (w *Wrapper) SetChatPhoto(ctx context.Context, peer InputPeer, path string)
 	}
 
 	if !isImagePath(path) {
-		return errors.New("file is not an image (expected jpg, png, or webp)")
+		return ErrNotAnImage
 	}
 
 	file, err := w.up.FromPath(ctx, path)

@@ -350,8 +350,8 @@ func TestUserArgumentTools_GroupPeerIsAValidationError(t *testing.T) {
 	}
 }
 
-// A peer of the wrong kind is refused before any request, so every tool
-// reports it as invalid input and without the "failed to" prefix that reads
+// A peer or file of the wrong kind is refused before any request, so every
+// tool reports it as invalid input and without the "failed to" prefix that reads
 // as a request worth retrying.
 func TestTelegramErr_WrongKindRefusalsAreValidationErrors(t *testing.T) {
 	for _, sentinel := range []error{
@@ -361,6 +361,7 @@ func TestTelegramErr_WrongKindRefusalsAreValidationErrors(t *testing.T) {
 		telegram.ErrBasicGroupOnly,
 		telegram.ErrChannelHistory,
 		telegram.ErrMessageLinkUnsupported,
+		telegram.ErrNotAnImage,
 	} {
 		err := telegramErr("failed to act", errors.Wrap(sentinel, "context"))
 		if !errors.Is(err, ErrValidation) || errors.Is(err, ErrTelegram) || !errors.Is(err, sentinel) ||

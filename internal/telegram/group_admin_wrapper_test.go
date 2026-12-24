@@ -481,3 +481,19 @@ func TestRemoveGroupMember_RemovesAChannelFromASupergroup(t *testing.T) {
 		t.Errorf("err = %v, sent %v; want one ChannelsEditBannedRequest", err, invoker.sent)
 	}
 }
+
+func TestPhotoTools_RefuseANonImageBeforeAnyRequest(t *testing.T) {
+	notes := writeTempFile(t, "notes.txt", 16)
+
+	for name, op := range map[string]func(*Wrapper) error{
+		"SetProfilePhoto": func(w *Wrapper) error { return w.SetProfilePhoto(t.Context(), notes) },
+		"SetChatPhoto":    func(w *Wrapper) error { return w.SetChatPhoto(t.Context(), adminGroup, notes) },
+	} {
+		invoker := &chatOpsInvoker{}
+
+		err := op(newChatOpsWrapper(invoker))
+		if !errors.Is(err, ErrNotAnImage) || len(invoker.sent) != 0 {
+			t.Errorf("%s: err = %v, sent %v; want ErrNotAnImage and no request", name, err, invoker.sent)
+		}
+	}
+}

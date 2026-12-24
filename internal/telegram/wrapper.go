@@ -1558,10 +1558,15 @@ func (w *Wrapper) RemoveGroupMember(ctx context.Context, group, user InputPeer) 
 	return errors.Wrap(err, "removing chat member")
 }
 
-// CreateChat creates a new group or channel.
-func (w *Wrapper) CreateChat(ctx context.Context, title string, users []InputPeer, isChannel bool) (*PeerInfo, error) {
+// CreateChat creates a new group or channel. A channel takes no users. For a
+// group it also returns the IDs of the users Telegram did not add.
+func (w *Wrapper) CreateChat(
+	ctx context.Context, title string, users []InputPeer, isChannel bool,
+) (*PeerInfo, []int64, error) {
 	if isChannel {
-		return w.createChannel(ctx, title)
+		info, err := w.createChannel(ctx, title)
+
+		return info, nil, err
 	}
 
 	return w.createBasicChat(ctx, title, users)

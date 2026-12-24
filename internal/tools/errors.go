@@ -76,6 +76,10 @@ var ErrLimitTooLarge = errors.New("limit must not exceed 1000")
 // ErrTitleRequired is returned when a title parameter is missing.
 var ErrTitleRequired = errors.New("title is required")
 
+// ErrChannelWithUsers is returned when userPeers are given for a channel.
+var ErrChannelWithUsers = errors.New("userPeers cannot be used with isChannel: " +
+	"a channel is created without members, add them afterwards with tg_groups_members_add")
+
 // ErrGroupRequired is returned when a group parameter is missing.
 var ErrGroupRequired = errors.New("group is required")
 

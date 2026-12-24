@@ -376,8 +376,8 @@ func (list *PeerAllowlist) GetGroupInfo(ctx context.Context, peer InputPeer) (*G
 
 // CreateChat is refused: the new chat is not on the allowlist, and a channel
 // can be created without naming any member to check.
-func (*PeerAllowlist) CreateChat(context.Context, string, []InputPeer, bool) (*PeerInfo, error) {
-	return nil, ErrAccountWideDisabled
+func (*PeerAllowlist) CreateChat(context.Context, string, []InputPeer, bool) (*PeerInfo, []int64, error) {
+	return nil, nil, ErrAccountWideDisabled
 }
 
 // SearchGlobal is refused: its results and cursor span every chat.

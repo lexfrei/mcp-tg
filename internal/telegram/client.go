@@ -116,7 +116,7 @@ type GroupClient interface {
 
 // ChatClient handles chat management operations.
 type ChatClient interface {
-	CreateChat(ctx context.Context, title string, users []InputPeer, isChannel bool) (*PeerInfo, error)
+	CreateChat(ctx context.Context, title string, users []InputPeer, isChannel bool) (*PeerInfo, []int64, error)
 	ArchiveChat(ctx context.Context, peer InputPeer, archive bool) error
 	MuteChat(ctx context.Context, peer InputPeer, muteUntil int) error
 	DeleteChat(ctx context.Context, peer InputPeer) error

@@ -423,7 +423,7 @@ func userOps(t *testing.T) map[string]func(*Wrapper, InputPeer) error {
 		"GetCommonChats":           func(w *Wrapper, u InputPeer) error { _, err := w.GetCommonChats(ctx, u); return err },
 		"InlineQuery":              func(w *Wrapper, u InputPeer) error { _, err := w.InlineQuery(ctx, u, adminGroup, "q", ""); return err },
 		"CreateChat": func(w *Wrapper, u InputPeer) error {
-			_, err := w.CreateChat(ctx, "T", []InputPeer{u}, false)
+			_, _, err := w.CreateChat(ctx, "T", []InputPeer{u}, false)
 			return err
 		},
 		"SetPrivacy, allow":    func(w *Wrapper, u InputPeer) error { return w.SetPrivacy(ctx, privacyFor(u, true)) },

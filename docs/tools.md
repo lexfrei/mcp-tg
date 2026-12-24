@@ -77,7 +77,7 @@ Every tool that takes a `peer` accepts the identifier formats described in [Peer
 
 ### Chat Management (12)
 
-- `tg_chats_create` — Create a new group or channel
+- `tg_chats_create` — Create a new group or channel; users can be invited to a group only, and the result names those Telegram did not add
 - `tg_chats_archive` — Archive or unarchive a chat
 - `tg_chats_mute` — Mute or unmute notifications
 - `tg_chats_delete` — Delete a channel or supergroup

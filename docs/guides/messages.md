@@ -175,7 +175,7 @@ Reactions spell a custom emoji differently, as `custom:<document_id>` — see [R
 
 The target of a `[text](url)` link may contain parentheses as long as they balance: `[docs](https://example.com/x_(y))` links to `https://example.com/x_(y)`. A single one is written with a backslash, `\(` or `\)`, and any other punctuation in the target can be escaped the same way.
 
-Bold, italic, underline, strikethrough and spoiler work inside the link text: `[**docs**](https://example.com)` is a bold link. Telegram does not combine code or a second link with a link, so an inline code span or an `<https://autolink>` there is sent as its plain text under the link, without the backticks or the angle brackets.
+Bold, italic, underline, strikethrough and spoiler work inside the link text: `[**docs**](https://example.com)` is a bold link. A marker next to a space on its inner side is plain text there, so `[2 * 3 * 4](https://example.com)` keeps its asterisks. Telegram does not combine code or a second link with a link, so an inline code span or an `<https://autolink>` there is sent as its plain text under the link, without the backticks or the angle brackets.
 
 ## Markdown — Known Limitations
 

@@ -174,6 +174,15 @@ func TestParseMarkdown_MarkupInsideALinkText(t *testing.T) {
 		{"see <https://example.org/a\\_b>", "see https://example.org/a\\_b", nil},
 		{"snake_case_name", "snake_case_name", nil},
 		{"[1] **b**", "[1] b", []string{"bold[b]"}},
+		{"2 * 3 * 4", "2 * 3 * 4", nil},
+		{"*.go and *.md", "*.go and *.md", nil},
+		{"a || b || c", "a || b || c", nil},
+		{"2 ** 3 ** 4", "2 ** 3 ** 4", nil},
+		{"*\u00a0a*", "*\u00a0a*", nil},
+		{"*a * b*", "a * b", []string{"italic[a * b]"}},
+		{"**a * b * c**", "a * b * c", []string{"bold[a * b * c]"}},
+		{"*a **b*", "a **b", []string{"italic[a **b]"}},
+		{"` a `", " a ", nil},
 	}
 
 	for _, test := range cases {
@@ -338,6 +347,10 @@ func TestParseMarkdown_RandomTextKeepsEveryEntityOnItsText(t *testing.T) {
 		{
 			`[\*` + robot + "**b `c\\*` ||d||** e](https://example.com)", "*" + robot + "b c\\* d e",
 			"url[*" + robot + "b c\\* d e]https://example.com|bold[b c\\* d]|spoiler[d]",
+		},
+		{
+			"[2 * 3 * 4 ~~ **c ** d** __ e](https://example.com)", "2 * 3 * 4 ~~ c ** d __ e",
+			"url[2 * 3 * 4 ~~ c ** d __ e]https://example.com|bold[c ** d]",
 		},
 		{"**b [x] " + robot + "** ", "b [x] " + robot + " ", "bold[b [x] " + robot + "]"},
 		{emojiMarkup(robot, "1"), robot, "emoji[" + robot + "]1"},

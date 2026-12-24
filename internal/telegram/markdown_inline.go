@@ -13,6 +13,9 @@ type inlineMarker struct {
 	open  string
 	close string
 	kind  string
+
+	// tight markers do not open before whitespace or close after it.
+	tight bool
 }
 
 // markerBoldStrong / markerUnderlineStrong are the doubled inline-marker
@@ -29,16 +32,17 @@ const (
 	markerItalicUnderline = "_"
 )
 
-// getInlineMarkers returns markers in priority order (longest first).
-func getInlineMarkers() []inlineMarker {
+// getInlineMarkers returns markers in priority order (longest first). A
+// code span is never tight: whitespace inside it is content.
+func getInlineMarkers(tight bool) []inlineMarker {
 	return []inlineMarker{
-		{markerBoldStrong, markerBoldStrong, EntityTypeBold},
-		{markerUnderlineStrong, markerUnderlineStrong, EntityTypeUnderline},
-		{markerStrike, markerStrike, EntityTypeStrike},
-		{markerSpoiler, markerSpoiler, EntityTypeSpoiler},
-		{markerCode, markerCode, EntityTypeCode},
-		{markerItalicAsterisk, markerItalicAsterisk, EntityTypeItalic},
-		{markerItalicUnderline, markerItalicUnderline, EntityTypeItalic},
+		{markerBoldStrong, markerBoldStrong, EntityTypeBold, tight},
+		{markerUnderlineStrong, markerUnderlineStrong, EntityTypeUnderline, tight},
+		{markerStrike, markerStrike, EntityTypeStrike, tight},
+		{markerSpoiler, markerSpoiler, EntityTypeSpoiler, tight},
+		{markerCode, markerCode, EntityTypeCode, false},
+		{markerItalicAsterisk, markerItalicAsterisk, EntityTypeItalic, tight},
+		{markerItalicUnderline, markerItalicUnderline, EntityTypeItalic, tight},
 	}
 }
 
@@ -47,14 +51,14 @@ func extractInlineEntities(
 	text string, existing []rawEntity,
 ) (string, []rawEntity) {
 	entities := append([]rawEntity{}, existing...)
-	plain, ents := parseInline(text)
+	plain, ents := parseInline(text, false)
 	entities = append(entities, ents...)
 
 	return plain, entities
 }
 
 // parseInline processes text character by character for inline markers.
-func parseInline(text string) (string, []rawEntity) {
+func parseInline(text string, tight bool) (string, []rawEntity) {
 	var result strings.Builder
 
 	var entities []rawEntity
@@ -87,7 +91,7 @@ func parseInline(text string) (string, []rawEntity) {
 			continue
 		}
 
-		handled, newPos := tryMarker(text, pos, &result, &entities)
+		handled, newPos := tryMarker(text, pos, tight, &result, &entities)
 		if handled {
 			pos = newPos
 
@@ -390,9 +394,10 @@ const kindVerbatim = "verbatim"
 // parseLinkText parses the markup inside a link. By the Bot API's nesting
 // rules emphasis may combine with a link, while code, a custom emoji and
 // another link may not: those leave their text and give up the entity,
-// and ValidateMarkdown refuses the emoji.
+// and ValidateMarkdown refuses the emoji. The markers are tight here, so a
+// link to "2 * 3 * 4" keeps its asterisks.
 func parseLinkText(link bracketLink) (string, []rawEntity) {
-	plain, parsed := parseInline(link.text)
+	plain, parsed := parseInline(link.text, true)
 	kept := make([]rawEntity, 0, len(parsed))
 
 	for _, ent := range parsed {
@@ -545,10 +550,10 @@ func needsWordBoundary(marker inlineMarker) bool {
 //
 //nolint:gocritic // unnamedResult conflicts with nonamedreturns linter.
 func tryMarker(
-	text string, pos int,
+	text string, pos int, tight bool,
 	result *strings.Builder, entities *[]rawEntity,
 ) (bool, int) {
-	for _, marker := range getInlineMarkers() {
+	for _, marker := range getInlineMarkers(tight) {
 		if !strings.HasPrefix(text[pos:], marker.open) {
 			continue
 		}
@@ -573,7 +578,7 @@ func matchMarker(
 	result *strings.Builder, entities *[]rawEntity,
 ) int {
 	after := text[pos+len(marker.open):]
-	closeIdx := findClose(after, marker.close)
+	closeIdx := findMarkerClose(after, marker)
 
 	if closeIdx == -1 {
 		return pos
@@ -639,7 +644,7 @@ func writeMarkerContent(
 		return
 	}
 
-	innerPlain, innerEnts := parseInline(inner)
+	innerPlain, innerEnts := parseInline(inner, marker.tight)
 
 	shiftEntities(innerEnts, start)
 	*entities = append(*entities, innerEnts...)
@@ -665,6 +670,37 @@ func findClose(text, marker string) int {
 	}
 
 	return -1
+}
+
+// findMarkerClose finds the marker that closes the one text follows, or -1.
+// A tight one has no whitespace on its inner side, as in CommonMark §6.2.
+func findMarkerClose(text string, marker inlineMarker) int {
+	if !marker.tight {
+		return findClose(text, marker.close)
+	}
+
+	if first, _ := utf8.DecodeRuneInString(text); unicode.IsSpace(first) {
+		return -1
+	}
+
+	from := 0
+
+	for {
+		found := findClose(text[from:], marker.close)
+		if found == -1 {
+			return -1
+		}
+
+		pos := from + found
+		if last, _ := utf8.DecodeLastRuneInString(text[:pos]); !unicode.IsSpace(last) {
+			return pos
+		}
+
+		// The rest of the run opens something, if anything: the second
+		// "*" in "*a **b*" follows an asterisk but closes nothing.
+		run := strings.TrimLeft(text[pos:], marker.close[:1])
+		from = len(text) - len(run)
+	}
 }
 
 // shiftEntities adds an offset to all entity start positions.

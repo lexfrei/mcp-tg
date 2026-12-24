@@ -294,7 +294,11 @@ func TestMessagesWait_ServiceActions(t *testing.T) {
 func TestMessagesWait_BaselineSurvivesAServiceNewestMessage(t *testing.T) {
 	mock := newWaitMock(&historyScript{})
 	mock.newestPage = &telegram.NewestPage{
-		Messages: []telegram.Message{waitMessage(10, waitFriendID), waitMessage(9, waitFriendID)}, Oldest: 9, Newest: 11,
+		Messages: []telegram.Message{
+			serviceMessage(11, waitFriendID, telegram.ServiceMemberJoined),
+			waitMessage(10, waitFriendID), waitMessage(9, waitFriendID),
+		},
+		Oldest: 9, Newest: 11,
 	}
 
 	_, result, err := NewMessagesWaitHandler(mock, newFakeListener())(
@@ -303,7 +307,8 @@ func TestMessagesWait_BaselineSurvivesAServiceNewestMessage(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
-	if !result.TimedOut || result.Count != 0 || result.LastMessageID != 11 {
+	if !result.TimedOut || result.Count != 0 || result.LastMessageID != 11 ||
+		!strings.Contains(result.Output, "after 11 ") {
 		t.Errorf("result = %+v, want a timeout at baseline 11", result)
 	}
 }
@@ -312,7 +317,12 @@ func TestMessagesWait_BaselineSurvivesAServiceNewestMessage(t *testing.T) {
 // it to return. The wait must say so, and not again from where it left off.
 func TestMessagesWait_FullPageOfServiceMessagesIsTruncated(t *testing.T) {
 	mock := newWaitMock(&historyScript{})
-	mock.newestPage = &telegram.NewestPage{Oldest: 52, Newest: 151, HasMore: true}
+	joins := make([]telegram.Message, 0, telegram.DefaultLimit)
+	for id := 151; id >= 52; id-- {
+		joins = append(joins, serviceMessage(id, waitFriendID, telegram.ServiceMemberJoined))
+	}
+
+	mock.newestPage = &telegram.NewestPage{Messages: joins, Oldest: 52, Newest: 151, HasMore: true}
 
 	handler := NewMessagesWaitHandler(mock, newFakeListener())
 

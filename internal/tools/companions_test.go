@@ -114,3 +114,17 @@ func TestMessagesWaitHint_FollowsThePolicy(t *testing.T) {
 		}
 	}
 }
+
+// The message about skipped messages comes first: the companion's name adds
+// nothing before the reader knows why history is mentioned.
+func TestMessagesWaitHint_FollowsThePagingSentence(t *testing.T) {
+	page := &NewMessagePage{Oldest: 5, Newest: 9, Truncated: true}
+	result := buildMessagesWaitResult(page, false)
+	paging, rest, _ := strings.Cut(result.Output, "\n")
+
+	result.addCompanionHint(NewRegistry(ToolPolicy{}))
+
+	if want := paging + "\ntg_messages_list reads the history.\n" + rest; result.Output != want {
+		t.Errorf("output = %q, want %q", result.Output, want)
+	}
+}

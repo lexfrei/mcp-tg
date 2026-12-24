@@ -272,7 +272,9 @@ func skipVerbatim(text string, pos int) int {
 }
 
 // tryLink attempts to parse a [text](url) link at position. A link around
-// a custom emoji is left unparsed and marked for ValidateMarkdown.
+// a custom emoji, or to one, is left unparsed and marked for
+// ValidateMarkdown. One with no text has nothing to click and is left as
+// written.
 //
 //nolint:gocritic // unnamedResult conflicts with nonamedreturns linter.
 func tryLink(
@@ -296,6 +298,18 @@ func tryLink(
 		return false, pos
 	}
 
+	if strings.HasPrefix(link.target, customEmojiURL) {
+		*entities = append(*entities, rawEntity{start: start, kind: kindCustomEmojiNotImage, extra: link.target})
+
+		return false, pos
+	}
+
+	if link.text == "" {
+		result.WriteString(text[pos:link.end])
+
+		return true, link.end
+	}
+
 	result.WriteString(link.text)
 	*entities = append(*entities, rawEntity{
 		start: start, length: utf16Len(link.text),
@@ -312,7 +326,8 @@ func tryLink(
 // preview prints.
 const (
 	customEmojiOpen      = "!["
-	customEmojiURLPrefix = "tg://emoji?id="
+	customEmojiURL       = "tg://emoji?"
+	customEmojiURLPrefix = customEmojiURL + "id="
 
 	// defaultCustomEmojiAlt stands in for an empty placeholder
 	// (`![](tg://emoji?id=...)`). Telegram rejects a zero-length entity,
@@ -324,10 +339,12 @@ const (
 	// kindCustomEmojiBadID marks a tg://emoji target whose id is not a
 	// document id, and kindCustomEmojiBadAlt one whose placeholder cannot
 	// be an emoji. kindCustomEmojiInLink marks a link around a custom
-	// emoji. None converts to an entity; ValidateMarkdown reports them.
-	kindCustomEmojiBadID  = "custom_emoji_bad_id"
-	kindCustomEmojiBadAlt = "custom_emoji_bad_alt"
-	kindCustomEmojiInLink = "custom_emoji_in_link"
+	// emoji, and kindCustomEmojiNotImage a link to one. None converts to
+	// an entity; ValidateMarkdown reports them.
+	kindCustomEmojiBadID    = "custom_emoji_bad_id"
+	kindCustomEmojiBadAlt   = "custom_emoji_bad_alt"
+	kindCustomEmojiInLink   = "custom_emoji_in_link"
+	kindCustomEmojiNotImage = "custom_emoji_not_image"
 )
 
 // tryCustomEmoji attempts to parse `![alt](tg://emoji?id=<id>)` at
@@ -477,6 +494,14 @@ func matchMarker(
 		if endPos < len(text) && isAlphanumeric(text[endPos]) {
 			return pos
 		}
+	}
+
+	// Nothing to format: usually half of a doubled marker that has no
+	// pair, as in "2 ** 3".
+	if closeIdx == 0 {
+		result.WriteString(marker.open + marker.close)
+
+		return pos + len(marker.open) + len(marker.close)
 	}
 
 	inner := after[:closeIdx]

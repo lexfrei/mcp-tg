@@ -276,12 +276,15 @@ func TestExtractStickerSets_KeepsEveryCoveredVariant(t *testing.T) {
 		return tg.StickerSet{ID: id, Title: "Title " + name, ShortName: name, Count: int(id)}
 	}
 
-	got := extractStickerSets(&tg.MessagesFoundStickerSets{Sets: []tg.StickerSetCoveredClass{
+	got, err := extractStickerSets(&tg.MessagesFoundStickerSets{Sets: []tg.StickerSetCoveredClass{
 		&tg.StickerSetCovered{Set: set(1, "covered"), Cover: &tg.DocumentEmpty{}},
 		&tg.StickerSetMultiCovered{Set: set(2, "multi")},
 		&tg.StickerSetFullCovered{Set: set(3, "full")},
 		&tg.StickerSetNoCovered{Set: set(4, "none")},
 	}})
+	if err != nil {
+		t.Fatalf("extractStickerSets: %v", err)
+	}
 
 	want := []StickerSet{
 		{ID: 1, Title: "Title covered", Name: "covered", Count: 1},

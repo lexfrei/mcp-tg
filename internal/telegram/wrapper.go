@@ -536,7 +536,7 @@ const maxPagedHistory = 1000
 // stretch of history would otherwise let the loop issue many full-page
 // fetches without merged ever reaching the limit. This caps the
 // round-trips independently of visible-message density, mirroring the
-// type-filter path's maxTypeFilterScan. It leaves generous headroom to
+// tg_messages_list filter path's maxFilterScan. It leaves generous headroom to
 // fill maxPagedHistory even in a mostly-service history.
 const maxHistoryScan = 5000
 
@@ -1786,7 +1786,7 @@ func (w *Wrapper) SearchStickerSets(ctx context.Context, kind StickerKind, query
 		return nil, errors.Wrap(err, "searching sticker sets")
 	}
 
-	return extractStickerSets(result), nil
+	return extractStickerSets(result)
 }
 
 // GetStickerSet returns a sticker set by short name.

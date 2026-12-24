@@ -17,7 +17,11 @@ type listingClient struct {
 	listing telegram.DialogResult
 }
 
-func (c listingClient) GetDialogsResult(context.Context, telegram.DialogOpts) (telegram.DialogResult, error) {
+func (c listingClient) GetDialogsResult(_ context.Context, opts telegram.DialogOpts) (telegram.DialogResult, error) {
+	if opts.Archived {
+		return telegram.DialogResult{}, nil
+	}
+
 	return c.listing, nil
 }
 

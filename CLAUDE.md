@@ -259,7 +259,7 @@ A poll is stateless and does not touch `SubscriptionBroker`: it reads one page o
 
 ### Argument completion
 
-`internal/completions` answers `completion/complete` for a `peer` argument from one cached dialog listing (`listingCache`): a completion fires on every typed character. The listing is what `GetDialogsResult` returned, so the peer allowlist filters it before it is cached. Concurrent misses share one fetch on a context detached from its callers (`TestListing_SharedFetchOutlivesACancelledCaller`), and a failed fetch is not cached. A value is `@username` or the bot-API numeric ID, never the title, which a `peer` argument does not resolve. `TestDocsCompletionNumbers_MatchTheCode` pins the numbers `docs/guides/resources.md` states.
+`internal/completions` answers `completion/complete` for a `peer` argument from one cached dialog listing (`listingCache`): a completion fires on every typed character. One refresh asks for the main list and then the archive, under one timeout, and caches them as one listing, main first, a chat both return kept once; a failed archive pass keeps the main list with `HasMore` set, and is cached like a success. Both are what `GetDialogsResult` returned, so the peer allowlist filters them before they are cached. Concurrent misses share one fetch on a context detached from its callers (`TestListing_SharedFetchOutlivesACancelledCaller`), and a fetch whose main listing failed is not cached. A value is `@username` or the bot-API numeric ID, never the title, which a `peer` argument does not resolve. `TestDocsCompletionNumbers_MatchTheCode` pins the numbers `docs/guides/resources.md` states.
 
 ### Logging and log level
 

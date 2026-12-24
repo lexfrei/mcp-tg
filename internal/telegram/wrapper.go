@@ -1786,7 +1786,7 @@ func (w *Wrapper) SearchStickerSets(ctx context.Context, kind StickerKind, query
 		return nil, errors.Wrap(err, "searching sticker sets")
 	}
 
-	return extractStickerSets(result), nil
+	return extractStickerSets(result)
 }
 
 // GetStickerSet returns a sticker set by short name.

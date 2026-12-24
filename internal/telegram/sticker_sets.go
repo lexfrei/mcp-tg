@@ -9,7 +9,7 @@ import (
 )
 
 // errStickersNotModified is an answer only a request that names a cached
-// hash can get, and the requests here name none.
+// hash can get, and the sticker listings and searches name none.
 var errStickersNotModified = errors.New("telegram answered that a list this client never cached has not changed")
 
 // MaxCustomEmojiSearch is the largest page messages.searchStickers is asked

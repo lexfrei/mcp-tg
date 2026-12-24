@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 
 	"github.com/cockroachdb/errors"
 )
@@ -148,6 +149,8 @@ func loadFileRoots() ([]string, error) {
 	var roots []string
 
 	for _, entry := range filepath.SplitList(raw) {
+		// Leading only: a directory name can end with a blank.
+		entry = strings.TrimLeft(entry, " \t")
 		if entry == "" {
 			continue
 		}

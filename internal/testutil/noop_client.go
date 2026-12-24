@@ -45,11 +45,11 @@ func (NoopClient) SearchMessages(
 }
 
 func (NoopClient) SendMessage(_ context.Context, _ telegram.InputPeer, _ string, _ telegram.SendOpts) (*telegram.Message, error) {
-	return nil, nil
+	return &telegram.Message{}, nil
 }
 
 func (NoopClient) EditMessage(_ context.Context, _ telegram.InputPeer, _ int, _, _ string, _ bool) (*telegram.Message, error) {
-	return nil, nil
+	return &telegram.Message{}, nil
 }
 
 func (NoopClient) DeleteMessages(_ context.Context, _ telegram.InputPeer, _ []int, _ bool) error {
@@ -81,11 +81,11 @@ func (NoopClient) MarkRead(_ context.Context, _ telegram.InputPeer, _ int) error
 func (NoopClient) TranscribeAudio(
 	_ context.Context, _ telegram.InputPeer, _ int, _ time.Duration,
 ) (*telegram.Transcription, error) {
-	return nil, nil
+	return &telegram.Transcription{}, nil
 }
 
 func (NoopClient) SendFile(_ context.Context, _ telegram.InputPeer, _, _ string, _ telegram.SendOpts) (*telegram.Message, error) {
-	return nil, nil
+	return &telegram.Message{}, nil
 }
 
 func (NoopClient) SendAlbum(
@@ -99,7 +99,7 @@ func (NoopClient) DownloadMedia(_ context.Context, _ telegram.InputPeer, _ int, 
 }
 
 func (NoopClient) UploadFile(_ context.Context, _ string, _ telegram.UploadOpts) (*telegram.UploadedFile, error) {
-	return nil, nil
+	return &telegram.UploadedFile{}, nil
 }
 
 func (NoopClient) GetDialogs(_ context.Context, _ telegram.DialogOpts) ([]telegram.Dialog, error) {
@@ -111,11 +111,11 @@ func (NoopClient) SearchDialogs(_ context.Context, _ string) ([]telegram.Dialog,
 }
 
 func (NoopClient) GetPeerInfo(_ context.Context, _ telegram.InputPeer) (*telegram.PeerInfo, error) {
-	return nil, nil
+	return &telegram.PeerInfo{}, nil
 }
 
 func (NoopClient) GetContact(_ context.Context, _ telegram.InputPeer) (*telegram.User, error) {
-	return nil, nil
+	return &telegram.User{}, nil
 }
 
 func (NoopClient) SearchContacts(_ context.Context, _ string, _ int) (telegram.ContactPage, error) {
@@ -123,7 +123,7 @@ func (NoopClient) SearchContacts(_ context.Context, _ string, _ int) (telegram.C
 }
 
 func (NoopClient) GetGroupInfo(_ context.Context, _ telegram.InputPeer) (*telegram.GroupInfo, error) {
-	return nil, nil
+	return &telegram.GroupInfo{}, nil
 }
 
 func (NoopClient) JoinGroup(_ context.Context, _ telegram.InputPeer) error  { return nil }
@@ -143,7 +143,7 @@ func (NoopClient) GetInviteLink(_ context.Context, _ telegram.InputPeer) (string
 func (NoopClient) CreateInviteLink(
 	_ context.Context, _ telegram.InputPeer, _ telegram.InviteLinkOpts,
 ) (*telegram.InviteLink, error) {
-	return nil, nil
+	return &telegram.InviteLink{}, nil
 }
 
 func (NoopClient) ListInviteLinks(
@@ -157,7 +157,7 @@ func (NoopClient) RevokeInviteLink(_ context.Context, _ telegram.InputPeer, _ st
 }
 
 func (NoopClient) CreateChat(_ context.Context, _ string, _ []telegram.InputPeer, _ bool) (*telegram.PeerInfo, []int64, error) {
-	return nil, nil, nil
+	return &telegram.PeerInfo{}, nil, nil
 }
 
 func (NoopClient) ArchiveChat(_ context.Context, _ telegram.InputPeer, _ bool) error { return nil }
@@ -176,9 +176,10 @@ func (NoopClient) SetChatPermissions(_ context.Context, _ telegram.InputPeer, _ 
 	return nil
 }
 
-func (NoopClient) GetSelf(_ context.Context) (*telegram.User, error) { return nil, nil }
+func (NoopClient) GetSelf(_ context.Context) (*telegram.User, error) { return &telegram.User{}, nil }
+
 func (NoopClient) GetUser(_ context.Context, _ telegram.InputPeer) (*telegram.User, error) {
-	return nil, nil
+	return &telegram.User{}, nil
 }
 
 func (NoopClient) GetUserPhotos(_ context.Context, _ telegram.InputPeer, _ int) ([]telegram.Photo, error) {
@@ -203,13 +204,13 @@ func (NoopClient) SearchStickerSets(_ context.Context, _ string) ([]telegram.Sti
 }
 
 func (NoopClient) GetStickerSet(_ context.Context, _ string) (*telegram.StickerSetFull, error) {
-	return nil, nil
+	return &telegram.StickerSetFull{}, nil
 }
 
 func (NoopClient) SendSticker(
 	_ context.Context, _ telegram.InputPeer, _ int64, _ *telegram.InputPeer,
 ) (*telegram.Message, error) {
-	return nil, nil
+	return &telegram.Message{}, nil
 }
 
 func (NoopClient) SetDraft(_ context.Context, _ telegram.InputPeer, _ string, _ int) error {
@@ -220,7 +221,7 @@ func (NoopClient) ClearDraft(_ context.Context, _ telegram.InputPeer) error { re
 func (NoopClient) GetFolders(_ context.Context) ([]telegram.Folder, error) { return nil, nil }
 
 func (NoopClient) CreateFolder(_ context.Context, _ string, _ []telegram.InputPeer) (*telegram.Folder, error) {
-	return nil, nil
+	return &telegram.Folder{}, nil
 }
 
 func (NoopClient) EditFolder(_ context.Context, _ int, _ string, _ []telegram.InputPeer) error {
@@ -270,7 +271,7 @@ func (NoopClient) SetSlowMode(_ context.Context, _ telegram.InputPeer, _ int) er
 func (NoopClient) CreateForumTopic(
 	_ context.Context, _ telegram.InputPeer, _ string, _ *telegram.InputPeer,
 ) (*telegram.ForumTopic, error) {
-	return nil, nil
+	return &telegram.ForumTopic{}, nil
 }
 
 func (NoopClient) EditForumTopic(_ context.Context, _ telegram.InputPeer, _ int, _ string) error {

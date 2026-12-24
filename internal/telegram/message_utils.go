@@ -77,6 +77,11 @@ func (w *Wrapper) GetMessageLink(ctx context.Context, peer InputPeer, msgID int,
 // GetMessageReadBy returns who read one of the account's own messages.
 // Telegram answers only in small groups, and only for recent messages.
 func (w *Wrapper) GetMessageReadBy(ctx context.Context, peer InputPeer, msgID int) ([]ReadReceipt, error) {
+	err := w.checkInChat(ctx, peer, msgID)
+	if err != nil {
+		return nil, err
+	}
+
 	dates, err := w.api.MessagesGetMessageReadParticipants(ctx, &tg.MessagesGetMessageReadParticipantsRequest{
 		Peer:  InputPeerToTG(peer),
 		MsgID: msgID,
@@ -96,6 +101,11 @@ func (w *Wrapper) GetMessageReadBy(ctx context.Context, peer InputPeer, msgID in
 // UnpinAllMessages unpins every pinned message in a chat, or in one forum
 // topic when topicID is set.
 func (w *Wrapper) UnpinAllMessages(ctx context.Context, peer InputPeer, topicID int) error {
+	err := w.checkInChat(ctx, peer, topicID)
+	if err != nil {
+		return err
+	}
+
 	// Set on any non-zero value, not just a positive one: a negative id the
 	// server rejects, where leaving the field unset would widen a
 	// topic-scoped unpin to the whole chat.
@@ -138,6 +148,11 @@ func (w *Wrapper) GetAllDrafts(ctx context.Context) ([]Draft, error) {
 
 // SendContact sends a contact card.
 func (w *Wrapper) SendContact(ctx context.Context, peer InputPeer, contact Contact, opts SendOpts) (*Message, error) {
+	err := w.checkInChat(ctx, peer, opts.TopicID, opts.ReplyTo)
+	if err != nil {
+		return nil, err
+	}
+
 	randID, err := cryptoRandID()
 	if err != nil {
 		return nil, err

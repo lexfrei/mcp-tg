@@ -58,6 +58,9 @@ func TestNewHTTPHandler_AnswersOAuthRequestsWithNotFound(t *testing.T) {
 		{http.MethodGet, "/.well-known/oauth-authorization-server/mcp", ""},
 		{http.MethodGet, "/.well-known/openid-configuration", ""},
 		{http.MethodGet, "/.well-known/openid-configuration/mcp", ""},
+		{http.MethodGet, "/mcp/.well-known/openid-configuration", ""},
+		{http.MethodGet, "/authorize?response_type=code", ""},
+		{http.MethodPost, "/token", "grant_type=authorization_code"},
 	}
 
 	for _, tc := range cases {
@@ -76,7 +79,10 @@ func TestNewHTTPHandler_AnswersOAuthRequestsWithNotFound(t *testing.T) {
 }
 
 func TestNewHTTPHandler_ServesMCPOnOtherPaths(t *testing.T) {
-	for _, path := range []string{"/", "/mcp", "/register/mcp", "/.well-known", "//mcp"} {
+	for _, path := range []string{
+		"/", "/mcp", "//mcp", "/register/mcp", "/.well-known", "/mcp/.well-known",
+		"/tokens", "/mcp/token", "/mcp/authorize-me",
+	} {
 		t.Run(path, func(t *testing.T) {
 			status, body := serveHTTP(t, http.MethodPost, path, initializeRequest, "")
 
@@ -87,10 +93,14 @@ func TestNewHTTPHandler_ServesMCPOnOtherPaths(t *testing.T) {
 	}
 }
 
-func TestNewHTTPHandler_RejectsCrossOriginRegister(t *testing.T) {
-	status, _ := serveHTTP(t, http.MethodPost, "/register", `{}`, "https://attacker.example")
+func TestNewHTTPHandler_RejectsCrossOriginOAuthRequests(t *testing.T) {
+	for _, path := range []string{"/register", "/token", "/mcp/.well-known/openid-configuration"} {
+		t.Run(path, func(t *testing.T) {
+			status, _ := serveHTTP(t, http.MethodPost, path, `{}`, "https://attacker.example")
 
-	if status != http.StatusForbidden {
-		t.Errorf("status = %d, want %d", status, http.StatusForbidden)
+			if status != http.StatusForbidden {
+				t.Errorf("status = %d, want %d", status, http.StatusForbidden)
+			}
+		})
 	}
 }

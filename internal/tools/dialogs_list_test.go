@@ -152,6 +152,48 @@ func TestDialogsListHandler_CursorRoundTrips(t *testing.T) {
 	}
 }
 
+// The groups page by the dialog list, so a page without a single group still
+// carries the cursor to the ones further down.
+func TestGroupsListHandler_ReachesGroupsPastAPageWithoutAny(t *testing.T) {
+	all := numberedDialogs(250)
+	all[240].IsGroup = true
+
+	client := telegram.NewPeerAllowlist(
+		&pagingDialogsClient{mockClient: &mockClient{resolvePeerFn: numericPeer}, all: all},
+		[]string{"1003", "1150", "1240"},
+	)
+	limit := 2
+	params := GroupsListParams{Limit: &limit}
+
+	_, first, err := NewGroupsListHandler(client)(context.Background(), nil, params)
+	if err != nil || first.Count != 0 || !first.HasMore || first.NextOffsetPeer != "1150" {
+		t.Fatalf("first page = %+v, err = %v; want no groups and the cursor of 1150", first, err)
+	}
+
+	params.OffsetDate, params.OffsetID = optional(first.NextOffsetDate), optional(first.NextOffsetID)
+	params.OffsetPeer = first.NextOffsetPeer
+
+	_, second, err := NewGroupsListHandler(client)(context.Background(), nil, params)
+	if err != nil || second.Count != 1 || second.Groups[0].Peer != "1240" || second.HasMore {
+		t.Errorf("second page = %+v, err = %v; want the group 1240 and the end", second, err)
+	}
+}
+
+func TestGroupsListHandler_PassesArchivedAndChecksTheCursor(t *testing.T) {
+	mock := &mockClient{}
+	archived, msgID := true, 42
+
+	_, _, err := NewGroupsListHandler(mock)(context.Background(), nil, GroupsListParams{Archived: &archived})
+	if err != nil || !mock.lastDialogOpts.Archived {
+		t.Errorf("opts = %+v, err = %v; want the archive", mock.lastDialogOpts, err)
+	}
+
+	_, _, err = NewGroupsListHandler(mock)(context.Background(), nil, GroupsListParams{OffsetID: &msgID})
+	if !errors.Is(err, ErrPartialDialogCursor) {
+		t.Errorf("err = %v, want ErrPartialDialogCursor", err)
+	}
+}
+
 func TestDialogsListHandler_PassesTheCursor(t *testing.T) {
 	mock := &mockClient{resolvePeerFn: numericPeer}
 	date, msgID := 1700000000, 42

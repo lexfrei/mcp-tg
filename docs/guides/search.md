@@ -14,8 +14,9 @@ Both search tools accept `minDate`/`maxDate` (unix timestamps) to bound the wind
 
 ## Dialog list pagination
 
-`tg_dialogs_list` returns the cursor of the next page ready-made while `hasMore` is `true`. Copy every one of `nextOffsetDate`, `nextOffsetId` and `nextOffsetPeer` that the result carries into `offsetDate`, `offsetId` and `offsetPeer`, leave out the ones it lacks, and keep `archived` the same on every page. Dialogs whose last messages share a second stay apart this way; `offsetDate` alone still works, but can skip or repeat them.
+`tg_dialogs_list` and `tg_groups_list` return the cursor of the next page ready-made while `hasMore` is `true`. Copy every one of `nextOffsetDate`, `nextOffsetId` and `nextOffsetPeer` that the result carries into `offsetDate`, `offsetId` and `offsetPeer`, leave out the ones it lacks, and keep `archived` the same on every page. Dialogs whose last messages share a second stay apart this way; `offsetDate` alone still works, but can skip or repeat them.
 
+- `tg_groups_list` picks the groups out of the dialog list, and its `limit` counts the dialogs read. A page can hold few groups or none while `hasMore` is `true`; keep paging.
 - Pinned chats come first whatever their date. A cursor of `nextOffsetPeer` alone marks a place among them: the next call continues after that chat, and fails if the chat is no longer pinned. A page requested with `offsetDate` leaves pinned chats out.
 - An unpinned chat without a last message, or any chat Telegram returned without an access hash, cannot mark a place in the list. The cursor then points at the chat before it, so the next page repeats the ones after that point. When no chat on the page can mark a place, `hasMore` is `true` with no cursor, and a larger `limit` may reach one that can. It does not help when `TELEGRAM_ALLOWED_PEERS` left the page empty; see [Known limitations](../getting-started/configuration.md#known-limitations).
 - The list moves while you page through it: a chat that gets a new message, or is pinned, between two calls jumps to the top and is not on the pages after it.

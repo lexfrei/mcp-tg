@@ -226,10 +226,9 @@ func TestParseMarkdown_CustomEmoji_InsideBlockquote(t *testing.T) {
 	assertEmoji(t, plain, emojis[1], robot, 9)
 }
 
-// Escape removal used to map offsets by rune while entities count UTF-16
-// units, so an escape AFTER an astral rune moved every later entity one
-// unit off. A custom emoji placeholder is an astral rune almost every
-// time, which turns that corner into the common case.
+// Entities count UTF-16 units, so removing an escape after an astral rune
+// must not shift the later ones by a rune. A custom emoji placeholder is
+// an astral rune almost every time.
 func TestParseMarkdown_CustomEmoji_EscapesAroundIt(t *testing.T) {
 	input := `a\*b ` + emojiMarkup(robot, mascot) + ` c\_d ` + emojiMarkup(robot, "5") + ` **e\*f**`
 
@@ -323,8 +322,7 @@ func invalidEmojiIDs() map[string]string {
 }
 
 // ParseMarkdown cannot fail, so a bad id degrades to the placeholder with
-// no entity — never to a text_url pointing at tg://emoji, which is what
-// the link parser made of it before.
+// no entity — never to a text_url pointing at tg://emoji.
 func TestParseMarkdown_CustomEmoji_InvalidIDSendsThePlaceholderAlone(t *testing.T) {
 	for name, id := range invalidEmojiIDs() {
 		plain, entities := ParseMarkdown("hi " + emojiMarkup(robot, id) + " **b**")

@@ -2006,12 +2006,16 @@ func TestServerInstructions_MentionTheCompoundCursor(t *testing.T) {
 	}
 }
 
+// customEmojiSpelling is the markup an MCP client has to learn from the
+// server itself: it never sees the docs site.
+const customEmojiSpelling = "](tg://emoji?id=<document id>)"
+
 // TestServerInstructions_MentionRequiredParseMode pins the parseMode
 // contract in the first documentation an MCP client reads.
 func TestServerInstructions_MentionRequiredParseMode(t *testing.T) {
 	opts := newServerOptions(testutil.NoopClient{}, telegram.NewSubscriptionBroker(), tools.ToolPolicy{}, discardLogger())
 
-	for _, needle := range []string{"parseMode", "entitiesParsed", "CONTAINED formatting"} {
+	for _, needle := range []string{"parseMode", "entitiesParsed", "CONTAINED formatting", customEmojiSpelling} {
 		if !strings.Contains(opts.Instructions, needle) {
 			t.Errorf("server instructions no longer mention %s", needle)
 		}
@@ -2063,9 +2067,8 @@ func TestDocsParseMode_MatchesTheContract(t *testing.T) {
 // TestDocsCustomEmoji_ExamplesParse pins the custom emoji spelling the
 // messages page teaches against the parser: every complete example on it
 // must pass validation and come out as a custom emoji entity carrying the
-// id it was written with. The page is the only place a caller learns the
-// spelling, and a parser that stopped accepting it would otherwise send
-// the examples as a literal "!" and a link.
+// id it was written with. A parser that stopped accepting the spelling
+// would otherwise send the examples as a literal "!" and a link.
 func TestDocsCustomEmoji_ExamplesParse(t *testing.T) {
 	body := readDocsPage(t, docsMessagesPage)
 
@@ -2101,6 +2104,76 @@ func TestDocsCustomEmoji_ExamplesParse(t *testing.T) {
 			t.Errorf("%s no longer mentions %s in the custom emoji section", docsMessagesPage, code)
 		}
 	}
+}
+
+// customEmojiRule returns the sentence of the messages page that rule
+// matches, failing when the page no longer states it.
+func customEmojiRule(t *testing.T, rule string) []string {
+	t.Helper()
+
+	match := regexp.MustCompile(rule).FindStringSubmatch(readDocsPage(t, docsMessagesPage))
+	if match == nil {
+		t.Fatalf("%s no longer states the rule %s", docsMessagesPage, rule)
+	}
+
+	return match
+}
+
+func TestDocsCustomEmoji_DefaultPlaceholderMatchesTheParser(t *testing.T) {
+	documented := customEmojiRule(t, "An empty placeholder, `[^`]+`, is sent as `([^`]+)`")[1]
+
+	if sent, _ := telegram.ParseMarkdown("![](tg://emoji?id=5)"); sent != documented {
+		t.Errorf("%s says an empty placeholder is sent as %q, the parser sends %q", docsMessagesPage, documented, sent)
+	}
+}
+
+func TestDocsCustomEmoji_PlaceholderRulesMatchTheParser(t *testing.T) {
+	rule := customEmojiRule(t, "A placeholder that holds a letter, a space, ASCII text or markup is therefore rejected "+
+		"before the request, with exceptions for the emoji that contain such characters, `([^`]+)` and keycaps such as `([^`]+)`")
+
+	for _, exception := range rule[1:] {
+		err := telegram.ValidateMarkdown("![" + exception + "](tg://emoji?id=5)")
+		if err != nil {
+			t.Errorf("%s excepts %q, the parser refuses it: %v", docsMessagesPage, exception, err)
+		}
+	}
+
+	for _, placeholder := range []string{"\u044F", "\U0001F916 ", "robot", "**\U0001F916**"} {
+		err := telegram.ValidateMarkdown("![" + placeholder + "](tg://emoji?id=5)")
+		if !errors.Is(err, telegram.ErrCustomEmojiPlaceholder) {
+			t.Errorf("%s says %q is refused, ValidateMarkdown = %v", docsMessagesPage, placeholder, err)
+		}
+	}
+}
+
+func TestDocsCustomEmoji_LinkExampleIsRefused(t *testing.T) {
+	example := customEmojiRule(t, "cannot be part of a link's text: `([^`]+)` is rejected before the request")[1]
+
+	err := telegram.ValidateMarkdown(example)
+	if !errors.Is(err, telegram.ErrCustomEmojiInLink) {
+		t.Errorf("%s says %s is refused, ValidateMarkdown = %v", docsMessagesPage, example, err)
+	}
+}
+
+func TestDocsCustomEmoji_NamesTheTextTools(t *testing.T) {
+	sentence := customEmojiRule(t, `It works wherever text is parsed: [^\n]*?\.`)[0]
+
+	documented := regexp.MustCompile("tg_[a-z_]+").FindAllString(sentence, -1)
+	want := parseModeTools()
+
+	slices.Sort(documented)
+	slices.Sort(want)
+
+	if !slices.Equal(documented, want) {
+		t.Errorf("%s names %v as the tools that parse custom emoji, the tools with parseMode are %v",
+			docsMessagesPage, documented, want)
+	}
+}
+
+// Telegram owns the number and may change it, so the page has to name the
+// setting that carries it.
+func TestDocsCustomEmoji_NamesThePerMessageLimit(t *testing.T) {
+	customEmojiRule(t, "`message_animated_emoji_max`")
 }
 
 // TestDocsMajorVersion_MatchesTheModulePath pins any promise the docs

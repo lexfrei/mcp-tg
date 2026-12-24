@@ -92,7 +92,7 @@ func validateEditParams(params *MessagesEditParams) error {
 		return pmErr
 	}
 
-	return validatePlainText(normalizeParseMode(params.ParseMode), deref(params.AllowRawMarkdown), params.Text)
+	return validateTextMarkup(normalizeParseMode(params.ParseMode), deref(params.AllowRawMarkdown), params.Text)
 }
 
 // MessagesEditTool returns the MCP tool definition for tg_messages_edit.
@@ -102,7 +102,7 @@ func MessagesEditTool() *mcp.Tool {
 		Description: "Edit an existing message in a Telegram chat " +
 			"(parseMode is required: 'plain' or 'commonmark')",
 		InputSchema: withDefault(
-			inputSchemaWithEnum[MessagesEditParams]("parseMode", parseModeEnum()), "noWebpage", defaultNoWebpage),
+			textInputSchema[MessagesEditParams](), "noWebpage", defaultNoWebpage),
 		Annotations: idempotentAnnotations(),
 	}
 }

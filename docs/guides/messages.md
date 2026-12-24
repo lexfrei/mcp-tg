@@ -109,7 +109,7 @@ In plain mode, text or captions that look like markdown — code fences, `` `inl
 
 `tg_drafts_set` takes no `parseMode` at all: a draft is stored as plain text and its markdown is never parsed. That gap is tracked separately from this contract.
 
-Every result reports `entitiesParsed` — how many FORMATTING entities the sent message carries (bold, code, `[text](url)` links, …), present even when 0. Entities Telegram detects on its own — a bare URL, an `@mention`, a `#hashtag` — are excluded, so they cannot masquerade as parsed markdown in a plain send. The self-correction recipe: if a `commonmark` send returns `entitiesParsed: 0` despite formatting in the text, the markdown did not parse — fix the text and call `tg_messages_edit` with `parseMode: "commonmark"`.
+Every result reports `entitiesParsed` — how many FORMATTING entities the sent message carries (bold, code, `[text](url)` links, …), present even when 0. Entities Telegram detects on its own — a bare URL, an `@mention`, a `#hashtag` — are excluded, so they cannot masquerade as parsed markdown in a plain send. The self-correction recipe: if a `commonmark` send returns `entitiesParsed: 0` despite formatting in the text, the markdown did not parse — fix the text and call `tg_messages_edit` with `parseMode: "commonmark"`. The exception is a text whose only formatting is custom emoji: Telegram drops one it does not accept without an error, so a 0 there says nothing about the markup — see [Custom Emoji](#custom-emoji).
 
 ### Custom Emoji
 
@@ -133,7 +133,9 @@ A custom emoji cannot be part of a link's text: `[![🤖](tg://emoji?id=…) doc
 
 An id that is not a positive decimal number is rejected before the request. A well-formed id that names no custom emoji fails the whole send with Telegram's `DOCUMENT_INVALID`.
 
-Custom emoji are a Telegram Premium feature. What the server does with one sent by an account that may not use it was not observed, since the only account at hand could; given how it treats a bad placeholder, expect the entity to be dropped and the placeholder sent alone rather than an error. `entitiesParsed` is the check either way: every custom emoji that survived counts as one, so a result lower than the number written means some were dropped.
+Telegram limits how many custom emoji one message may carry and publishes the number in its client configuration as `message_animated_emoji_max`; the example in its documentation says 100. This server does not check the limit, and what happens to a message above it was not observed.
+
+Custom emoji are a Telegram Premium feature, apart from those a pack offers to everyone. What the server does with one sent by an account that may not use it was not observed. `entitiesParsed` is the check: every custom emoji that survived counts as one, so a result lower than the number of spans written means some were dropped. When the reply does not list the entities or cannot be read, custom emoji are left out of the count because nothing confirms them. An edit that Telegram answers with `MESSAGE_NOT_MODIFIED` is the opposite case: the count is taken from the request, custom emoji included, so it does not confirm them either. Reading the message back shows what it carries.
 
 Reactions spell a custom emoji differently, as `custom:<document_id>` — see [Reactions](reactions.md).
 

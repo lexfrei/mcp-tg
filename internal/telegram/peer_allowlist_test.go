@@ -3,6 +3,7 @@ package telegram
 import (
 	"context"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"testing/synctest"
@@ -669,5 +670,25 @@ func TestPeerAllowlist_FiltersPublicSearch(t *testing.T) {
 	chats, err := list.SearchPublic(context.Background(), "x", 10)
 	if err != nil || len(chats) != 1 || chats[0].Peer.ID != 42 {
 		t.Errorf("SearchPublic = %+v, %v; want only the team channel", chats, err)
+	}
+}
+
+type brokenResolver struct{ lengthResolver }
+
+func (brokenResolver) ResolvePeer(context.Context, string) (InputPeer, error) {
+	return InputPeer{}, errors.New("boom")
+}
+
+// The tools put their own "failed to resolve peer" on top, so the allowlist
+// adding one says it twice.
+func TestPeerAllowlist_DoesNotRestateTheResolveStep(t *testing.T) {
+	list := NewPeerAllowlist(brokenResolver{}, []string{"@friend"})
+
+	// A name fails in the caller's own lookup, a number in the entry's.
+	for _, identifier := range []string{"@other", "5"} {
+		_, err := list.ResolvePeer(t.Context(), identifier)
+		if err == nil || strings.Contains(err.Error(), "resolving peer") {
+			t.Errorf("%s: err = %v, want the failure without a restated step", identifier, err)
+		}
 	}
 }

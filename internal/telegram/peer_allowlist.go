@@ -104,7 +104,7 @@ func (list *PeerAllowlist) ResolvePeer(ctx context.Context, identifier string) (
 
 	peer, err := list.Client.ResolvePeer(ctx, identifier)
 	if err != nil {
-		return InputPeer{}, errors.Wrap(err, "resolving peer")
+		return InputPeer{}, errors.WithStack(err)
 	}
 
 	allowed, err := list.Allows(ctx, peer)
@@ -729,7 +729,7 @@ func (list *PeerAllowlist) resolveEntry(ctx context.Context, entry string) (Inpu
 
 	peer, err := list.Client.ResolvePeer(ctx, entry)
 	if err != nil {
-		return InputPeer{}, errors.Wrap(err, "resolving peer")
+		return InputPeer{}, errors.WithStack(err)
 	}
 
 	return peer, nil

@@ -216,7 +216,7 @@ Secure by default: the session lives in the OS keychain via `github.com/lexfrei/
 
 ### Client identity
 
-`mcpDevice()` sets `telegram.Options.Device` so the account's Devices list names the client `mcp-tg` (not gotd's default "go1.26.4" device model). gotd re-sends `initConnection` with that same `DeviceConfig` when the server forgets a connection's state (`CONNECTION_NOT_INITED` / `CONNECTION_LAYER_INVALID`), so a re-init advertises identical parameters; there is no middleware of ours for it. App-name (from api_id) and Telegram's platform icon are not ours to set.
+`mcpDevice()` sets `telegram.Options.Device` so the account's Devices list names the client `mcp-tg` (not gotd's default device model, the Go runtime version). gotd re-sends `initConnection` with that same `DeviceConfig` when the server forgets a connection's state (`CONNECTION_NOT_INITED` / `CONNECTION_LAYER_INVALID`), so a re-init advertises identical parameters; there is no middleware of ours for it. App-name (from api_id) and Telegram's platform icon are not ours to set.
 
 ### Transport modes
 

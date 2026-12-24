@@ -23,7 +23,7 @@ package telegram
 //
 //   - TestAudit_UnclosedFenceDoesNotSwallowLaterFence
 //
-// Three audit findings are deliberately NOT fixed in this PR. They are
+// Three audit findings are deliberately NOT fixed. They are
 // captured below as commented-out test blocks describing the expected
 // post-fix behaviour. Uncomment and unblock when the matching limitation
 // is addressed. See https://mcp-tg.lexfrei.dev/guides/messages/#markdown-known-limitations.
@@ -35,7 +35,7 @@ import (
 	"github.com/gotd/td/tg"
 )
 
-// --- Active tests pinning fixes shipped in this PR ---
+// --- Active tests pinning fixes ---
 
 // CommonMark §5.1: the space after `>` is optional. `>foo` must produce a
 // blockquote with content `foo`.
@@ -269,7 +269,7 @@ func TestAudit_BackslashHardBreakStable(t *testing.T) {
 	}
 }
 
-// --- Known Limitations: not fixed in this PR ---
+// --- Known Limitations: not fixed ---
 //
 // The blocks below describe the expected post-fix behaviour for each known
 // limitation. Uncomment and unblock when the corresponding limitation is

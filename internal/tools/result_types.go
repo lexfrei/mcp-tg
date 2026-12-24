@@ -33,36 +33,11 @@ func dialogToItem(dlg *telegram.Dialog) DialogItem {
 		Peer:            FormatPeer(dlg.Peer),
 		Title:           dlg.Title,
 		Username:        dlg.Username,
-		Type:            dialogPeerType(dlg),
+		Type:            participantTypeLabel(dlg.Peer.Type),
 		UnreadCount:     dlg.UnreadCount,
 		LastMessageDate: dlg.LastMessageDate,
 		Archived:        dlg.Archived,
 		Pinned:          dlg.Pinned,
-	}
-}
-
-// dialogPeerType maps a Dialog to the canonical kind label. It MUST
-// agree with peerLabel for the same Peer — the docs and CLAUDE.md
-// promise that the JSON 'type' field and the text '[kind:N]' bracket
-// label use the same string. Supergroups arrive as PeerChannel (gotd
-// folds broadcast channels and supergroups into the same type), so
-// they MUST label as 'channel', not 'group'. 'group' is only legacy
-// basic groups (PeerChat).
-//
-// The Dialog.IsGroup flag is intentionally ignored here — it's a UX
-// hint for grouping in lists, not a kind discriminator. Honouring it
-// would create the very mismatch we promise not to: a supergroup
-// rendered as 'Title [channel:-100N]' in text but 'type:"group"' in JSON.
-func dialogPeerType(dlg *telegram.Dialog) string {
-	switch dlg.Peer.Type {
-	case telegram.PeerUser:
-		return peerUser
-	case telegram.PeerChat:
-		return peerGroup
-	case telegram.PeerChannel:
-		return peerChannel
-	default:
-		return unknownPeerType
 	}
 }
 

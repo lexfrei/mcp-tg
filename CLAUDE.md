@@ -2,7 +2,7 @@
 
 ## What is this
 
-MCP server for Telegram Client API (MTProto, not Bot API). Uses gotd/td for protocol, exposes 113 tools + resources + prompts via MCP.
+MCP server for Telegram Client API (MTProto, not Bot API). Uses gotd/td for protocol, exposes 115 tools + resources + prompts via MCP.
 
 ## Build & Test
 
@@ -91,6 +91,7 @@ internal/telegram/           Telegram abstraction layer
   markdown_lint.go           LooksLikeMarkdown — plain-mode lint approximating what the parser would transform
   invite_link.go             Invite links: the primary link read from the full chat, plus list, create and revoke
   send_as.go                 send_as identity: GetSendAs, SetDefaultSendAs, peer-cache seeding
+  sticker_sets.go            Sticker set and custom emoji pack listings, custom emoji search
   media_extra.go             Voice/video-note sends, media metadata, in-memory image view (ViewMedia), inline bot query/send
   message_utils.go           Message link, read receipts, unpin-all, all drafts, contact cards
   account.go                 Privacy settings (privacyKeys table), profile photo removal, public search, contact list/import, folder order
@@ -99,7 +100,7 @@ internal/telegram/           Telegram abstraction layer
   group_admin.go             Bans, invite preview/join, supergroup upgrade, forum toggle, topic delete, admin log, chat photo removal, public username
   subscriptions.go           SubscriptionBroker: routes new-message updates to watching resource URIs (ResourceUpdater sink) and wakes tg_messages_wait listeners
   peer_allowlist.go          PeerAllowlist: Client decorator enforcing TELEGRAM_ALLOWED_PEERS
-internal/tools/              MCP tool handlers (113 tools)
+internal/tools/              MCP tool handlers (115 tools)
   annotations.go             Tool annotation helpers (readOnly, idempotent, write, destructive)
   errors.go                  Error sentinels
   helpers.go                 Shared helpers (deref, FormatPeer, formatPeerRef, formatUserName, peerLabel)
@@ -139,7 +140,7 @@ internal/testutil/           NoopClient for registration tests
 
 ### Tool annotations
 
-- `readOnlyAnnotations()` — tools that only read data (47 tools)
+- `readOnlyAnnotations()` — tools that only read data (49 tools)
 - `idempotentAnnotations()` — tools that modify state but are safe to retry (34 tools)
 - `writeAnnotations()` — tools that create new entities, not idempotent (17 tools)
 - `destructiveAnnotations()` — tools that delete/remove things (15 tools)
@@ -357,6 +358,8 @@ Tools that send or edit text (`messages_send`, `messages_edit`, `messages_send_f
 
 **Custom emoji** (`tryCustomEmoji`, `markdown_inline.go`) use the Bot API MarkdownV2 spelling, `![alt](tg://emoji?id=<document_id>)`, and become `MessageEntityCustomEmoji` over `alt`. An image with any other target is not ours and stays "!" plus a link. **Verified against a live account (2026-12), in Saved Messages:** the server keeps the entity only on a placeholder that is exactly ONE emoji (any emoji, not necessarily the pack's own `alt`, which is what Telegram's docs ask for) and otherwise DROPS IT SILENTLY from a send that succeeds — `x`, a word and two emoji in a row each came back as bare text. An id naming no document fails the send with `DOCUMENT_INVALID`. So two things are refused before the request by `ValidateMarkdown` (called from `validateTextMarkup` in commonmark mode): an id that is not a positive decimal `int64` (`ErrCustomEmojiID`) and a placeholder that holds text (`ErrCustomEmojiPlaceholder`, `maybeEmoji`): ASCII outside a keycap sequence, whitespace, a letter other than U+2139 (an emoji that Unicode files as a letter) or a code block, judged after escapes are removed. That needs no emoji tables, and every sequence in Unicode's `emoji-test.txt` passes it; one emoji versus two would need them and is left to the server. `ParseMarkdown` itself cannot fail, so on the direct path both degrade to the placeholder text with no entity. A custom emoji inside a link's text is refused as well (`ErrCustomEmojiInLink`): by the Bot API's nesting rules only bold, italic, underline, strikethrough and spoiler combine with other entities, so one of the two could not survive; on the direct path the emoji is kept and the link's brackets stay literal. An empty placeholder is sent as `defaultCustomEmojiAlt`, because a zero-length entity is rejected. The silent drop is why `shortSentEntities` and `echoOrSubmitted` leave custom emoji out of their submitted-set fallback (`withoutCustomEmoji`): "a request that returned successfully applied every entity it carried" is false for this one kind. What a non-Premium account gets was NOT observed — do not write a mechanism down without evidence. `tg_stickers_get_set` reads a custom emoji pack by short name and takes each entry's emoji from `documentAttributeCustomEmoji` (`stickerAlt`); the sticker attribute alone listed them all empty.
 
+**`free` on a custom emoji** (`Sticker.Free`, `StickerItem.Free`) repeats `documentAttributeCustomEmoji.free` ("can be sent by non-Premium users") and is nil for a sticker, whose attribute has no such flag. There is deliberately no client-side Premium check before a send: TDLib strips non-free emoji on the client for a non-Premium account, but not in Saved Messages and not in every channel or supergroup, so a refusal here would cost extra requests and could still reject a send the server accepts.
+
 All four results carry `entitiesParsed` — the count of FORMATTING entities in the SERVER echo, serialized even at 0. Auto-detected types (`url`, `mention`, `hashtag`, `cashtag`, `bot_command`, `email`, `phone`, and anything unmapped — `IsFormattingEntity` is an ALLOW-list precisely so a future auto-detected kind cannot silently start counting) are excluded: the server adds them to any message regardless of `parseMode`, and counting them reported `entitiesParsed: 2` for a plain send that merely contained a link and a hashtag — verified live. Only the types a parseMode can produce count (0 after a commonmark send means nothing parsed and the caller can self-correct via `tg_messages_edit`, unless the only formatting was custom emoji, which the server drops silently). The echo is the source, not a client-side recount: `messageFromUpdate` converts `updateShortSentMessage.Entities`, and `editedMessageFromUpdate` handles `updateEditMessage`/`updateEditChannelMessage` (before that fix `EditMessage` returned nil — an edit-based self-correction loop would have seen 0 forever). **Identity in an echo envelope comes from `random_id`, not from position.** Every send generates a `random_id`, and the server pairs it with the ID it assigned in `updateMessageID` — that pairing is the ONLY identity signal MTProto gives. An envelope can also bundle other messages entirely: a channel post fans out into the linked discussion group, an album's copies land there too, a topic root's reply counter bumps. Taking the first new message would report a stranger's ID, which the caller would then edit, delete or pin. `ownMessageIDs` filters by our `random_id` set (`messageFromUpdate` for single sends, `messagesFromUpdates` for albums and forwards); when the server sends no `updateMessageID`, the old first-match behavior is the fallback. Every path additionally checks the peer, because message IDs are numbered PER PEER: a channel's counter runs close to its linked discussion group's, so the group's copy of our post can carry the very same ID. Matching on the number alone would read the entity count off a stranger, over-count an album, or (on edit) report the group's copy as the post you edited.
 
 The two extractors are deliberately separate: a send echo may carry an edit update for the topic root (its reply counter bumped), and the send path must never mistake that parent for the message it just sent. `editedMessageFromUpdate` additionally matches on the edited ID rather than taking the first edit update — an envelope can bundle edits of other messages (a channel post's edit propagating into the linked discussion group), and the tool keeps the caller's `messageId` rather than deriving it, since Telegram does not renumber an edited message. Albums report the SUM across echoed messages, since the server's update order is not a contract.
@@ -402,6 +405,10 @@ Also verified: a channel that is the chat default reacts as itself, and `message
 `inputDocument` needs id + access hash + file reference. Only the id is public and stable; the other two arrive with `messages.getStickerSet` and cannot be derived. `GetStickerSet` therefore seeds `StickerCache`, and `SendSticker` looks the document up there, failing with `ErrStickerNotCached` before the RPC when it is absent. Sending a bare id (which is what the code did until this cache existed) answers `MEDIA_EMPTY` on every call. Same shape as the send-as peer cache: read the listing tool once, then the id works.
 
 **`stickerFileId` is a string, and must stay one.** A sticker document id needs 63 bits and a `float64` mantissa holds 53, so the id cannot travel as a JSON number through anything that parses numbers as `float64`. go-sdk v1.6.1 did: `mcp/tool.go` unmarshalled the arguments into `map[string]any` to apply defaults, and `5181593617004757506` reached the wrapper as `5181593617004758000`. Since v1.9.0 the SDK decodes the arguments with `UseNumber` and hands that id over intact, so the server no longer rounds. A client that parses JSON numbers as `float64` (JavaScript's `JSON.parse`) still does, before the request leaves, and a rounded id is still a valid `int64`, so nothing here could tell. Any tool parameter above 2^53 must be a decimal string for that reason. Telegram user IDs are well under the limit and are safe as numbers.
+
+### Finding sticker sets and custom emoji (`sticker_sets.go`)
+
+Telegram keeps stickers and custom emoji apart by METHOD: each listing and each set search exists twice. `StickerKind` picks the method and is the `type` parameter of the tools. `SearchCustomEmoji` is the exception, one `messages.searchStickers` with the `emojis` flag; `messages.searchCustomEmoji` was not used because it returns bare ids, so the emoji and the `free` flag would cost a second request. The listings and the emoji search send hash 0, so a "not modified" answer is an error rather than an empty list. `PeerAllowlist` passes these methods through because a sticker set is not a peer, and the tools do not surface `StickerSet.ID`: third-party tools read the owner's user ID out of its upper 32 bits (Telegram documents no such thing), and that would name a person the caller never asked about.
 
 ### Telegram protocol details
 

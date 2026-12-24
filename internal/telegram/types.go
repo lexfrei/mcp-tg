@@ -207,6 +207,32 @@ type ForumTopic struct {
 	Date  int    `json:"date"`
 }
 
+// StickerKind tells apart the two kinds of set Telegram lists and searches
+// with separate methods.
+type StickerKind string
+
+// The sticker kinds, spelled as tool callers write them.
+const (
+	StickerKindSticker     StickerKind = "stickers"
+	StickerKindCustomEmoji StickerKind = "custom_emoji"
+)
+
+// CustomEmojiSearch selects custom emoji by keywords, by a space-separated
+// list of plain emoji, or by both.
+type CustomEmojiSearch struct {
+	Query  string
+	Emoji  string
+	Limit  int
+	Offset int
+}
+
+// CustomEmojiPage is one page of found custom emoji. NextOffset is zero when
+// Telegram names no further page.
+type CustomEmojiPage struct {
+	Emoji      []Sticker
+	NextOffset int
+}
+
 // StickerSet holds metadata about a sticker set.
 type StickerSet struct {
 	ID    int64  `json:"id"`
@@ -228,6 +254,9 @@ type Sticker struct {
 	Emoji      string `json:"emoji,omitempty"`
 	FileID     int64  `json:"fileId"`
 	AccessHash int64  `json:"accessHash"`
+	// Free is Telegram's flag for a custom emoji a non-Premium account may
+	// send; nil for a sticker, which has no such flag.
+	Free *bool `json:"free,omitempty"`
 }
 
 // Photo represents a user or chat photo.

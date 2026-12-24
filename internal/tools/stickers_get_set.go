@@ -16,9 +16,10 @@ type StickersGetSetParams struct {
 
 // StickersGetSetResult is the output of the tg_stickers_get_set tool.
 type StickersGetSetResult struct {
-	Title  string `json:"title"`
-	Count  int    `json:"count"`
-	Output string `json:"output"`
+	Title    string        `json:"title"`
+	Count    int           `json:"count"`
+	Stickers []StickerItem `json:"stickers"`
+	Output   string        `json:"output"`
 }
 
 // NewStickersGetSetHandler creates a handler for the tg_stickers_get_set tool.
@@ -43,15 +44,25 @@ func NewStickersGetSetHandler(client telegram.Client) mcp.ToolHandlerFor[Sticker
 
 		fmt.Fprintf(&buf, "Set: %s (%s) — %d stickers\n", full.Title, full.Name, len(full.Stickers))
 
-		for _, stk := range full.Stickers {
-			fmt.Fprintf(&buf, "  fileID:%d (emoji: %s)\n", stk.FileID, stk.Emoji)
-		}
+		writeStickers(&buf, full.Stickers)
 
 		return nil, StickersGetSetResult{
-			Title:  full.Title,
-			Count:  len(full.Stickers),
-			Output: buf.String(),
+			Title:    full.Title,
+			Count:    len(full.Stickers),
+			Stickers: stickersToItems(full.Stickers),
+			Output:   buf.String(),
 		}, nil
+	}
+}
+
+func writeStickers(buf *strings.Builder, stickers []telegram.Sticker) {
+	for idx := range stickers {
+		free := ""
+		if deref(stickers[idx].Free) {
+			free = ", free"
+		}
+
+		fmt.Fprintf(buf, "  fileID:%d (emoji: %s%s)\n", stickers[idx].FileID, stickers[idx].Emoji, free)
 	}
 }
 

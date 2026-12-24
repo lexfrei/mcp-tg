@@ -27,8 +27,8 @@ var ErrPeerNotFound = errors.New("peer not found")
 // ErrDialogScanLimit marks a dialog warm that hit its page cap
 // (warmDialogsMaxPages per folder) before exhausting the folder. It never
 // reaches a caller — a partial warm is treated as a cache miss like any
-// other — but it keeps the completion stamp unlatched, so the next lookup
-// rescans instead of trusting an incomplete scan.
+// other — but it keeps the completion stamp unlatched, and recordWarm holds
+// the next scan for the throttle window.
 var ErrDialogScanLimit = errors.New("dialog list is larger than the numeric-ID resolver scans")
 
 // ErrInviteNotJoined is Resolve's answer for an invite to a chat the

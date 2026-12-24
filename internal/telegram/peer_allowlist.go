@@ -48,7 +48,7 @@ type PeerAllowlist struct {
 	mut      sync.Mutex
 	allowed  map[peerKey]struct{}
 	resolved []bool
-	failures []entryFailure
+	failures []heldFailure
 }
 
 // DialogPager reads the dialog list one server page at a time and says
@@ -74,7 +74,7 @@ func NewPeerAllowlist(client PagedClient, entries []string) *PeerAllowlist {
 		entries:  entries,
 		allowed:  make(map[peerKey]struct{}, len(entries)),
 		resolved: make([]bool, len(entries)),
-		failures: make([]entryFailure, len(entries)),
+		failures: make([]heldFailure, len(entries)),
 	}
 }
 
@@ -568,9 +568,9 @@ func (list *PeerAllowlist) resolveEntries(ctx context.Context) error {
 	return nil
 }
 
-// entryFailure is an entry's last failed resolution, which every check
-// answers with until retryAt.
-type entryFailure struct {
+// heldFailure is a failed lookup that is answered from memory until retryAt
+// instead of being sent again.
+type heldFailure struct {
 	err     error
 	wait    time.Duration
 	retryAt time.Time
@@ -622,7 +622,7 @@ func (list *PeerAllowlist) settleEntry(ctx context.Context, idx int, entry strin
 // says nothing about the entry and would fail the next caller, and one under
 // a live context is a connection that closed under the request
 // (LostInFlight), which says nothing about the entry either.
-func (list *PeerAllowlist) recordFailure(ctx context.Context, idx int, seen entryFailure, err error) {
+func (list *PeerAllowlist) recordFailure(ctx context.Context, idx int, seen heldFailure, err error) {
 	if ctx.Err() != nil || errors.Is(err, context.Canceled) {
 		return
 	}
@@ -634,18 +634,20 @@ func (list *PeerAllowlist) recordFailure(ctx context.Context, idx int, seen entr
 		return
 	}
 
-	now, wait := time.Now(), allowlistRetryFirst
+	wait := allowlistRetryFirst
 	if entryRefused(err) {
 		wait = min(max(2*seen.wait, allowlistRetryFirst), allowlistRetryMax)
 	}
 
-	retryAt := now.Add(wait)
+	list.failures[idx] = holdFailure(err, wait)
+}
 
-	if flood, ok := tgerr.AsFloodWait(err); ok && now.Add(flood).After(retryAt) {
-		retryAt = now.Add(flood)
-	}
+// holdFailure holds err for wait, or for the delay a FLOOD_WAIT names when
+// that is longer.
+func holdFailure(err error, wait time.Duration) heldFailure {
+	flood, _ := tgerr.AsFloodWait(err)
 
-	list.failures[idx] = entryFailure{err: err, wait: wait, retryAt: retryAt}
+	return heldFailure{err: err, wait: wait, retryAt: time.Now().Add(max(wait, flood))}
 }
 
 // MTProto's classes for a query that is wrong as sent: BAD_REQUEST, and
@@ -674,10 +676,10 @@ func entryRefused(err error) bool {
 		!rpcErr.IsOneOf("CONNECTION_NOT_INITED", "CONNECTION_LAYER_INVALID")
 }
 
-// answer is the error a check gets while the entry waits. A FLOOD_WAIT is
-// restated with the time left, so its "retry after" names when the entry is
-// asked about again rather than the delay Telegram named at the time.
-func (failure entryFailure) answer(now time.Time) error {
+// answer is the error a caller gets while the failure is held. A FLOOD_WAIT
+// is restated with the time left, so its "retry after" names when the lookup
+// is sent again rather than the delay Telegram named at the time.
+func (failure heldFailure) answer(now time.Time) error {
 	rpcErr, ok := tgerr.As(failure.err)
 	if !ok || !rpcErr.IsOneOf(tgerr.FloodWaitErrors...) {
 		return failure.err

@@ -6,6 +6,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/cockroachdb/errors"
@@ -107,23 +108,250 @@ func TestWarmDialogsCache_ThrottledOnSecondCall(t *testing.T) {
 	}
 }
 
-func TestWarmDialogsCache_AllowsRetryAfterFirstPageError(t *testing.T) {
-	invoker := &fakeInvoker{err: errTestBoom}
+// A warm that keeps failing is retried after a wait that doubles up to the
+// throttle, and no lookup in between scans again.
+func TestWarmDialogsCache_FailureIsRetriedAfterAGrowingWait(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		invoker := &fakeInvoker{err: errTestBoom}
+		wrap := newWrapperWithInvoker(invoker)
+		wait, warms := warmRetryFirst, int32(1)
+
+		_ = wrap.warmDialogsCache(t.Context())
+
+		for range 6 {
+			time.Sleep(wait - time.Second)
+
+			err := wrap.warmDialogsCache(t.Context())
+			if !errors.Is(err, errTestBoom) || invoker.calls.Load() != 2*warms {
+				t.Fatalf("1s before the %v retry: err = %v, requests = %d, want %d", wait, err, invoker.calls.Load(), 2*warms)
+			}
+
+			time.Sleep(time.Second)
+
+			_ = wrap.warmDialogsCache(t.Context())
+			warms++
+
+			// Each warm asks for both folders.
+			if got := invoker.calls.Load(); got != 2*warms {
+				t.Fatalf("after a %v wait: requests = %d, want %d", wait, got, 2*warms)
+			}
+
+			wait = min(2*wait, warmDialogsThrottle)
+		}
+	})
+}
+
+// A completed warm forgets the failures before it, so the next failure waits
+// from the start again.
+func TestWarmDialogsCache_SuccessResetsTheRetryWait(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		invoker := &fakeInvoker{err: errTestBoom, response: &tg.MessagesDialogs{}}
+		wrap := newWrapperWithInvoker(invoker)
+
+		_ = wrap.warmDialogsCache(t.Context())
+
+		time.Sleep(warmRetryFirst)
+
+		invoker.err = nil
+
+		err := wrap.warmDialogsCache(t.Context())
+		if err != nil {
+			t.Fatalf("retry: %v", err)
+		}
+
+		time.Sleep(warmDialogsThrottle)
+
+		invoker.err = errTestBoom
+		_ = wrap.warmDialogsCache(t.Context())
+
+		time.Sleep(warmRetryFirst)
+
+		_ = wrap.warmDialogsCache(t.Context())
+
+		if got := invoker.calls.Load(); got != 8 {
+			t.Errorf("requests = %d, want 8 (4 warms of 2 folders)", got)
+		}
+	})
+}
+
+// A cancelled warm says nothing about the dialog list, so the next live
+// lookup scans at once.
+func TestWarmDialogsCache_CancellationIsNotHeld(t *testing.T) {
+	invoker := &fakeInvoker{err: context.Canceled, response: &tg.MessagesDialogs{}}
 	wrap := newWrapperWithInvoker(invoker)
 
 	_ = wrap.warmDialogsCache(t.Context())
+	invoker.err = nil
 
-	// A failed warm never stamps completion, so the throttle stays open.
-	if wrap.warmedAt.Load() != 0 {
-		t.Errorf("expected warmedAt unset after a failed warm, got %d", wrap.warmedAt.Load())
+	err := wrap.warmDialogsCache(t.Context())
+	if err != nil {
+		t.Errorf("warm after a cancelled one = %v, want a fresh scan", err)
+	}
+}
+
+// Every lookup of an unknown user on an account over the scan cap used to
+// cost a full capped scan. Alternating IDs must not get around the hold.
+func TestResolvePeer_CappedWarmIsHeldForTheThrottle(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		invoker := &mainCapArchiveHitInvoker{archivedID: 1, archivedHash: 1}
+		wrap := newWrapperWithInvoker(invoker)
+
+		resolve := func(userID int64) {
+			t.Helper()
+
+			peer, err := wrap.ResolvePeer(t.Context(), int64ToString(userID))
+			if err != nil || peer.AccessHash != 0 {
+				t.Fatalf("ResolvePeer(%d) = %+v, %v; want the hash-0 fallback", userID, peer, err)
+			}
+		}
+
+		for userID := range int64(5) {
+			resolve(777001 + userID)
+		}
+
+		time.Sleep(warmDialogsThrottle - time.Second)
+		resolve(777001)
+
+		if got := invoker.mainPage.Load(); got != warmDialogsMaxPages {
+			t.Fatalf("main pages inside the throttle = %d, want one capped scan of %d", got, warmDialogsMaxPages)
+		}
+
+		time.Sleep(time.Second)
+		resolve(777001)
+
+		if got := invoker.mainPage.Load(); got != 2*warmDialogsMaxPages {
+			t.Errorf("main pages after the throttle = %d, want a second scan", got)
+		}
+	})
+}
+
+// The scan cap costs the whole throttle window whichever folder hit it and
+// whatever error the other folder reports.
+func TestWarmDialogsCache_CapHoldsBehindAnotherFailure(t *testing.T) {
+	for name, archived := range map[string]bool{"main capped": false, "archive capped": true} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				invoker := &cappedFolderInvoker{archived: archived, otherErr: tgerr.New(420, "FLOOD_WAIT_3")}
+				wrap := newWrapperWithInvoker(invoker)
+
+				_ = wrap.warmDialogsCache(t.Context())
+
+				time.Sleep(warmDialogsThrottle - time.Second)
+
+				err := wrap.warmDialogsCache(t.Context())
+				if _, flood := tgerr.AsFloodWait(err); !flood || invoker.pages.Load() != warmDialogsMaxPages {
+					t.Fatalf("1s before the throttle ends: err = %v, pages = %d; want the held FLOOD_WAIT, one scan", err, invoker.pages.Load())
+				}
+
+				time.Sleep(time.Second)
+
+				_ = wrap.warmDialogsCache(t.Context())
+
+				if got := invoker.pages.Load(); got != 2*warmDialogsMaxPages {
+					t.Errorf("pages after the throttle = %d, want a second scan", got)
+				}
+			})
+		})
+	}
+}
+
+// cappedFolderInvoker never exhausts one folder and fails the other.
+type cappedFolderInvoker struct {
+	archived bool
+	otherErr error
+	pages    atomic.Int64
+}
+
+func (c *cappedFolderInvoker) Invoke(_ context.Context, input bin.Encoder, output bin.Decoder) error {
+	req, ok := input.(*tg.MessagesGetDialogsRequest)
+	if !ok {
+		return errUnexpectedRequest
 	}
 
-	_ = wrap.warmDialogsCache(t.Context())
+	if _, archive := req.GetFolderID(); archive != c.archived {
+		return c.otherErr
+	}
 
-	// Each warm attempts both folders (main + archive), and the second
-	// warm is not throttled — 2 folders × 2 attempts.
-	if got := invoker.calls.Load(); got != 4 {
-		t.Errorf("expected retry after failure, got %d calls", got)
+	return encodeAndDecode(warmSlice(4000+c.pages.Add(1)), output)
+}
+
+// A FLOOD_WAIT longer than the retry wait holds the next scan for its whole
+// delay, and lookups meanwhile report it with the time left.
+func TestResolvePeer_FloodedWarmIsHeldForItsDelay(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		invoker := &fakeInvoker{err: tgerr.New(420, "FLOOD_WAIT_300")}
+		wrap := newWrapperWithInvoker(invoker)
+
+		_, _ = wrap.ResolvePeer(t.Context(), "777001")
+		asked := invoker.calls.Load()
+
+		time.Sleep(200 * time.Second)
+
+		_, err := wrap.ResolvePeer(t.Context(), "777002")
+		if wait, ok := tgerr.AsFloodWait(err); !ok || wait != 100*time.Second {
+			t.Errorf("200s into a 300s FLOOD_WAIT: err = %v, want a FLOOD_WAIT of 100s", err)
+		}
+
+		if got := invoker.calls.Load(); got != asked {
+			t.Errorf("requests inside the FLOOD_WAIT = %d, want none", got-asked)
+		}
+	})
+}
+
+// folderErrInvoker lists one user in the main folder unless mainErr is set,
+// and fails the archive with archiveErr.
+type folderErrInvoker struct {
+	warmUserInvoker
+
+	mainErr    error
+	archiveErr error
+}
+
+func (f *folderErrInvoker) Invoke(ctx context.Context, input bin.Encoder, output bin.Decoder) error {
+	req, ok := input.(*tg.MessagesGetDialogsRequest)
+	if !ok {
+		return errUnexpectedRequest
+	}
+
+	if _, archive := req.GetFolderID(); archive {
+		return f.archiveErr
+	}
+
+	if f.mainErr != nil {
+		return f.mainErr
+	}
+
+	return f.warmUserInvoker.Invoke(ctx, input, output)
+}
+
+// No failure of the main list may hide a FLOOD_WAIT on the archive, and of
+// two FLOOD_WAITs the longer one counts.
+func TestResolvePeer_ArchiveFloodSurfacesPastAMainFailure(t *testing.T) {
+	flood := tgerr.New(420, "FLOOD_WAIT_300")
+
+	for name, invoker := range map[string]tg.Invoker{
+		"scan cap":      &mainCapArchiveHitInvoker{archiveErr: flood},
+		"server error":  &folderErrInvoker{mainErr: tgerr.New(500, "RPC_CALL_FAIL"), archiveErr: flood},
+		"shorter flood": &folderErrInvoker{mainErr: tgerr.New(420, "FLOOD_WAIT_40"), archiveErr: flood},
+		"longer flood":  &folderErrInvoker{mainErr: flood, archiveErr: tgerr.New(420, "FLOOD_WAIT_40")},
+	} {
+		_, err := newWrapperWithInvoker(invoker).ResolvePeer(t.Context(), "777001")
+		if wait, ok := tgerr.AsFloodWait(err); !ok || wait != 300*time.Second {
+			t.Errorf("%s: err = %v, want the 300s FLOOD_WAIT", name, err)
+		}
+	}
+}
+
+// A user the scan found is resolved whatever stopped the rest of the scan.
+func TestResolvePeer_FoundUserOutranksAFailedWarm(t *testing.T) {
+	wrap := newWrapperWithInvoker(&folderErrInvoker{
+		warmUserInvoker: warmUserInvoker{userID: 424242, userHash: 77},
+		archiveErr:      tgerr.New(420, "FLOOD_WAIT_300"),
+	})
+
+	peer, err := wrap.ResolvePeer(t.Context(), "424242")
+	if err != nil || peer.AccessHash != 77 {
+		t.Errorf("ResolvePeer = %+v, %v; want the hash the main list carried", peer, err)
 	}
 }
 
@@ -224,22 +452,26 @@ func TestWarmDialogsCache_ArchiveFirstPageErrorAllowsRetry(t *testing.T) {
 	// warm must not latch the throttle: an archived channel would
 	// otherwise be reported uncached for the whole window even though the
 	// archive was never scanned.
-	invoker := &archiveFailInvoker{}
-	wrap := newWrapperWithInvoker(invoker)
+	synctest.Test(t, func(t *testing.T) {
+		invoker := &archiveFailInvoker{}
+		wrap := newWrapperWithInvoker(invoker)
 
-	_ = wrap.warmDialogsCache(t.Context())
+		_ = wrap.warmDialogsCache(t.Context())
 
-	if wrap.warmedAt.Load() != 0 {
-		t.Errorf("expected warmedAt reset after archive first-page error, got %d", wrap.warmedAt.Load())
-	}
+		if wrap.warmedAt.Load() != 0 {
+			t.Errorf("expected warmedAt unset after archive first-page error, got %d", wrap.warmedAt.Load())
+		}
 
-	_ = wrap.warmDialogsCache(t.Context())
+		time.Sleep(warmRetryFirst)
 
-	// Two full attempts: each scans the main list and then hits the
-	// failing archive first page (2 requests per attempt).
-	if got := invoker.calls.Load(); got != 4 {
-		t.Errorf("expected the warm to retry after an archive failure, got %d calls", got)
-	}
+		_ = wrap.warmDialogsCache(t.Context())
+
+		// Two full attempts: each scans the main list and then hits the
+		// failing archive first page (2 requests per attempt).
+		if got := invoker.calls.Load(); got != 4 {
+			t.Errorf("expected the warm to retry after an archive failure, got %d calls", got)
+		}
+	})
 }
 
 func TestWarmDialogsCache_SafetyBoundStopsUnboundedSlices(t *testing.T) {
@@ -703,6 +935,7 @@ func TestResolvePeer_ArchivedUserResolvesEvenWhenMainHitsCap(t *testing.T) {
 type mainCapArchiveHitInvoker struct {
 	archivedID   int64
 	archivedHash int64
+	archiveErr   error
 	mainPage     atomic.Int64
 }
 
@@ -713,6 +946,10 @@ func (m *mainCapArchiveHitInvoker) Invoke(_ context.Context, input bin.Encoder, 
 	}
 
 	if folderID, set := req.GetFolderID(); set && folderID == warmArchiveFolderID {
+		if m.archiveErr != nil {
+			return m.archiveErr
+		}
+
 		resp := &tg.MessagesDialogs{
 			Dialogs: []tg.DialogClass{
 				&tg.Dialog{Peer: &tg.PeerUser{UserID: m.archivedID}, TopMessage: 1},

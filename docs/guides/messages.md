@@ -105,11 +105,35 @@ The two paths differ in what they can honestly report back. Telegram's `updateDe
 
 The four text tools (`tg_messages_send`, `tg_messages_edit`, `tg_messages_send_file`, `tg_media_send_album`) require `parseMode` on every call — `'plain'` or `'commonmark'`, no default. The input schema carries the enum, so a call without a mode (or with the retired `'markdown'` alias) is rejected before it reaches Telegram.
 
-In plain mode, text or captions that look like markdown — code fences, `` `inline code` ``, `**bold**`, `[text](url)`, `<https://autolink>`, `__underline__`, `~~strike~~`, `||spoiler||` — are rejected with "text looks like markdown; pass parseMode='commonmark' to format it, or set allowRawMarkdown=true to send the characters literally". Set `allowRawMarkdown: true` to intentionally send such characters unformatted; it applies to plain mode only and is rejected elsewhere rather than silently ignored. Doubled markers and links only count when they open a word, so ordinary code prose passes untouched — `if (a||b)`, `2**3**2` and `Foo[T](x)` are not markdown. Backticks, fences and `<autolink>` brackets trigger wherever they appear, since they mean nothing else. Single `*italic*`/`_italic_` and `>` quotes never trigger the lint.
+In plain mode, text or captions that look like markdown — code fences, `` `inline code` ``, `**bold**`, `[text](url)`, `<https://autolink>`, `__underline__`, `~~strike~~`, `||spoiler||`, `![🙂](tg://emoji?id=…)` — are rejected with "text looks like markdown; pass parseMode='commonmark' to format it, or set allowRawMarkdown=true to send the characters literally". Set `allowRawMarkdown: true` to intentionally send such characters unformatted; it applies to plain mode only and is rejected elsewhere rather than silently ignored. Doubled markers and links only count when they open a word, so ordinary code prose passes untouched — `if (a||b)`, `2**3**2` and `Foo[T](x)` are not markdown. Backticks, fences and `<autolink>` brackets trigger wherever they appear, since they mean nothing else. Single `*italic*`/`_italic_` and `>` quotes never trigger the lint.
 
 `tg_drafts_set` takes no `parseMode` at all: a draft is stored as plain text and its markdown is never parsed. That gap is tracked separately from this contract.
 
 Every result reports `entitiesParsed` — how many FORMATTING entities the sent message carries (bold, code, `[text](url)` links, …), present even when 0. Entities Telegram detects on its own — a bare URL, an `@mention`, a `#hashtag` — are excluded, so they cannot masquerade as parsed markdown in a plain send. The self-correction recipe: if a `commonmark` send returns `entitiesParsed: 0` despite formatting in the text, the markdown did not parse — fix the text and call `tg_messages_edit` with `parseMode: "commonmark"`.
+
+### Custom Emoji
+
+In `commonmark` mode a custom emoji is written the way the Bot API's MarkdownV2 writes it, as an image whose target is the emoji's document id:
+
+```text
+Deployed ![🤖](tg://emoji?id=5384247740446315685) and done
+```
+
+The text goes out as `Deployed 🤖 and done` with a `custom_emoji` entity over the `🤖`, and reads back with the same `customEmojiId`. It works wherever text is parsed: `tg_messages_send`, `tg_messages_edit` and the captions of `tg_messages_send_file` and `tg_media_send_album`.
+
+The id is the `fileID` that `tg_stickers_get_set` lists for a custom emoji pack, which is a sticker set and is read by its short name. The emoji next to each id there is the one the pack's author assigned to it.
+
+The emoji between the brackets is the placeholder: what a client that cannot draw the custom emoji shows, and what a notification preview prints. The rules for it were observed on a live account (2026-12), in Saved Messages:
+
+- It must be exactly one emoji. Telegram's documentation says the entity "must wrap exactly one regular emoji", and the server enforced that silently: a letter, a word and two emoji in a row each arrived as bare text, the send succeeded, and `entitiesParsed` did not count them. A placeholder made of ASCII alone can never be an emoji, so that case is rejected before the request; telling one emoji from two is left to Telegram.
+- It does not have to be the emoji the pack assigns. The documentation asks for that one, but an unrelated emoji kept its entity.
+- An empty placeholder, `![](tg://emoji?id=…)`, is sent as `🙂`: Telegram rejects an entity of zero length.
+
+An id that is not a positive decimal number is rejected before the request. A well-formed id that names no custom emoji fails the whole send with Telegram's `DOCUMENT_INVALID`.
+
+Custom emoji are a Telegram Premium feature. What the server does with one sent by an account that may not use it was not observed, since the only account at hand could; given how it treats a bad placeholder, expect the entity to be dropped and the placeholder sent alone rather than an error. `entitiesParsed` is the check either way: every custom emoji that survived counts as one, so a result lower than the number written means some were dropped.
+
+Reactions spell a custom emoji differently, as `custom:<document_id>` — see [Reactions](reactions.md).
 
 ## Markdown — Known Limitations
 

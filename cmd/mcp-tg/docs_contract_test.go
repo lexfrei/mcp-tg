@@ -20,6 +20,7 @@ import (
 
 	"github.com/cockroachdb/errors"
 	"github.com/google/jsonschema-go/jsonschema"
+	"github.com/gotd/td/tg"
 	"github.com/lexfrei/mcp-tg/internal/config"
 	"github.com/lexfrei/mcp-tg/internal/events"
 	"github.com/lexfrei/mcp-tg/internal/middleware"
@@ -2056,6 +2057,49 @@ func TestDocsParseMode_MatchesTheContract(t *testing.T) {
 	// as designed.
 	if !strings.Contains(body, "trigger wherever they appear") {
 		t.Errorf("%s no longer scopes the lint's word-opening rule correctly", docsMessagesPage)
+	}
+}
+
+// TestDocsCustomEmoji_ExamplesParse pins the custom emoji spelling the
+// messages page teaches against the parser: every complete example on it
+// must pass validation and come out as a custom emoji entity carrying the
+// id it was written with. The page is the only place a caller learns the
+// spelling, and a parser that stopped accepting it would otherwise send
+// the examples as a literal "!" and a link.
+func TestDocsCustomEmoji_ExamplesParse(t *testing.T) {
+	body := readDocsPage(t, docsMessagesPage)
+
+	examples := regexp.MustCompile(`!\[[^\]\n]*\]\(tg://emoji\?id=(\d+)\)`).FindAllStringSubmatch(body, -1)
+	if len(examples) == 0 {
+		t.Fatalf("%s no longer shows a custom emoji example", docsMessagesPage)
+	}
+
+	for _, example := range examples {
+		validErr := telegram.ValidateMarkdown(example[0])
+		if validErr != nil {
+			t.Errorf("%s: example %s is rejected: %v", docsMessagesPage, example[0], validErr)
+
+			continue
+		}
+
+		_, entities := telegram.ParseMarkdown(example[0])
+		if len(entities) != 1 {
+			t.Errorf("%s: example %s parsed into %d entities, want 1", docsMessagesPage, example[0], len(entities))
+
+			continue
+		}
+
+		emoji, ok := entities[0].(*tg.MessageEntityCustomEmoji)
+		if !ok || strconv.FormatInt(emoji.DocumentID, 10) != example[1] {
+			t.Errorf("%s: example %s parsed into %#v, want a custom emoji with id %s",
+				docsMessagesPage, example[0], entities[0], example[1])
+		}
+	}
+
+	for _, code := range []string{"DOCUMENT_INVALID", "custom:<document_id>"} {
+		if !strings.Contains(body, code) {
+			t.Errorf("%s no longer mentions %s in the custom emoji section", docsMessagesPage, code)
+		}
 	}
 }
 

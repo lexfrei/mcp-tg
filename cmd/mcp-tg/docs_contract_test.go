@@ -477,6 +477,31 @@ func TestDocsRequestDeadline_MatchesTheCode(t *testing.T) {
 	}
 }
 
+var loginWaitDecl = regexp.MustCompile(`(?m)^const loginWait = (\d+) \* time\.Second$`)
+
+// TestDocsUnreachableTelegram_MatchesTheCode pins how long the docs say a call
+// waits for the first connection, and the error it then ends in.
+func TestDocsUnreachableTelegram_MatchesTheCode(t *testing.T) {
+	const docsPage = "../../docs/getting-started/authentication.md"
+
+	source, err := os.ReadFile("../../internal/telegram/login.go")
+	if err != nil {
+		t.Fatalf("read login.go: %v", err)
+	}
+
+	wait := loginWaitDecl.FindSubmatch(source)
+	if wait == nil {
+		t.Fatal("login.go no longer declares loginWait in seconds")
+	}
+
+	message, _, _ := strings.Cut(telegram.ErrNotConnected.Error(), ",")
+	claim := "waits up to " + string(wait[1]) + " seconds for the first connection and then fails with `" + message + "`"
+
+	if !strings.Contains(readDocsPage(t, docsPage), claim) {
+		t.Errorf("%s does not state %q, derived from loginWait and ErrNotConnected", docsPage, claim)
+	}
+}
+
 // TestDocsFloodCap_MatchesTheMiddleware pins the longest in-call FLOOD_WAIT
 // sleep the docs promise against maxFloodSleep.
 func TestDocsFloodCap_MatchesTheMiddleware(t *testing.T) {
@@ -1796,7 +1821,7 @@ func installedMiddlewareNames(t *testing.T) []string {
 	t.Helper()
 
 	installed := receivingMiddlewares(
-		discardLogger(), tools.BoolFieldRegistry{}, make(chan struct{}), middleware.NewSessionHealth(),
+		discardLogger(), tools.BoolFieldRegistry{}, make(chan struct{}), nil, middleware.NewSessionHealth(),
 	)
 
 	names := make([]string, 0, len(installed))

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/cockroachdb/errors"
+	"github.com/gotd/td/bin"
 	"github.com/gotd/td/telegram/auth"
 	"github.com/gotd/td/tg"
 	"github.com/gotd/td/tgerr"
@@ -68,6 +69,11 @@ var ErrTooManyLoginAttempts = errors.New("too many failed telegram login attempt
 // another caller: the login the server runs at startup, or another tool call.
 var ErrLoginInProgress = errors.New("a telegram login is already in progress, retry once it finishes")
 
+// ErrNotConnected is returned to a request made before the server's first
+// connection to Telegram is up.
+var ErrNotConnected = errors.New("not connected to telegram yet, retry in a few seconds; " +
+	"if this goes on, check the network and TELEGRAM_PROXY")
+
 // loginWait is how long a tool call waits for a login another caller is
 // running. It has to outlast the session probe at startup, or a client that
 // calls a tool as soon as it connects is refused on every start.
@@ -91,8 +97,15 @@ type Login struct {
 	// busy holds a value while a caller drives the flow. It is a channel and
 	// not a mutex because a login RPC can sleep out any delay Telegram names,
 	// and a waiter has to be able to give up.
-	busy     chan struct{}
-	step     LoginStep
+	busy chan struct{}
+	// reserved is set while busy is held by Reserve rather than by a caller
+	// driving the flow.
+	reserved atomic.Bool
+
+	step LoginStep
+	// reason is why step is being asked again. It is kept until step gets an
+	// answer: the caller that got it may be the startup login, which asks nobody.
+	reason   string
 	probed   bool
 	phone    string
 	codeHash string
@@ -134,6 +147,53 @@ func (login *Login) RateLimited(wait time.Duration) {
 	login.limitedUntil.Store(&until)
 }
 
+// Reserve takes the login before Telegram is connected, for the RunUnattended
+// that follows once it is, so that a call served in between neither reaches
+// for the connection nor spends the environment's credentials. Calling it
+// again before that RunUnattended blocks.
+func (login *Login) Reserve() {
+	login.busy <- struct{}{}
+
+	login.reserved.Store(true)
+}
+
+// Await holds a request back while the login is taken, no longer than Next
+// does. It returns nil whether or not the login that finished succeeded.
+func (login *Login) Await(ctx context.Context) error {
+	if login.done.Load() {
+		return nil
+	}
+
+	err := login.acquireForCall(ctx)
+	if err != nil {
+		return err
+	}
+
+	login.release()
+
+	return nil
+}
+
+// Guard returns next with Await in front of every request. The login's own
+// requests must not go through it: they are made with the login taken.
+func (login *Login) Guard(next tg.Invoker) tg.Invoker {
+	return guardedInvoker{login: login, next: next}
+}
+
+type guardedInvoker struct {
+	login *Login
+	next  tg.Invoker
+}
+
+func (guarded guardedInvoker) Invoke(ctx context.Context, input bin.Encoder, output bin.Decoder) error {
+	err := guarded.login.Await(ctx)
+	if err != nil {
+		return err
+	}
+
+	return guarded.next.Invoke(ctx, input, output) //nolint:wrapcheck // pass-through of the API error.
+}
+
 // Probe asks Telegram whether the stored session is authorized. Only
 // "authorized" is latched: an unauthorized answer leaves the flow pending, and
 // any other error is returned with the state unchanged, because a network
@@ -156,9 +216,11 @@ func (login *Login) Probe(ctx context.Context) error {
 // authorized, with ErrLoginInputRequired naming the first step nobody
 // configured, or with the error that stopped it.
 func (login *Login) RunUnattended(ctx context.Context) error {
-	err := login.acquire(ctx)
-	if err != nil {
-		return err
+	if !login.reserved.CompareAndSwap(true, false) {
+		err := login.acquire(ctx)
+		if err != nil {
+			return err
+		}
 	}
 	defer login.release()
 
@@ -236,6 +298,10 @@ func (login *Login) acquireForCall(ctx context.Context) error {
 }
 
 func (login *Login) inProgress() error {
+	if login.reserved.Load() {
+		return ErrNotConnected
+	}
+
 	left := login.limitLeft()
 	if left <= 0 {
 		return ErrLoginInProgress
@@ -319,6 +385,8 @@ func (login *Login) takeEnv() string {
 }
 
 func (login *Login) advance(ctx context.Context, answer string) (*Prompt, error) {
+	login.reason = ""
+
 	switch login.step {
 	case LoginStepPhone:
 		return login.sendCode(ctx, strings.TrimSpace(answer))
@@ -527,8 +595,14 @@ func (login *Login) reset() {
 	login.attempts = make(map[LoginStep]int)
 }
 
+// prompt asks for the current step. An empty reason keeps the one the step is
+// already being asked again for.
 func (login *Login) prompt(reason string) *Prompt {
-	return &Prompt{Step: login.step, Message: promptMessage(login.step, reason)}
+	if reason != "" {
+		login.reason = reason
+	}
+
+	return &Prompt{Step: login.step, Message: promptMessage(login.step, login.reason)}
 }
 
 func promptMessage(step LoginStep, reason string) string {

@@ -427,7 +427,7 @@ func chatPeerInfo(chat tg.ChatClass) (*PeerInfo, bool) {
 		}
 
 		return &PeerInfo{
-			Peer:     InputPeer{Type: PeerChannel, ID: typed.ID, AccessHash: typed.AccessHash},
+			Peer:     peerOfChannel(typed),
 			Title:    typed.Title,
 			Username: typed.Username,
 			Type:     kind,

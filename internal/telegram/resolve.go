@@ -144,11 +144,7 @@ func peerFromChat(chat tg.ChatClass) (InputPeer, error) {
 	case *tg.Chat:
 		return InputPeer{Type: PeerChat, ID: typed.ID}, nil
 	case *tg.Channel:
-		return InputPeer{
-			Type:       PeerChannel,
-			ID:         typed.ID,
-			AccessHash: typed.AccessHash,
-		}, nil
+		return peerOfChannel(typed), nil
 	default:
 		return InputPeer{}, ErrPeerNotFound
 	}
@@ -159,11 +155,7 @@ func peerFromResolved(resolved *tg.ContactsResolvedPeer) (InputPeer, error) {
 	case *tg.PeerUser:
 		for _, usr := range resolved.Users {
 			if u, ok := usr.(*tg.User); ok && u.ID == peer.UserID {
-				return InputPeer{
-					Type:       PeerUser,
-					ID:         u.ID,
-					AccessHash: u.AccessHash,
-				}, nil
+				return peerOfUser(u), nil
 			}
 		}
 	case *tg.PeerChat:
@@ -171,11 +163,7 @@ func peerFromResolved(resolved *tg.ContactsResolvedPeer) (InputPeer, error) {
 	case *tg.PeerChannel:
 		for _, ch := range resolved.Chats {
 			if c, ok := ch.(*tg.Channel); ok && c.ID == peer.ChannelID {
-				return InputPeer{
-					Type:       PeerChannel,
-					ID:         c.ID,
-					AccessHash: c.AccessHash,
-				}, nil
+				return peerOfChannel(c), nil
 			}
 		}
 	}

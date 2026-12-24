@@ -434,6 +434,32 @@ func InputPeerToTG(peer InputPeer) tg.InputPeerClass {
 	}
 }
 
+// peerOfUser names usr with its access hash, unless that hash is a min one:
+// Telegram accepts it only for downloading a profile photo. The empty-phone
+// exception is part of the access_hash rule at
+// https://core.telegram.org/constructor/user.
+func peerOfUser(usr *tg.User) InputPeer {
+	peer := InputPeer{Type: PeerUser, ID: usr.ID, AccessHash: usr.AccessHash}
+
+	phone, hasPhone := usr.GetPhone()
+	if usr.Min && (!hasPhone || phone != "") {
+		peer.AccessHash = 0
+	}
+
+	return peer
+}
+
+// peerOfChannel names channel with its access hash, leaving out a min one
+// for the reason peerOfUser does.
+func peerOfChannel(channel *tg.Channel) InputPeer {
+	peer := InputPeer{Type: PeerChannel, ID: channel.ID, AccessHash: channel.AccessHash}
+	if channel.Min {
+		peer.AccessHash = 0
+	}
+
+	return peer
+}
+
 // InputChannelFromPeer creates a tg.InputChannel from our InputPeer.
 func InputChannelFromPeer(peer InputPeer) *tg.InputChannel {
 	return &tg.InputChannel{

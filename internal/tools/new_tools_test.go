@@ -1223,11 +1223,10 @@ func typeFilterPage(startID, n int, msgType string) []telegram.Message {
 
 func TestMessagesListHandler_TypeFilterPaginatesUntilLimit(t *testing.T) {
 	limit := 2
-	// The first page is a full server page of non-matching messages, so
-	// the outer loop learns more history exists and pages on; the second
-	// page carries the matches. A short page means end-of-history now
-	// that each RPC is bounded to one server page.
+	// The first page holds no match and the pager reports older history, so
+	// the outer loop pages on; the second page carries the matches.
 	mock := &mockClient{
+		historyHasMore: true,
 		getHistoryFn: func(_ telegram.InputPeer, opts telegram.HistoryOpts) ([]telegram.Message, int, error) {
 			switch opts.OffsetID {
 			case 0:

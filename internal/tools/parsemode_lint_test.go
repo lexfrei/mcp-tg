@@ -2,6 +2,7 @@ package tools
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/cockroachdb/errors"
@@ -130,11 +131,25 @@ func TestValidateTextMarkup_Matrix(t *testing.T) {
 	}
 }
 
-// A custom emoji whose id is not a document id is refused before any
-// request, in each of the four text tools: the parser would otherwise
-// send the placeholder alone and nothing would say why.
-func TestTextTools_CommonmarkRejectsABadCustomEmojiID(t *testing.T) {
-	bad := "done ![\U0001F916](tg://emoji?id=not-a-number)"
+// Text the parser cannot turn into what the caller wrote is refused before
+// any request, in each of the text tools.
+func TestTextTools_CommonmarkRefusesBeforeAnyRequest(t *testing.T) {
+	for name, tc := range map[string]struct {
+		text string
+		want error
+	}{
+		"custom emoji with a bad id": {"done ![\U0001F916](tg://emoji?id=not-a-number)", telegram.ErrCustomEmojiID},
+		"source over the cap":        {strings.Repeat("a", telegram.MaxMarkdownSource+1), telegram.ErrMarkdownTooLong},
+	} {
+		t.Run(name, func(t *testing.T) {
+			assertTextToolsRefuse(t, tc.text, tc.want)
+		})
+	}
+}
+
+func assertTextToolsRefuse(t *testing.T, bad string, want error) {
+	t.Helper()
+
 	ctx := context.Background()
 
 	_, _, sendErr := NewMessagesSendHandler(&mockClient{})(ctx, nil, MessagesSendParams{
@@ -154,8 +169,8 @@ func TestTextTools_CommonmarkRejectsABadCustomEmojiID(t *testing.T) {
 		"tg_messages_send": sendErr, "tg_messages_edit": editErr,
 		"tg_messages_send_file": fileErr, "tg_media_send_album": albumErr,
 	} {
-		if !errors.Is(err, telegram.ErrCustomEmojiID) {
-			t.Errorf("%s: err = %v, want ErrCustomEmojiID", tool, err)
+		if !errors.Is(err, want) {
+			t.Errorf("%s: err = %v, want %v", tool, err, want)
 		}
 
 		if !errors.Is(err, ErrValidation) {

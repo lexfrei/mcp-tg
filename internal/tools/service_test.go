@@ -138,7 +138,6 @@ func TestMessagesListHandler_ServiceMessagesAreOptIn(t *testing.T) {
 		"default":        {params: MessagesListParams{Peer: "@x"}},
 		"includeService": {params: MessagesListParams{Peer: "@x", IncludeService: &include}, want: true},
 		"type service":   {params: MessagesListParams{Peer: "@x", Type: "service"}, want: true},
-		"type photo":     {params: MessagesListParams{Peer: "@x", Type: "photo"}},
 	} {
 		mock := &mockClient{messages: []telegram.Message{
 			serviceMsg(5, telegram.ServiceAction{Action: telegram.ServiceMemberJoined}),
@@ -152,6 +151,22 @@ func TestMessagesListHandler_ServiceMessagesAreOptIn(t *testing.T) {
 		if got := mock.getHistoryOpts[0].IncludeService; got != tc.want {
 			t.Errorf("%s: IncludeService = %v, want %v", name, got, tc.want)
 		}
+	}
+}
+
+func TestMessagesListHandler_TypeFilterDropsServiceMessages(t *testing.T) {
+	mock := &mockClient{messages: []telegram.Message{
+		{ID: 6, Type: telegram.MessageTypePhoto},
+		serviceMsg(5, telegram.ServiceAction{Action: telegram.ServiceMemberJoined}),
+	}}
+
+	_, res, err := NewMessagesListHandler(mock)(context.Background(), nil, MessagesListParams{Peer: "@x", Type: "photo"})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if len(res.Messages) != 1 || res.Messages[0].ID != 6 {
+		t.Errorf("messages = %+v, want only photo 6", res.Messages)
 	}
 }
 

@@ -2167,6 +2167,14 @@ func TestDocsCustomEmoji_ExamplesParse(t *testing.T) {
 	}
 }
 
+func TestDocsMarkdownSourceCap_MatchesTheCode(t *testing.T) {
+	want := fmt.Sprintf("may hold at most %d characters including its markup", telegram.MaxMarkdownSource)
+
+	if !strings.Contains(readDocsPage(t, docsMessagesPage), want) {
+		t.Errorf("%s does not say that a commonmark text %s", docsMessagesPage, want)
+	}
+}
+
 // customEmojiRule returns the sentence of the messages page that rule
 // matches, failing when the page no longer states it.
 func customEmojiRule(t *testing.T, rule string) []string {
@@ -2468,6 +2476,8 @@ func fieldNameForTag(typ reflect.Type, tag string) string {
 	return tag
 }
 
+const replyChainSource = "../../internal/tools/reply_chain.go"
+
 // TestDocsReplyNumbers_MatchTheCode pins each number the reply section
 // publishes against the constant that enforces it.
 //
@@ -2516,6 +2526,24 @@ func TestDocsReplyNumbers_MatchTheCode(t *testing.T) {
 			source:   messagesListSource,
 			decl:     messagesListLimitDecl,
 			claim:    func(v string) string { return "its ceiling being " + v },
+		},
+		{
+			constant: "defaultReplyChainDepth",
+			source:   replyChainSource,
+			decl:     regexp.MustCompile(`defaultReplyChainDepth\s+= (\d+)`),
+			claim:    func(v string) string { return "a chain is " + v + " messages deep by default" },
+		},
+		{
+			constant: "maxReplyChainDepth",
+			source:   replyChainSource,
+			decl:     regexp.MustCompile(`maxReplyChainDepth\s+= (\d+)`),
+			claim:    func(v string) string { return "and " + v + " at most" },
+		},
+		{
+			constant: "maxFilterScan",
+			source:   messagesListSource,
+			decl:     regexp.MustCompile(`const maxFilterScan = (\d+)`),
+			claim:    func(v string) string { return "One call scans about " + v + " messages" },
 		},
 	} {
 		source, err := os.ReadFile(pin.source)

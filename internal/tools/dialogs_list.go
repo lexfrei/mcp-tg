@@ -78,7 +78,7 @@ func listDialogs(
 		return telegram.DialogResult{}, err
 	}
 
-	page, err := getDialogs(ctx, client, telegram.DialogOpts{
+	page, err := GetDialogs(ctx, client, telegram.DialogOpts{
 		Limit:      deref(params.Limit),
 		OffsetDate: deref(params.OffsetDate),
 		OffsetID:   deref(params.OffsetID),

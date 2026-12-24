@@ -2377,7 +2377,7 @@ type dialogPageRead struct {
 	next    dialogOffset
 	more    bool
 	stalled bool
-	// pinned says a full page ended on a pinned dialog.
+	// pinned says the last place on a full page is a pinned dialog.
 	pinned bool
 }
 
@@ -2388,9 +2388,10 @@ const afterPinnedDate = math.MaxInt32
 // readDialogsPage reads the page at cursor. Without a date that is the first
 // page, cut after the cursor's chat if it names one (see continueAfter).
 //
-// A first page that ends on a pinned dialog may not hold all of them, and the
-// date of the last one says nothing about where the unpinned ones start. It is
-// replaced by the whole pinned list, and the next page starts after that.
+// A first page whose last place is a pinned dialog (see lastDialogPlace) may
+// not hold all of them, and the date of the last one says nothing about where
+// the unpinned ones start. It is replaced by the whole pinned list, and the
+// next page starts after that.
 func (w *Wrapper) readDialogsPage(
 	ctx context.Context, cursor dialogOffset, pageSize int, archived bool,
 ) (dialogPageRead, error) {
@@ -2466,11 +2467,12 @@ func afterPinnedPeer(dialogs []Dialog, peer InputPeer) ([]Dialog, error) {
 // the archive filter: an archive page can hold only the main list's pinned
 // dialogs and filter to nothing while archived ones follow. A reply that is
 // not a slice, or a slice shorter than asked for, is the end of the list. A
-// last dialog without a date (its top message missing from the reply) gives
-// no usable cursor, since a zero offset_date is what the first page is
-// requested with (whether the server then starts over is not verified), and
-// a cursor that did not move would fetch the same page again. A last dialog
-// that is pinned is no place to page from either. All three are reported as
+// dialog without a date (its top message missing from the reply) gives no
+// usable cursor, since a zero offset_date is what the first page is requested
+// with (whether the server then starts over is not verified), so the next
+// page starts after the last dialog that has one and repeats those behind it.
+// A page with no such dialog, a cursor that did not move, which would fetch
+// the same page again, and a place among the pinned dialogs are reported as
 // stalled, not as the end of the list.
 func (w *Wrapper) requestDialogsPage(
 	ctx context.Context, cursor dialogOffset, pageSize int, archived bool,
@@ -2492,8 +2494,8 @@ func (w *Wrapper) requestDialogsPage(
 		return dialogPageRead{dialogs: page}, nil
 	}
 
-	next, ok := w.nextDialogOffset(slice)
-	if !ok || !next.advancesFrom(cursor) {
+	next := w.lastDialogPlace(slice)
+	if !next.advancesFrom(cursor) {
 		return dialogPageRead{dialogs: page, stalled: true, pinned: next.pinned}, nil
 	}
 

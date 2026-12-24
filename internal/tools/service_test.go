@@ -41,6 +41,9 @@ func TestServiceText(t *testing.T) {
 		"phone call (outgoing, video, hangup, 1m5s)": {
 			Action: telegram.ServicePhoneCall, Outgoing: true, Video: true, Reason: "hangup", Duration: 65,
 		},
+		"conference call (video, in the call now)": {
+			Action: telegram.ServiceConferenceCall, Video: true, Active: true,
+		},
 		"changed the auto-delete timer (off)":     {Action: telegram.ServiceAutoDeleteChanged},
 		"changed the auto-delete timer (24h0m0s)": {Action: telegram.ServiceAutoDeleteChanged, Period: 86400},
 		"auto-delete timer set automatically from the default of Bob [@bob] (24h0m0s)": {

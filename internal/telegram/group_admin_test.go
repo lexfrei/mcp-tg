@@ -85,7 +85,12 @@ func TestGroupAdmin_RejectsWrongPeerKinds(t *testing.T) {
 	chat := InputPeer{Type: PeerChat, ID: 7}
 	channel := InputPeer{Type: PeerChannel, ID: 8}
 
+	user := InputPeer{Type: PeerUser, ID: 1}
+
 	_, logErr := wrapper.GetAdminLog(ctx, chat, AdminLogOpts{})
+	_, adminsErr := wrapper.GetChatAdmins(ctx, chat)
+	_, membersErr := wrapper.GetGroupMembers(ctx, chat, "", 0)
+	_, infoErr := wrapper.GetGroupInfo(ctx, user)
 	_, upgradeErr := wrapper.UpgradeToSupergroup(ctx, channel)
 
 	for name, pair := range map[string][2]error{
@@ -94,7 +99,17 @@ func TestGroupAdmin_RejectsWrongPeerKinds(t *testing.T) {
 		"admin log":             {logErr, ErrChannelOnly},
 		"upgrade":               {upgradeErr, ErrBasicGroupOnly},
 		"username, basic group": {wrapper.SetChatUsername(ctx, chat, "name"), ErrChannelOnly},
-		"username, user":        {wrapper.SetChatUsername(ctx, InputPeer{Type: PeerUser, ID: 1}, "name"), ErrChannelOnly},
+		"username, user":        {wrapper.SetChatUsername(ctx, user, "name"), ErrChannelOnly},
+		"admins":                {adminsErr, ErrChannelOnly},
+		"members":               {membersErr, ErrChannelOnly},
+		"info, user":            {infoErr, ErrNotAGroup},
+		"slow mode":             {wrapper.SetSlowMode(ctx, chat, 10), ErrChannelOnly},
+		"set admin":             {wrapper.SetAdmin(ctx, chat, user, AdminRights{}, ""), ErrChannelOnly},
+		"join, basic group":     {wrapper.JoinGroup(ctx, chat), ErrChannelOnly},
+		"join, user":            {wrapper.JoinGroup(ctx, user), ErrChannelOnly},
+		"delete, basic group":   {wrapper.DeleteChat(ctx, chat), ErrChannelOnly},
+		"delete, user":          {wrapper.DeleteChat(ctx, user), ErrChannelOnly},
+		"history, channel":      {wrapper.DeleteHistory(ctx, channel, false), ErrChannelHistory},
 	} {
 		if !errors.Is(pair[0], pair[1]) {
 			t.Errorf("%s: err = %v, want %v", name, pair[0], pair[1])

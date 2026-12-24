@@ -755,6 +755,46 @@ func TestDocsAccessControlNumbers_MatchTheCode(t *testing.T) {
 	}
 }
 
+// The peers page tells a caller how long a failed dialog scan holds the next
+// one off, and how long a list has to be for the scan to stop short.
+func TestDocsDialogScanNumbers_MatchTheCode(t *testing.T) {
+	const pagePath = "../../docs/guides/peers.md"
+
+	source := readDocsPage(t, "../../internal/telegram/wrapper.go")
+	page := readDocsPage(t, pagePath)
+
+	number := func(decl string) int {
+		t.Helper()
+
+		match := regexp.MustCompile(`(?m)^\s*` + decl).FindStringSubmatch(source)
+		if match == nil {
+			t.Fatalf("wrapper.go no longer declares %q", decl)
+		}
+
+		value, err := strconv.Atoi(match[1])
+		if err != nil {
+			t.Fatalf("%q: %v", decl, err)
+		}
+
+		return value
+	}
+
+	if throttle := number(`warmDialogsThrottle = (\d+) \* time\.Second$`); throttle != 60 {
+		t.Errorf("%s says a minute, warmDialogsThrottle is %ds", pagePath, throttle)
+	}
+
+	scanCap := number(`warmDialogsPageLimit = (\d+)$`) * number(`warmDialogsMaxPages = (\d+)$`)
+	for _, claim := range []string{
+		"the next one waits " + strconv.Itoa(number(`warmRetryFirst = (\d+) \* time\.Second$`)) + " seconds, " +
+			"and longer after each further failure, up to a minute",
+		"more than " + strconv.Itoa(scanCap) + " chats",
+	} {
+		if !strings.Contains(page, claim) {
+			t.Errorf("%s does not state %q", pagePath, claim)
+		}
+	}
+}
+
 const (
 	docsValidateWorkflow = "../../.github/workflows/docs-validate.yaml"
 	docsDeployWorkflow   = "../../.github/workflows/docs.yaml"

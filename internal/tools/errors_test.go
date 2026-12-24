@@ -349,3 +349,23 @@ func TestUserArgumentTools_GroupPeerIsAValidationError(t *testing.T) {
 		}
 	}
 }
+
+// A peer of the wrong kind is refused before any request, so every tool
+// reports it as invalid input and without the "failed to" prefix that reads
+// as a request worth retrying.
+func TestTelegramErr_WrongKindRefusalsAreValidationErrors(t *testing.T) {
+	for _, sentinel := range []error{
+		telegram.ErrNotAUser,
+		telegram.ErrNotAGroup,
+		telegram.ErrChannelOnly,
+		telegram.ErrBasicGroupOnly,
+		telegram.ErrChannelHistory,
+		telegram.ErrMessageLinkUnsupported,
+	} {
+		err := telegramErr("failed to act", errors.Wrap(sentinel, "context"))
+		if !errors.Is(err, ErrValidation) || errors.Is(err, ErrTelegram) || !errors.Is(err, sentinel) ||
+			strings.Contains(err.Error(), "failed to act") {
+			t.Errorf("telegramErr(%v) = %v, want a validation error only", sentinel, err)
+		}
+	}
+}

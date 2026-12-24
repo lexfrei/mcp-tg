@@ -8,6 +8,7 @@ import (
 
 	"github.com/cockroachdb/errors"
 	"github.com/gotd/td/tgerr"
+	"golang.org/x/sync/singleflight"
 )
 
 // ErrPeerNotAllowed is returned when a peer is outside TELEGRAM_ALLOWED_PEERS.
@@ -48,7 +49,8 @@ type PeerAllowlist struct {
 	mut      sync.Mutex
 	allowed  map[peerKey]struct{}
 	resolved []bool
-	failures []entryFailure
+	failures []heldFailure
+	flights  singleflight.Group
 }
 
 // DialogPager reads the dialog list one server page at a time and says
@@ -74,7 +76,7 @@ func NewPeerAllowlist(client PagedClient, entries []string) *PeerAllowlist {
 		entries:  entries,
 		allowed:  make(map[peerKey]struct{}, len(entries)),
 		resolved: make([]bool, len(entries)),
-		failures: make([]entryFailure, len(entries)),
+		failures: make([]heldFailure, len(entries)),
 	}
 }
 
@@ -568,61 +570,75 @@ func (list *PeerAllowlist) resolveEntries(ctx context.Context) error {
 	return nil
 }
 
-// entryFailure is an entry's last failed resolution, which every check
-// answers with until retryAt.
-type entryFailure struct {
+// heldFailure is a failed lookup that is answered from memory until retryAt
+// instead of being sent again.
+type heldFailure struct {
 	err     error
 	wait    time.Duration
 	retryAt time.Time
 }
 
 // settleEntry resolves entry idx unless it is resolved already or its last
-// failure is not due for a retry yet. The lock is not held across the
-// network call, so one slow or failing username does not queue every other
-// check behind it. Two checks racing on one entry may both resolve it, so
-// only the first stored result counts: a username reassigned between the two
-// must not admit both peers.
+// failure is not due for a retry yet. Racing checks share one resolution
+// (see sharedCall), so a burst of calls right after login sends one request
+// per entry. The lock is not held across the network call, so one slow or
+// failing username does not queue checks that no longer need it.
 func (list *PeerAllowlist) settleEntry(ctx context.Context, idx int, entry string) error {
-	list.mut.Lock()
-	done, failure := list.resolved[idx], list.failures[idx]
-	list.mut.Unlock()
-
-	if done {
-		return nil
-	}
-
-	now := time.Now()
-	if now.Before(failure.retryAt) {
-		return failure.answer(now)
-	}
-
-	peer, err := list.resolveEntry(ctx, entry)
-	if err != nil {
-		list.recordFailure(ctx, idx, failure, err)
-
+	if settled, err := list.entrySettled(idx); settled {
 		return err
 	}
 
-	list.mut.Lock()
-	if !list.resolved[idx] {
+	return sharedCall(ctx, &list.flights, strconv.Itoa(idx), func(ctx context.Context) error {
+		// A resolution that a racing check just finished makes ours redundant.
+		if settled, err := list.entrySettled(idx); settled {
+			return err
+		}
+
+		peer, err := list.resolveEntry(ctx, entry)
+		if err != nil {
+			list.recordFailure(ctx, idx, err)
+
+			return err
+		}
+
+		list.mut.Lock()
+		defer list.mut.Unlock()
+
 		list.allowed[peerKey{typ: peer.Type, id: peer.ID}] = struct{}{}
 		list.resolved[idx] = true
-	}
-	list.mut.Unlock()
 
-	return nil
+		return nil
+	})
+}
+
+// entrySettled reports whether entry idx needs no request now: it is
+// resolved, or its last failure is held, in which case the error is that
+// failure.
+func (list *PeerAllowlist) entrySettled(idx int) (bool, error) {
+	list.mut.Lock()
+	defer list.mut.Unlock()
+
+	now, failure := time.Now(), list.failures[idx]
+
+	switch {
+	case list.resolved[idx]:
+		return true, nil
+	case now.Before(failure.retryAt):
+		return true, failure.answer(now)
+	default:
+		return false, nil
+	}
 }
 
 // recordFailure schedules the entry's next attempt: a refusal doubles the
-// wait of seen, the failure this attempt was made after, anything else waits
-// allowlistRetryFirst, and a FLOOD_WAIT no less than its delay. Doubling only
-// a refusal keeps a recovered connection from waiting out a backoff that a
-// passing outage built up. A failure another check recorded while this attempt
-// was in flight stands. A cancellation schedules nothing: the caller's own
-// says nothing about the entry and would fail the next caller, and one under
-// a live context is a connection that closed under the request
-// (LostInFlight), which says nothing about the entry either.
-func (list *PeerAllowlist) recordFailure(ctx context.Context, idx int, seen entryFailure, err error) {
+// wait of the failure before it, anything else waits allowlistRetryFirst, and
+// a FLOOD_WAIT no less than its delay. Doubling only a refusal keeps a
+// recovered connection from waiting out a backoff that a passing outage built
+// up. A cancellation schedules nothing: the caller's own says nothing about
+// the entry and would fail the next caller, and one under a live context is a
+// connection that closed under the request (LostInFlight), which says nothing
+// about the entry either.
+func (list *PeerAllowlist) recordFailure(ctx context.Context, idx int, err error) {
 	if ctx.Err() != nil || errors.Is(err, context.Canceled) {
 		return
 	}
@@ -630,22 +646,20 @@ func (list *PeerAllowlist) recordFailure(ctx context.Context, idx int, seen entr
 	list.mut.Lock()
 	defer list.mut.Unlock()
 
-	if !list.failures[idx].retryAt.Equal(seen.retryAt) {
-		return
-	}
-
-	now, wait := time.Now(), allowlistRetryFirst
+	wait := allowlistRetryFirst
 	if entryRefused(err) {
-		wait = min(max(2*seen.wait, allowlistRetryFirst), allowlistRetryMax)
+		wait = min(max(2*list.failures[idx].wait, allowlistRetryFirst), allowlistRetryMax)
 	}
 
-	retryAt := now.Add(wait)
+	list.failures[idx] = holdFailure(err, wait)
+}
 
-	if flood, ok := tgerr.AsFloodWait(err); ok && now.Add(flood).After(retryAt) {
-		retryAt = now.Add(flood)
-	}
+// holdFailure holds err for wait, or for the delay a FLOOD_WAIT names when
+// that is longer.
+func holdFailure(err error, wait time.Duration) heldFailure {
+	flood, _ := tgerr.AsFloodWait(err)
 
-	list.failures[idx] = entryFailure{err: err, wait: wait, retryAt: retryAt}
+	return heldFailure{err: err, wait: wait, retryAt: time.Now().Add(max(wait, flood))}
 }
 
 // MTProto's classes for a query that is wrong as sent: BAD_REQUEST, and
@@ -674,10 +688,10 @@ func entryRefused(err error) bool {
 		!rpcErr.IsOneOf("CONNECTION_NOT_INITED", "CONNECTION_LAYER_INVALID")
 }
 
-// answer is the error a check gets while the entry waits. A FLOOD_WAIT is
-// restated with the time left, so its "retry after" names when the entry is
-// asked about again rather than the delay Telegram named at the time.
-func (failure entryFailure) answer(now time.Time) error {
+// answer is the error a caller gets while the failure is held. A FLOOD_WAIT
+// is restated with the time left, so its "retry after" names when the lookup
+// is sent again rather than the delay Telegram named at the time.
+func (failure heldFailure) answer(now time.Time) error {
 	rpcErr, ok := tgerr.As(failure.err)
 	if !ok || !rpcErr.IsOneOf(tgerr.FloodWaitErrors...) {
 		return failure.err

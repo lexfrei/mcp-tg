@@ -164,23 +164,24 @@ func (w *Wrapper) cachePeersOf(chats []tg.ChatClass, users []tg.UserClass) {
 }
 
 // inputPeersByKey indexes the peers of an MTProto response by the key
-// the peer cache uses, keeping their access hashes.
+// the peer cache uses, leaving out those with no usable access hash.
 func inputPeersByKey(chats []tg.ChatClass, users []tg.UserClass) map[peerKey]InputPeer {
 	peers := make(map[peerKey]InputPeer, len(users)+len(chats))
+	add := func(peer InputPeer) {
+		if peer.AccessHash != 0 {
+			peers[peerKey{typ: peer.Type, id: peer.ID}] = peer
+		}
+	}
 
 	for _, usr := range users {
 		if typed, ok := usr.(*tg.User); ok {
-			peers[peerKey{typ: PeerUser, id: typed.ID}] = InputPeer{
-				Type: PeerUser, ID: typed.ID, AccessHash: typed.AccessHash,
-			}
+			add(peerOfUser(typed))
 		}
 	}
 
 	for _, chat := range chats {
 		if typed, ok := chat.(*tg.Channel); ok {
-			peers[peerKey{typ: PeerChannel, id: typed.ID}] = InputPeer{
-				Type: PeerChannel, ID: typed.ID, AccessHash: typed.AccessHash,
-			}
+			add(peerOfChannel(typed))
 		}
 	}
 

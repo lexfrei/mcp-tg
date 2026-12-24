@@ -82,7 +82,7 @@ func (w *Wrapper) RevokeInviteLink(
 	ctx context.Context, peer InputPeer, link string,
 ) (string, error) {
 	if peer.Type == PeerUser {
-		return "", ErrNotAGroupPeer
+		return "", ErrNotAGroup
 	}
 
 	result, err := w.api.MessagesEditExportedChatInvite(ctx, &tg.MessagesEditExportedChatInviteRequest{
@@ -170,7 +170,7 @@ func (w *Wrapper) CreateInviteLink(
 	ctx context.Context, peer InputPeer, opts InviteLinkOpts,
 ) (*InviteLink, error) {
 	if peer.Type == PeerUser {
-		return nil, ErrNotAGroupPeer
+		return nil, ErrNotAGroup
 	}
 
 	req := &tg.MessagesExportChatInviteRequest{Peer: InputPeerToTG(peer)}
@@ -216,7 +216,7 @@ func (w *Wrapper) ListInviteLinks(
 	ctx context.Context, peer InputPeer, revoked bool, limit int,
 ) ([]InviteLink, int, error) {
 	if peer.Type == PeerUser {
-		return nil, 0, ErrNotAGroupPeer
+		return nil, 0, ErrNotAGroup
 	}
 
 	if limit <= 0 {

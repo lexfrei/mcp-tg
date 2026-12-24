@@ -29,6 +29,9 @@ const (
 	// returns a complete *tg.MessagesDialogs) long before this cap.
 	warmDialogsMaxPages = 50
 	warmDialogsThrottle = 60 * time.Second
+	// warmRetryFirst is how long a failed warm waits before the next one.
+	// Each further failure doubles the wait, up to warmDialogsThrottle.
+	warmRetryFirst = 5 * time.Second
 	// warmArchiveFolderID is the peer folder holding archived dialogs.
 	// messages.getDialogs returns one folder per call and omits archived
 	// chats when folder_id is unset, so the archive needs its own pass —
@@ -53,6 +56,7 @@ type Wrapper struct {
 	stickers       *StickerCache
 	transcriptions *TranscriptionBroker
 	warmedAt       atomic.Int64
+	warmFailure    atomic.Pointer[heldFailure]
 	warmSF         singleflight.Group
 	cfg            atomic.Pointer[cachedServerConfig]
 	cfgSF          singleflight.Group
@@ -1431,13 +1435,18 @@ func (w *Wrapper) GetGroupInfo(ctx context.Context, peer InputPeer) (*GroupInfo,
 
 // JoinGroup joins a group or channel.
 func (w *Wrapper) JoinGroup(ctx context.Context, peer InputPeer) error {
-	if peer.Type == PeerChannel {
+	switch peer.Type {
+	case PeerChannel:
 		_, err := w.api.ChannelsJoinChannel(ctx, &tg.ChannelsJoinChannelRequest{Channel: InputChannelFromPeer(peer)})
 
 		return errors.Wrap(err, "joining channel")
+	case PeerChat:
+		return errors.Wrap(ErrChannelOnly, "joining a basic group takes an invite link")
+	case PeerUser:
+		return ErrChannelOnly
+	default:
+		return ErrChannelOnly
 	}
-
-	return errors.New("joining basic chats requires an invite link")
 }
 
 // LeaveGroup leaves a group or channel.
@@ -1585,7 +1594,7 @@ func (w *Wrapper) MuteChat(ctx context.Context, peer InputPeer, muteUntil int) e
 	return errors.Wrap(err, "muting chat")
 }
 
-// DeleteChat deletes a chat.
+// DeleteChat deletes a channel or supergroup.
 func (w *Wrapper) DeleteChat(ctx context.Context, peer InputPeer) error {
 	if peer.Type == PeerChannel {
 		_, err := w.api.ChannelsDeleteChannel(ctx, InputChannelFromPeer(peer))
@@ -1593,7 +1602,7 @@ func (w *Wrapper) DeleteChat(ctx context.Context, peer InputPeer) error {
 		return errors.Wrap(err, "deleting channel")
 	}
 
-	return errors.New("deleting basic chats is not supported by Telegram API")
+	return ErrChannelOnly
 }
 
 // SetChatPhoto sets the photo for a group or channel.
@@ -1644,7 +1653,7 @@ func (w *Wrapper) SetChatAbout(ctx context.Context, peer InputPeer, about string
 // GetChatAdmins returns the administrators of a chat.
 func (w *Wrapper) GetChatAdmins(ctx context.Context, peer InputPeer) ([]User, error) {
 	if peer.Type != PeerChannel {
-		return nil, errors.New("admin list is only available for channels and supergroups")
+		return nil, ErrChannelOnly
 	}
 
 	result, err := w.api.ChannelsGetParticipants(ctx, &tg.ChannelsGetParticipantsRequest{
@@ -2028,9 +2037,7 @@ func (w *Wrapper) GetGroupMembers(
 	limit int,
 ) ([]User, error) {
 	if peer.Type != PeerChannel {
-		return nil, errors.New(
-			"listing members is only supported for channels and supergroups",
-		)
+		return nil, ErrChannelOnly
 	}
 
 	if limit <= 0 {
@@ -2099,9 +2106,7 @@ func (w *Wrapper) SetSlowMode(
 	ctx context.Context, peer InputPeer, seconds int,
 ) error {
 	if peer.Type != PeerChannel {
-		return errors.New(
-			"slowmode is only supported for channels and supergroups",
-		)
+		return ErrChannelOnly
 	}
 
 	_, err := w.api.ChannelsToggleSlowMode(
@@ -2207,9 +2212,7 @@ func (w *Wrapper) SetAdmin(
 	rank string,
 ) error {
 	if group.Type != PeerChannel {
-		return errors.New(
-			"setting admins is only supported for channels and supergroups",
-		)
+		return ErrChannelOnly
 	}
 
 	userID, err := InputUserFromPeer(user)
@@ -2252,9 +2255,7 @@ func (w *Wrapper) DeleteHistory(
 	ctx context.Context, peer InputPeer, revoke bool,
 ) error {
 	if peer.Type == PeerChannel {
-		return errors.New(
-			"delete history is only supported for users and basic groups",
-		)
+		return ErrChannelHistory
 	}
 
 	req := &tg.MessagesDeleteHistoryRequest{
@@ -2513,9 +2514,10 @@ func (w *Wrapper) resolveByID(ctx context.Context, peer InputPeer) (InputPeer, b
 	case PeerUser:
 		stale = w.warmThrottled()
 
-		// Whatever pages did land are cached, and the lookup below decides.
+		// Whatever pages did land are cached, so a failed scan matters only
+		// when the user is not among them.
 		err := w.warmDialogsCache(ctx)
-		if operational(ctx, err) {
+		if _, hit := w.cache.Lookup(PeerUser, peer.ID); !hit && operational(ctx, err) {
 			return InputPeer{}, false, err
 		}
 
@@ -2572,7 +2574,12 @@ func (w *Wrapper) fetchChannelByID(ctx context.Context, channelID int64) error {
 	return nil
 }
 
-// shared collapses racing callers of the same key onto one call while
+// shared is sharedCall over the wrapper's own lookups.
+func (w *Wrapper) shared(ctx context.Context, key string, call func(context.Context) error) error {
+	return sharedCall(ctx, &w.warmSF, key, call)
+}
+
+// sharedCall collapses racing callers of the same key onto one call while
 // keeping each caller's OWN context authoritative. singleflight hands the
 // leader's context to the shared call and its error to every waiter, which
 // crosses two callers' lifetimes in both directions: a waiter whose request
@@ -2582,7 +2589,7 @@ func (w *Wrapper) fetchChannelByID(ctx context.Context, channelID int64) error {
 // false verdict this resolver exists to stop giving. So a dead context
 // stops waiting, and a leader's cancellation is retried on the waiter's own
 // context rather than reported as an answer about the peer.
-func (w *Wrapper) shared(ctx context.Context, key string, call func(context.Context) error) error {
+func sharedCall(ctx context.Context, group *singleflight.Group, key string, call func(context.Context) error) error {
 	var err error
 
 	// Two attempts: ours, plus one more for a leader cancelled under us.
@@ -2593,7 +2600,7 @@ func (w *Wrapper) shared(ctx context.Context, key string, call func(context.Cont
 	// context is one of gotd's own timeouts (the request deadline, a DC
 	// migration), and a retry would wait it out a second time.
 	for range 2 {
-		result := w.warmSF.DoChan(key, func() (any, error) {
+		result := group.DoChan(key, func() (any, error) {
 			return nil, call(ctx)
 		})
 
@@ -2653,28 +2660,73 @@ func operational(ctx context.Context, err error) bool {
 // same populated cache rather than a premature miss — but only for as long
 // as its own context lives, since a warm is the slowest call here and an
 // abandoned request must not ride it. The completion stamp is written only
-// AFTER a warm succeeds (like serverConfig), so a failed or capped warm
-// never latches the throttle and the next lookup retries.
+// AFTER a warm succeeds (like serverConfig); a failed or capped warm is held
+// by recordWarm instead, and lookups get its error until the retry is due.
 func (w *Wrapper) warmDialogsCache(ctx context.Context) error {
-	if w.warmThrottled() {
-		return nil
+	if settled, err := w.warmSettled(); settled {
+		return errors.Wrap(err, "warming dialog cache")
 	}
 
 	err := w.shared(ctx, "dialogs", func(ctx context.Context) error {
-		// A warm that a racing caller just completed makes ours redundant.
-		if w.warmThrottled() {
-			return nil
+		// A warm that a racing caller just finished makes ours redundant.
+		if settled, err := w.warmSettled(); settled {
+			return err
 		}
 
-		err := w.paginateWarmDialogs(ctx)
-		if err == nil {
-			w.warmedAt.Store(time.Now().UnixNano())
-		}
+		capped, err := w.paginateWarmDialogs(ctx)
+		w.recordWarm(ctx, capped, err)
 
 		return err
 	})
 
 	return errors.Wrap(err, "warming dialog cache")
+}
+
+// warmSettled reports whether no scan is due: the last one completed within
+// the throttle window, or it failed and its retry is not due, in which case
+// the error is that failure.
+func (w *Wrapper) warmSettled() (bool, error) {
+	if w.warmThrottled() {
+		return true, nil
+	}
+
+	now, failure := time.Now(), w.warmFailure.Load()
+	if failure == nil || !now.Before(failure.retryAt) {
+		return false, nil
+	}
+
+	return true, failure.answer(now)
+}
+
+// recordWarm stamps a completed warm or schedules the retry of a failed one.
+// Its hold is separate from warmedAt because resolveByID clears that stamp on
+// a throttled miss, which would let every second lookup repeat a scan that
+// fails each time. A capped scan waits the whole throttle window at once: the
+// next one stops at the same cap. A cancellation schedules nothing, since it
+// says nothing about the dialog list.
+func (w *Wrapper) recordWarm(ctx context.Context, capped bool, err error) {
+	if err == nil {
+		w.warmedAt.Store(time.Now().UnixNano())
+		w.warmFailure.Store(nil)
+
+		return
+	}
+
+	if ctx.Err() != nil || errors.Is(err, context.Canceled) {
+		return
+	}
+
+	wait := warmRetryFirst
+	if last := w.warmFailure.Load(); last != nil {
+		wait = min(2*last.wait, warmDialogsThrottle)
+	}
+
+	if capped {
+		wait = warmDialogsThrottle
+	}
+
+	failure := holdFailure(err, wait)
+	w.warmFailure.Store(&failure)
 }
 
 // warmThrottled reports whether a warm completed within the throttle
@@ -2686,26 +2738,34 @@ func (w *Wrapper) warmThrottled() bool {
 	return prev != 0 && time.Now().UnixNano()-prev < int64(warmDialogsThrottle)
 }
 
-func (w *Wrapper) paginateWarmDialogs(ctx context.Context) error {
+// paginateWarmDialogs scans both folders. It reports whether either hit the
+// scan cap apart from the error, which may be the other folder's.
+func (w *Wrapper) paginateWarmDialogs(ctx context.Context) (bool, error) {
 	// Scan the main list (folder 0, left implicit so the request stays
 	// byte-identical to a plain listing) AND the archive — always both,
 	// even if one fails. An archived dialog lives only in folder 1, so a
 	// main-folder failure (a page error, or the scan cap on a huge list)
 	// must not skip the archive; the target may be cached there and
-	// ResolvePeer's cache check would then still succeed. A folder not
-	// scanned to exhaustion is remembered as an incomplete warm, which
-	// leaves the throttle unlatched so the next lookup rescans — but only
-	// after every folder was given its chance to seed the cache.
-	var warmErr error
+	// ResolvePeer's cache check would then still succeed. The first error
+	// is reported unless the other folder drew a longer FLOOD_WAIT, which
+	// the next scan has to wait out.
+	var (
+		warmErr error
+		longest time.Duration
+		capped  bool
+	)
 
 	for _, folderID := range []int{0, warmArchiveFolderID} {
 		err := w.warmFolder(ctx, folderID)
-		if err != nil && warmErr == nil {
-			warmErr = err
+		capped = capped || errors.Is(err, ErrDialogScanLimit)
+
+		flood, _ := tgerr.AsFloodWait(err)
+		if warmErr == nil || flood > longest {
+			warmErr, longest = err, flood
 		}
 	}
 
-	return warmErr
+	return capped, warmErr
 }
 
 // warmFolder paginates one peer folder into the cache. It succeeds (nil)

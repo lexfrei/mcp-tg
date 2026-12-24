@@ -439,18 +439,11 @@ func adminLogOpts(params *GroupsAdminLogParams) (telegram.AdminLogOpts, error) {
 	return opts, nil
 }
 
-// groupErr reports a failed group operation. The wrapper's channel-only and
-// basic-group-only refusals are about the input, raised before any request,
-// so they are validation errors, not Telegram failures. ErrNoChatInReply is
-// not a failure of the operation: the upgrade or join went through and only
-// the reply left the chat out, so it gets no "failed to" prefix — that text
-// is what has to stop a retry of an upgrade that cannot be repeated.
+// groupErr reports a failed group operation. ErrNoChatInReply is not a failure
+// of the operation: the upgrade or join went through and only the reply left
+// the chat out, so it gets no "failed to" prefix — that text is what has to
+// stop a retry of an upgrade that cannot be repeated.
 func groupErr(msg string, err error) error {
-	if errors.Is(err, telegram.ErrChannelOnly) || errors.Is(err, telegram.ErrBasicGroupOnly) ||
-		errors.Is(err, telegram.ErrNotAGroup) {
-		return validationErr(err)
-	}
-
 	if errors.Is(err, telegram.ErrNoChatInReply) {
 		//nolint:wrapcheck // Mark adds a sentinel category; the wrapper's text already says what happened.
 		return errors.Mark(err, ErrTelegram)

@@ -426,9 +426,9 @@ func (w *Wrapper) fullChat(ctx context.Context, peer InputPeer) (*tg.MessagesCha
 
 		return full, errors.Wrap(err, "getting chat info")
 	case PeerUser:
-		return nil, ErrNotAGroupPeer
+		return nil, ErrNotAGroup
 	default:
-		return nil, ErrNotAGroupPeer
+		return nil, ErrNotAGroup
 	}
 }
 
@@ -600,7 +600,7 @@ func fillDialogPeer(entry *Dialog, peer tg.PeerClass, chatMap map[int64]tg.ChatC
 		entry.Peer = InputPeer{Type: PeerUser, ID: peerTyped.UserID}
 
 		if usr, ok := userMap[peerTyped.UserID]; ok {
-			entry.Peer.AccessHash = usr.AccessHash
+			entry.Peer = peerOfUser(usr)
 			entry.Title = fmt.Sprintf("%s %s", usr.FirstName, usr.LastName)
 			entry.Username = usr.Username
 		}
@@ -629,11 +629,7 @@ func fillChannelDialog(entry *Dialog, peer *tg.PeerChannel, chatMap map[int64]tg
 		return
 	}
 
-	entry.Peer = InputPeer{
-		Type:       PeerChannel,
-		ID:         channel.ID,
-		AccessHash: channel.AccessHash,
-	}
+	entry.Peer = peerOfChannel(channel)
 	entry.Title = channel.Title
 	entry.Username = channel.Username
 	entry.IsChannel = !channel.Megagroup
@@ -647,11 +643,7 @@ func dialogsFromSearch(result *tg.ContactsFound) []Dialog {
 		switch c := ch.(type) {
 		case *tg.Channel:
 			dialogs = append(dialogs, Dialog{
-				Peer: InputPeer{
-					Type:       PeerChannel,
-					ID:         c.ID,
-					AccessHash: c.AccessHash,
-				},
+				Peer:      peerOfChannel(c),
 				Title:     c.Title,
 				Username:  c.Username,
 				IsChannel: !c.Megagroup,
@@ -671,11 +663,7 @@ func dialogsFromSearch(result *tg.ContactsFound) []Dialog {
 	for _, rawUser := range result.Users {
 		if user, ok := rawUser.(*tg.User); ok {
 			dialogs = append(dialogs, Dialog{
-				Peer: InputPeer{
-					Type:       PeerUser,
-					ID:         user.ID,
-					AccessHash: user.AccessHash,
-				},
+				Peer:     peerOfUser(user),
 				Title:    fmt.Sprintf("%s %s", user.FirstName, user.LastName),
 				Username: user.Username,
 			})

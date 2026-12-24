@@ -279,10 +279,11 @@ func validationErr(err error) error {
 // error. Well-known MTProto error codes (REPLY_MESSAGE_ID_INVALID etc.)
 // pick up an extra human-readable layer via wrapTelegramError so callers
 // see why the request failed without parsing the raw rpc-error string.
-// ErrNotAUser is the wrapper refusing the caller's peer before any request,
-// so it is a validation error instead.
+// The wrapper refusing a peer of the wrong kind sends no request, so that is
+// a validation error instead.
 func telegramErr(msg string, err error) error {
-	if errors.Is(err, telegram.ErrNotAUser) {
+	if errors.IsAny(err, telegram.ErrNotAUser, telegram.ErrNotAGroup, telegram.ErrChannelOnly,
+		telegram.ErrBasicGroupOnly, telegram.ErrChannelHistory, telegram.ErrMessageLinkUnsupported) {
 		return validationErr(err)
 	}
 

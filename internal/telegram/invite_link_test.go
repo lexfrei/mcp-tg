@@ -129,8 +129,8 @@ func TestGetInviteLink_RefusesAUserPeerBeforeAnyRequest(t *testing.T) {
 	wrap := NewWrapper(tg.NewClient(invoker))
 
 	_, err := wrap.GetInviteLink(t.Context(), InputPeer{Type: PeerUser, ID: 42, AccessHash: 43})
-	if !errors.Is(err, ErrNotAGroupPeer) {
-		t.Fatalf("error = %v, want ErrNotAGroupPeer", err)
+	if !errors.Is(err, ErrNotAGroup) {
+		t.Fatalf("error = %v, want ErrNotAGroup", err)
 	}
 
 	if got := invoker.calls.Load(); got != 0 {
@@ -145,8 +145,8 @@ func TestGetGroupInfo_RefusesAUserPeerBeforeAnyRequest(t *testing.T) {
 	wrap := NewWrapper(tg.NewClient(invoker))
 
 	_, err := wrap.GetGroupInfo(t.Context(), InputPeer{Type: PeerUser, ID: 42, AccessHash: 43})
-	if !errors.Is(err, ErrNotAGroupPeer) {
-		t.Fatalf("error = %v, want ErrNotAGroupPeer", err)
+	if !errors.Is(err, ErrNotAGroup) {
+		t.Fatalf("error = %v, want ErrNotAGroup", err)
 	}
 
 	if got := invoker.calls.Load(); got != 0 {
@@ -274,8 +274,8 @@ func TestCreateInviteLink_RefusesAUserPeer(t *testing.T) {
 	wrap, invoker := newCreateInviteWrapper(&tg.ChatInviteExported{Link: invitePrimaryLink})
 
 	_, err := wrap.CreateInviteLink(t.Context(), InputPeer{Type: PeerUser, ID: 42}, InviteLinkOpts{})
-	if !errors.Is(err, ErrNotAGroupPeer) {
-		t.Fatalf("error = %v, want ErrNotAGroupPeer", err)
+	if !errors.Is(err, ErrNotAGroup) {
+		t.Fatalf("error = %v, want ErrNotAGroup", err)
 	}
 
 	if invoker.req != nil {
@@ -391,8 +391,8 @@ func TestListInviteLinks_RefusesAUserPeer(t *testing.T) {
 	wrap, invoker := newListInviteWrapper(&tg.MessagesExportedChatInvites{})
 
 	_, _, err := wrap.ListInviteLinks(t.Context(), InputPeer{Type: PeerUser, ID: 42}, false, 0)
-	if !errors.Is(err, ErrNotAGroupPeer) {
-		t.Fatalf("error = %v, want ErrNotAGroupPeer", err)
+	if !errors.Is(err, ErrNotAGroup) {
+		t.Fatalf("error = %v, want ErrNotAGroup", err)
 	}
 
 	if invoker.req != nil {
@@ -475,8 +475,8 @@ func TestRevokeInviteLink_RefusesAUserPeer(t *testing.T) {
 	})
 
 	_, err := wrap.RevokeInviteLink(t.Context(), InputPeer{Type: PeerUser, ID: 42}, invitePrimaryLink)
-	if !errors.Is(err, ErrNotAGroupPeer) {
-		t.Fatalf("error = %v, want ErrNotAGroupPeer", err)
+	if !errors.Is(err, ErrNotAGroup) {
+		t.Fatalf("error = %v, want ErrNotAGroup", err)
 	}
 
 	if invoker.req != nil {

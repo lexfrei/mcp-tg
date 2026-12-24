@@ -66,7 +66,7 @@ func newServerErrorMiddleware(logger *slog.Logger, baseDelay time.Duration) tele
 			delay := baseDelay
 			resendable := safeToResend(input)
 
-			for attempt := range maxServerErrorAttempts {
+			for attempt := 0; ; attempt++ {
 				err := next.Invoke(ctx, input, output)
 				if err == nil {
 					return nil
@@ -84,7 +84,7 @@ func newServerErrorMiddleware(logger *slog.Logger, baseDelay time.Duration) tele
 					return errors.Mark(err, tgclient.ErrNotResent)
 				}
 
-				if attempt == maxServerErrorAttempts-1 {
+				if attempt >= maxServerErrorAttempts-1 {
 					return err //nolint:wrapcheck // pass-through: middleware must return the original API error.
 				}
 
@@ -100,8 +100,6 @@ func newServerErrorMiddleware(logger *slog.Logger, baseDelay time.Duration) tele
 
 				delay *= 2
 			}
-
-			return nil
 		}
 	}
 }

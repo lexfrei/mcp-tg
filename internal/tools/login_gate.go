@@ -16,13 +16,6 @@ import (
 // elicitation in favour of input requests returned from the handler.
 const multiRoundTripVersion = "2026-07-28"
 
-// ErrLoginInProgress is returned on the elicitation branch to a caller that
-// arrives while another call is already prompting, since that branch holds the
-// prompt open for the length of the call. The input-request branch needs no
-// such claim: it answers immediately, and a stale step is dropped when it
-// comes back.
-var ErrLoginInProgress = errors.New("a telegram login is already in progress in another call, retry once it finishes")
-
 // ErrLoginDeclined is returned when the client refuses a login prompt or
 // answers it with nothing.
 var ErrLoginDeclined = errors.New("the telegram login prompt was declined or left empty")
@@ -42,7 +35,10 @@ var ErrCannotPrompt = errors.New(
 // that on results returned from callTool, deeper than any middleware, and the
 // field that says so is unexported.
 type LoginGate struct {
-	login     *telegram.Login
+	login *telegram.Login
+	// prompting is claimed on the elicitation branch only, since that branch
+	// holds the prompt open for the length of the call. The input-request
+	// branch asks and returns, and a stale step is dropped when it comes back.
 	prompting atomic.Bool
 }
 
@@ -110,7 +106,7 @@ func (gate *LoginGate) admitByElicitation(ctx context.Context, req *mcp.CallTool
 	// Claimed before anything else, so a second caller is told what is actually
 	// happening rather than why this one cannot ask.
 	if !gate.prompting.CompareAndSwap(false, true) {
-		return nil, ErrLoginInProgress
+		return nil, telegram.ErrLoginInProgress
 	}
 	defer gate.prompting.Store(false)
 

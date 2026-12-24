@@ -47,7 +47,8 @@ func newFloodWaitMiddleware(logger *slog.Logger) telegram.MiddlewareFunc {
 					return err //nolint:wrapcheck // pass-through: middleware must return the original API error.
 				}
 
-				if wait > maxFloodSleep && !floodWaitUncapped(ctx) {
+				onSleep, uncapped := uncappedFloodWait(ctx)
+				if wait > maxFloodSleep && !uncapped {
 					logger.Warn("Telegram FLOOD_WAIT longer than the in-call cap — returning it to the caller",
 						"retryAfter", wait, "cap", maxFloodSleep)
 
@@ -56,6 +57,10 @@ func newFloodWaitMiddleware(logger *slog.Logger) telegram.MiddlewareFunc {
 
 				logger.Warn("Telegram FLOOD_WAIT — backing off before retry",
 					"retryAfter", wait, "attempt", attempt+1, "maxAttempts", maxFloodRetries)
+
+				if uncapped {
+					onSleep(wait)
+				}
 
 				select {
 				case <-time.After(wait):
@@ -77,14 +82,14 @@ type uncappedFloodWaitKey struct{}
 // server-named delay, maxFloodSleep notwithstanding. Only the startup login
 // uses it, because a capped FLOOD_WAIT there fails the start: headless, a
 // service manager then restarts straight into the same flood; on stdio the
-// client is left with a dead server. A tool call that arrives during an
-// uncapped startup sleep waits for the login.
-func withUncappedFloodWait(ctx context.Context) context.Context {
-	return context.WithValue(ctx, uncappedFloodWaitKey{}, true)
+// client is left with a dead server. onSleep is told each delay before it is
+// slept, so a tool call that arrives meanwhile can be answered.
+func withUncappedFloodWait(ctx context.Context, onSleep func(time.Duration)) context.Context {
+	return context.WithValue(ctx, uncappedFloodWaitKey{}, onSleep)
 }
 
-func floodWaitUncapped(ctx context.Context) bool {
-	uncapped, _ := ctx.Value(uncappedFloodWaitKey{}).(bool)
+func uncappedFloodWait(ctx context.Context) (func(time.Duration), bool) {
+	onSleep, uncapped := ctx.Value(uncappedFloodWaitKey{}).(func(time.Duration))
 
-	return uncapped
+	return onSleep, uncapped
 }

@@ -266,7 +266,7 @@ func headlessLogin(ctx context.Context, login *tgclient.Login, env tgclient.Cred
 	var err error
 
 	if env.Phone != "" && env.Code == "" {
-		err = login.Probe(withUncappedFloodWait(ctx))
+		err = login.Probe(withUncappedFloodWait(ctx, login.RateLimited))
 		if err == nil && !login.Done() {
 			err = errPhoneWithoutCode
 		}
@@ -425,14 +425,8 @@ const terminalLogin = "stop every mcp-tg process that uses this session (for a d
 // startupLogin probes the session and spends whatever credentials the
 // environment supplies, with the FLOOD_WAIT cap lifted (withUncappedFloodWait).
 func startupLogin(ctx context.Context, login *tgclient.Login) error {
-	ctx = withUncappedFloodWait(ctx)
-
-	err := login.Probe(ctx)
-	if err == nil && !login.Done() {
-		err = login.RunUnattended(ctx)
-	}
-
-	return err //nolint:wrapcheck // each caller wraps it in its own words.
+	//nolint:wrapcheck // each caller wraps it in its own words.
+	return login.RunUnattended(withUncappedFloodWait(ctx, login.RateLimited))
 }
 
 // headlessLoginRequired turns a headless startup login failure into an

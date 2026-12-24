@@ -296,7 +296,7 @@ func TestLoginGate_RefusesAConcurrentLogin(t *testing.T) {
 	gate.prompting.Store(true) // another call is prompting right now
 
 	_, err := gate.Admit(context.Background(), callWithVersion("2025-11-25", nil))
-	if !errors.Is(err, ErrLoginInProgress) {
+	if !errors.Is(err, telegram.ErrLoginInProgress) {
 		t.Fatalf("got %v, want ErrLoginInProgress", err)
 	}
 }

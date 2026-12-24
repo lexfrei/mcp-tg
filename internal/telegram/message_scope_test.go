@@ -245,6 +245,7 @@ var errReachedTelegram = errors.New("the request was sent")
 // and fails every other request with errReachedTelegram, recording them all.
 type recordingInvoker struct {
 	messages []tg.MessageClass
+	readErr  error
 	requests []string
 }
 
@@ -252,6 +253,10 @@ func (inv *recordingInvoker) Invoke(_ context.Context, input bin.Encoder, output
 	inv.requests = append(inv.requests, fmt.Sprintf("%T", input))
 
 	if _, isRead := input.(*tg.MessagesGetMessagesRequest); isRead {
+		if inv.readErr != nil {
+			return inv.readErr
+		}
+
 		return encodeAndDecode(&tg.MessagesMessages{Messages: inv.messages}, output)
 	}
 
@@ -280,7 +285,7 @@ func scopedCalls(t *testing.T) map[string]func(wrapper *Wrapper, peer InputPeer,
 		t.Fatalf("WriteFile: %v", err)
 	}
 
-	return map[string]func(*Wrapper, InputPeer, int) error{
+	calls := map[string]func(*Wrapper, InputPeer, int) error{
 		"edit": func(w *Wrapper, peer InputPeer, msgID int) error {
 			_, err := w.EditMessage(ctx, peer, msgID, "text", ParseModePlain, true)
 
@@ -304,41 +309,6 @@ func scopedCalls(t *testing.T) map[string]func(wrapper *Wrapper, peer InputPeer,
 		},
 		"pin":   func(w *Wrapper, peer InputPeer, msgID int) error { return w.PinMessage(ctx, peer, msgID, false) },
 		"unpin": func(w *Wrapper, peer InputPeer, msgID int) error { return w.PinMessage(ctx, peer, msgID, true) },
-		"reply with text": func(w *Wrapper, peer InputPeer, msgID int) error {
-			_, err := w.SendMessage(ctx, peer, "text", SendOpts{ReplyTo: msgID})
-
-			return err
-		},
-		"send into a topic": func(w *Wrapper, peer InputPeer, msgID int) error {
-			_, err := w.SendMessage(ctx, peer, "text", SendOpts{TopicID: msgID})
-
-			return err
-		},
-		"reply with a file": func(w *Wrapper, peer InputPeer, msgID int) error {
-			_, err := w.SendFile(ctx, peer, path, "", SendOpts{ReplyTo: msgID})
-
-			return err
-		},
-		"reply with an album": func(w *Wrapper, peer InputPeer, msgID int) error {
-			_, err := w.SendAlbum(ctx, peer, []string{path}, "", SendOpts{ReplyTo: msgID})
-
-			return err
-		},
-		"reply with a voice message": func(w *Wrapper, peer InputPeer, msgID int) error {
-			_, err := w.SendVoice(ctx, peer, path, &VoiceOpts{Send: SendOpts{ReplyTo: msgID}})
-
-			return err
-		},
-		"reply with a contact": func(w *Wrapper, peer InputPeer, msgID int) error {
-			_, err := w.SendContact(ctx, peer, Contact{Phone: "+15550100"}, SendOpts{ReplyTo: msgID})
-
-			return err
-		},
-		"reply with an inline result": func(w *Wrapper, peer InputPeer, msgID int) error {
-			_, err := w.SendInlineResult(ctx, peer, 1, "id", SendOpts{ReplyTo: msgID})
-
-			return err
-		},
 		"draft a reply": func(w *Wrapper, peer InputPeer, msgID int) error {
 			return w.SetDraft(ctx, peer, "text", msgID)
 		},
@@ -352,6 +322,48 @@ func scopedCalls(t *testing.T) map[string]func(wrapper *Wrapper, peer InputPeer,
 			return w.UnpinAllMessages(ctx, peer, msgID)
 		},
 	}
+
+	for kind, send := range map[string]func(*Wrapper, InputPeer, SendOpts) error{
+		"text": func(w *Wrapper, peer InputPeer, opts SendOpts) error {
+			_, err := w.SendMessage(ctx, peer, "text", opts)
+
+			return err
+		},
+		"a file": func(w *Wrapper, peer InputPeer, opts SendOpts) error {
+			_, err := w.SendFile(ctx, peer, path, "", opts)
+
+			return err
+		},
+		"an album": func(w *Wrapper, peer InputPeer, opts SendOpts) error {
+			_, err := w.SendAlbum(ctx, peer, []string{path}, "", opts)
+
+			return err
+		},
+		"a voice message": func(w *Wrapper, peer InputPeer, opts SendOpts) error {
+			_, err := w.SendVoice(ctx, peer, path, &VoiceOpts{Send: opts})
+
+			return err
+		},
+		"a contact": func(w *Wrapper, peer InputPeer, opts SendOpts) error {
+			_, err := w.SendContact(ctx, peer, Contact{Phone: "+15550100"}, opts)
+
+			return err
+		},
+		"an inline result": func(w *Wrapper, peer InputPeer, opts SendOpts) error {
+			_, err := w.SendInlineResult(ctx, peer, 1, "id", opts)
+
+			return err
+		},
+	} {
+		calls["reply with "+kind] = func(w *Wrapper, peer InputPeer, msgID int) error {
+			return send(w, peer, SendOpts{ReplyTo: msgID})
+		}
+		calls["send "+kind+" into a topic"] = func(w *Wrapper, peer InputPeer, msgID int) error {
+			return send(w, peer, SendOpts{TopicID: msgID})
+		}
+	}
+
+	return calls
 }
 
 // Naming one chat with the ID of a message in another refuses the call after
@@ -364,6 +376,27 @@ func TestScopedCalls_RefuseAMessageOfAnotherChat(t *testing.T) {
 			err := call(newUploadingWrapper(invoker), scopePeer, 11)
 			if !errors.Is(err, ErrMessageNotInChat) {
 				t.Errorf("err = %v, want ErrMessageNotInChat", err)
+			}
+
+			if !slices.Equal(invoker.requests, []string{getMessagesRequest}) {
+				t.Errorf("requests = %v, want only the read", invoker.requests)
+			}
+		})
+	}
+}
+
+// A read that failed says nothing about whose message it is, so the call
+// fails with it instead of going ahead unchecked.
+func TestScopedCalls_AFailedReadStopsTheCall(t *testing.T) {
+	errRead := errors.New("server unavailable")
+
+	for name, call := range scopedCalls(t) {
+		t.Run(name, func(t *testing.T) {
+			invoker := &recordingInvoker{readErr: errRead}
+
+			err := call(newUploadingWrapper(invoker), scopePeer, 10)
+			if !errors.Is(err, errRead) {
+				t.Errorf("err = %v, want the read's error", err)
 			}
 
 			if !slices.Equal(invoker.requests, []string{getMessagesRequest}) {

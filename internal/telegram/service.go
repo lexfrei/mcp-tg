@@ -70,6 +70,7 @@ type ServiceAction struct {
 	Hidden   *bool     `json:"hidden,omitempty"`   // topic edits: nil = not changed
 	Outgoing bool      `json:"outgoing,omitempty"` // calls: this account made it
 	Video    bool      `json:"video,omitempty"`
+	Active   bool      `json:"active,omitempty"`   // conference calls: this account is in it now
 	Reason   string    `json:"reason,omitempty"`   // why a call ended
 	Duration int       `json:"duration,omitempty"` // of a call, in seconds
 	Period   int       `json:"period,omitempty"`   // auto-delete timer in seconds; 0 = turned off
@@ -229,7 +230,8 @@ func callAction(raw *tg.MessageService) *ServiceAction {
 		}
 	case *tg.MessageActionConferenceCall:
 		call := &ServiceAction{
-			Action: ServiceConferenceCall, Outgoing: raw.Out, Video: typed.Video, Duration: typed.Duration,
+			Action: ServiceConferenceCall, Outgoing: raw.Out, Video: typed.Video, Active: typed.Active,
+			Duration: typed.Duration,
 		}
 
 		if typed.Missed {

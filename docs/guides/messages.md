@@ -66,6 +66,7 @@ A service message records something that happened in the chat: somebody joined, 
 | `closed` / `hidden` | A topic was closed or hidden (`true`), or reopened or shown again (`false`); absent when the edit did not touch it |
 | `outgoing` | This account made the call; absent otherwise |
 | `video` | It was a video call |
+| `active` | This account is in the conference call now; absent otherwise |
 | `reason` | Why a call ended: `missed`, `busy`, `hangup`, `disconnect` or `moved_to_conference` |
 | `duration` | Length of a call in seconds |
 | `period` | New auto-delete timer in seconds; absent when it was turned off |

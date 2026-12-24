@@ -134,6 +134,10 @@ func callDetails(action *telegram.ServiceAction) []string {
 		details = append(details, action.Reason)
 	}
 
+	if action.Active {
+		details = append(details, "in the call now")
+	}
+
 	if action.Duration > 0 {
 		details = append(details, formatSeconds(action.Duration))
 	}

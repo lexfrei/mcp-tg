@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/cockroachdb/errors"
+	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	tgclient "github.com/lexfrei/mcp-tg/v2/internal/telegram"
@@ -54,7 +55,14 @@ func TestUnsubscribeHandler_DropsWatchWithoutResolving(t *testing.T) {
 	broker := tgclient.NewSubscriptionBroker()
 	handler := newUnsubscribeHandler(broker)
 
-	err := handler(context.Background(), &mcp.UnsubscribeRequest{
+	id, err := jsonrpc.MakeID(float64(1))
+	if err != nil {
+		t.Fatalf("request ID: %v", err)
+	}
+
+	// An ID makes it a resources/unsubscribe; the SDK leaves a listen's without.
+	err = handler(context.Background(), &mcp.UnsubscribeRequest{
+		ID:     id,
 		Params: &mcp.UnsubscribeParams{URI: "tg://chat/@x/messages"},
 	})
 	if err != nil {

@@ -25,6 +25,13 @@ type subscriptionKey struct {
 	peerID   int64
 }
 
+// subscription is what one session holds on one URI: a resources/subscribe,
+// any number of open subscriptions/listen requests, or both.
+type subscription struct {
+	plain   bool
+	listens int
+}
+
 // SubscriptionBroker maps incoming Telegram messages to the MCP resource URIs
 // that watch their chat, and pushes a resources/updated notification for each
 // match. It is process-global shared state — the headless daemon serves many
@@ -46,11 +53,11 @@ type subscriptionKey struct {
 // which the caller runs: only the caller can tell that a session has ended.
 type SubscriptionBroker struct {
 	mu sync.Mutex
-	// subscribers is the set of subscribing sessions per exact URI, mirroring the
+	// subscribers holds each session's subscription per exact URI, mirroring the
 	// SDK's own per-URI session registry. A URI is watched while its set is
 	// non-empty. Session identity is an opaque comparable token (the daemon
 	// passes *mcp.ServerSession); the broker only ever compares it.
-	subscribers map[string]map[any]struct{}
+	subscribers map[string]map[any]subscription
 	// owner records which peer's messages currently trigger each URI. The latest
 	// resolution wins, so a URI whose @username was reassigned to another chat
 	// fires for the new peer only.
@@ -72,7 +79,7 @@ type SubscriptionBroker struct {
 // NewSubscriptionBroker creates an empty broker with no notifier wired yet.
 func NewSubscriptionBroker() *SubscriptionBroker {
 	return &SubscriptionBroker{
-		subscribers: make(map[string]map[any]struct{}),
+		subscribers: make(map[string]map[any]subscription),
 		owner:       make(map[string]subscriptionKey),
 		peerURIs:    make(map[subscriptionKey]map[string]struct{}),
 		sessions:    make(map[any]struct{}),
@@ -106,40 +113,17 @@ func (b *SubscriptionBroker) SetNotifier(notifier ResourceUpdater) {
 // A Watch that lands after that prune reports true again, so it cannot leave an
 // entry nothing removes.
 func (b *SubscriptionBroker) Watch(session any, peer InputPeer, uri string) bool {
-	if peer.ID == 0 {
-		return false
-	}
-
-	b.mu.Lock()
-	defer b.mu.Unlock()
-
-	key := subscriptionKey{peerType: peer.Type, peerID: peer.ID}
-
-	if prev, ok := b.owner[uri]; ok && prev != key {
-		b.detach(prev, uri)
-	}
-
-	b.attach(key, uri)
-	b.owner[uri] = key
-
-	subs := b.subscribers[uri]
-	if subs == nil {
-		subs = make(map[any]struct{})
-		b.subscribers[uri] = subs
-	}
-
-	subs[session] = struct{}{}
-
-	if _, seen := b.sessions[session]; seen {
-		return false
-	}
-
-	b.sessions[session] = struct{}{}
-
-	return true
+	return b.watch(session, peer, uri, false)
 }
 
-// Unwatch drops one session's subscription to a URI, removing the watch when its
+// WatchListen is Watch for one subscriptions/listen request. A session may hold
+// several on a URI, and each is ended by its own UnwatchListen.
+func (b *SubscriptionBroker) WatchListen(session any, peer InputPeer, uri string) bool {
+	return b.watch(session, peer, uri, true)
+}
+
+// Unwatch drops one session's subscription to a URI, listens included, as an
+// unsubscribe does in the SDK's registry. It removes the watch when its
 // last subscriber leaves. It is keyed by URI alone — the SDK tracks sessions per
 // URI, so unsubscribe needs no peer and never resolves one. An Unwatch from a
 // session that never subscribed to this URI (an unmatched unsubscribe) is a
@@ -147,6 +131,27 @@ func (b *SubscriptionBroker) Watch(session any, peer InputPeer, uri string) bool
 func (b *SubscriptionBroker) Unwatch(session any, uri string) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+
+	b.drop(session, uri)
+}
+
+// UnwatchListen ends one of a session's listens on a URI. The watch stays while
+// the session holds another listen or a resources/subscribe on it.
+func (b *SubscriptionBroker) UnwatchListen(session any, uri string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+
+	held, ok := b.subscribers[uri][session]
+	if !ok {
+		return
+	}
+
+	held.listens--
+	if held.plain || held.listens > 0 {
+		b.subscribers[uri][session] = held
+
+		return
+	}
 
 	b.drop(session, uri)
 }
@@ -219,6 +224,48 @@ func (b *SubscriptionBroker) Listen(peer InputPeer) Listener {
 	set[wake] = struct{}{}
 
 	return Listener{Signal: wake, Stop: func() { b.stopListening(key, wake) }}
+}
+
+// watch records the hold listen selects: one more listen, or the plain one.
+func (b *SubscriptionBroker) watch(session any, peer InputPeer, uri string, listen bool) bool {
+	if peer.ID == 0 {
+		return false
+	}
+
+	b.mu.Lock()
+	defer b.mu.Unlock()
+
+	key := subscriptionKey{peerType: peer.Type, peerID: peer.ID}
+
+	if prev, ok := b.owner[uri]; ok && prev != key {
+		b.detach(prev, uri)
+	}
+
+	b.attach(key, uri)
+	b.owner[uri] = key
+
+	subs := b.subscribers[uri]
+	if subs == nil {
+		subs = make(map[any]subscription)
+		b.subscribers[uri] = subs
+	}
+
+	held := subs[session]
+	if listen {
+		held.listens++
+	} else {
+		held.plain = true
+	}
+
+	subs[session] = held
+
+	if _, seen := b.sessions[session]; seen {
+		return false
+	}
+
+	b.sessions[session] = struct{}{}
+
+	return true
 }
 
 // drop removes a session from a URI's subscribers, and the URI's watch with its

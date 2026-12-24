@@ -9,9 +9,9 @@ import (
 
 	"github.com/cockroachdb/errors"
 	"github.com/gotd/td/tgerr"
-	"github.com/lexfrei/mcp-tg/internal/middleware"
-	tgclient "github.com/lexfrei/mcp-tg/internal/telegram"
-	"github.com/lexfrei/mcp-tg/internal/tools"
+	"github.com/lexfrei/mcp-tg/v2/internal/middleware"
+	tgclient "github.com/lexfrei/mcp-tg/v2/internal/telegram"
+	"github.com/lexfrei/mcp-tg/v2/internal/tools"
 )
 
 // Every hint pointing at `mcp-tg login` must say to stop every server process

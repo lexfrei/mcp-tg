@@ -11,7 +11,7 @@ import (
 	"github.com/gotd/td/tg"
 	"github.com/gotd/td/tgerr"
 
-	tgclient "github.com/lexfrei/mcp-tg/internal/telegram"
+	tgclient "github.com/lexfrei/mcp-tg/v2/internal/telegram"
 )
 
 const (

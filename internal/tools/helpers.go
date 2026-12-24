@@ -8,7 +8,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/cockroachdb/errors"
-	"github.com/lexfrei/mcp-tg/internal/telegram"
+	"github.com/lexfrei/mcp-tg/v2/internal/telegram"
 )
 
 // validateTopicID rejects topicId values that the chat cannot accept.

@@ -9,7 +9,7 @@ import (
 	"github.com/gotd/td/tg"
 	"github.com/gotd/td/tgerr"
 
-	"github.com/lexfrei/mcp-tg/internal/middleware"
+	"github.com/lexfrei/mcp-tg/v2/internal/middleware"
 )
 
 // codeAuthKeyUnregistered is the canonical revoked-session error Telegram

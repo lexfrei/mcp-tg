@@ -13,8 +13,8 @@ import (
 
 	"github.com/cockroachdb/errors"
 
-	"github.com/lexfrei/mcp-tg/internal/config"
-	"github.com/lexfrei/mcp-tg/internal/tools"
+	"github.com/lexfrei/mcp-tg/v2/internal/config"
+	"github.com/lexfrei/mcp-tg/v2/internal/tools"
 )
 
 const toolNamesHelper = "TEST_TOOL_NAMES_HELPER"

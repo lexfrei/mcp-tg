@@ -3,7 +3,7 @@ package tools
 import (
 	"slices"
 
-	"github.com/lexfrei/mcp-tg/internal/telegram"
+	"github.com/lexfrei/mcp-tg/v2/internal/telegram"
 )
 
 // DialogItem is a structured dialog entry for JSON results.

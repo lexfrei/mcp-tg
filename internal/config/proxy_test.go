@@ -10,7 +10,7 @@ import (
 
 	"github.com/cockroachdb/errors"
 
-	"github.com/lexfrei/mcp-tg/internal/config"
+	"github.com/lexfrei/mcp-tg/v2/internal/config"
 )
 
 func loadWithProxy(t *testing.T, value string) (*config.Config, error) {

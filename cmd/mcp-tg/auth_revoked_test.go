@@ -12,7 +12,7 @@ import (
 	"github.com/gotd/td/tgerr"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/lexfrei/mcp-tg/internal/middleware"
+	"github.com/lexfrei/mcp-tg/v2/internal/middleware"
 )
 
 func invokeWithAuthRevoked(

@@ -3,7 +3,7 @@ package completions
 import (
 	"testing"
 
-	"github.com/lexfrei/mcp-tg/internal/telegram"
+	"github.com/lexfrei/mcp-tg/v2/internal/telegram"
 )
 
 func TestMatchDialogs_Username(t *testing.T) {

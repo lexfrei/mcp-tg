@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	tgclient "github.com/lexfrei/mcp-tg/internal/telegram"
-	"github.com/lexfrei/mcp-tg/internal/testutil"
+	tgclient "github.com/lexfrei/mcp-tg/v2/internal/telegram"
+	"github.com/lexfrei/mcp-tg/v2/internal/testutil"
 )
 
 func noWebpageTools() []string {

@@ -8,8 +8,8 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/lexfrei/mcp-tg/internal/middleware"
-	"github.com/lexfrei/mcp-tg/internal/tools"
+	"github.com/lexfrei/mcp-tg/v2/internal/middleware"
+	"github.com/lexfrei/mcp-tg/v2/internal/tools"
 )
 
 // chainMiddlewares replicates the SDK's AddReceivingMiddleware semantics:

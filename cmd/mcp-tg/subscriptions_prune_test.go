@@ -15,9 +15,9 @@ import (
 	"github.com/gotd/td/tg"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	tgclient "github.com/lexfrei/mcp-tg/internal/telegram"
-	"github.com/lexfrei/mcp-tg/internal/testutil"
-	"github.com/lexfrei/mcp-tg/internal/tools"
+	tgclient "github.com/lexfrei/mcp-tg/v2/internal/telegram"
+	"github.com/lexfrei/mcp-tg/v2/internal/testutil"
+	"github.com/lexfrei/mcp-tg/v2/internal/tools"
 )
 
 const (

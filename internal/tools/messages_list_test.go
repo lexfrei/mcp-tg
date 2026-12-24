@@ -5,7 +5,7 @@ import (
 	"testing"
 
 	"github.com/cockroachdb/errors"
-	"github.com/lexfrei/mcp-tg/internal/telegram"
+	"github.com/lexfrei/mcp-tg/v2/internal/telegram"
 )
 
 func TestMessagesListHandler_RejectsLimitAboveCap(t *testing.T) {

@@ -9,7 +9,7 @@ import (
 	"github.com/gotd/td/session"
 	"github.com/lexfrei/keychain"
 
-	"github.com/lexfrei/mcp-tg/internal/config"
+	"github.com/lexfrei/mcp-tg/v2/internal/config"
 )
 
 // keychainService is the service name under which the Telegram session is

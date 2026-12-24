@@ -60,7 +60,7 @@ If the user's usage is unclear, ask how many MCP clients or parallel sessions th
 claude mcp add mcp-tg --env TELEGRAM_APP_ID=<api_id> --env TELEGRAM_APP_HASH=<api_hash> -- mcp-tg
 ```
 
-Done. On the first tool call that needs the account, the server asks for the phone number and login code through the client and stores the session in the OS keychain. Tell the user to expect that prompt; the code usually arrives in their Telegram app. If Telegram sends it to their login email instead, or asks them to set up a login email, the server cannot finish the login: have them stop every mcp-tg process that uses the session, run `mcp-tg login` in a terminal, and start them again. If the user prefers the 2FA password never to pass through the MCP client, have them run `mcp-tg login` in a terminal while no mcp-tg process uses the session, for example before the client starts the server — see [Logging in](authentication.md#logging-in).
+Done. On the first tool call that needs the account, the server asks for the phone number and login code through the client and stores the session in the OS keychain. Tell the user to expect that prompt; the code usually arrives in their Telegram app. If Telegram sends it to their login email instead, or asks them to set up a login email, the prompt says so and asks for that. If the user prefers the 2FA password never to pass through the MCP client, have them run `mcp-tg login` in a terminal while no mcp-tg process uses the session, for example before the client starts the server — see [Logging in](authentication.md#logging-in).
 
 ### 4b. Shared daemon setup
 

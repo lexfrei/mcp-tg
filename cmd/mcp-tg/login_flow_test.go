@@ -64,6 +64,18 @@ func (*scriptedAuth) Password(context.Context, string) (*tg.AuthAuthorization, e
 	return &tg.AuthAuthorization{}, nil
 }
 
+func (*scriptedAuth) SendEmailCode(context.Context, string, string, string) (*tg.AccountSentEmailCode, error) {
+	return &tg.AccountSentEmailCode{EmailPattern: "a***@example.com", Length: 6}, nil
+}
+
+func (*scriptedAuth) VerifyEmail(context.Context, string, string, string) (tg.AuthSentCodeClass, error) {
+	return &tg.AuthSentCode{PhoneCodeHash: "hash", Type: &tg.AuthSentCodeTypeApp{Length: 5}}, nil
+}
+
+func (s *scriptedAuth) SignInWithEmail(ctx context.Context, phone, hash, code string) (*tg.AuthAuthorization, error) {
+	return s.SignIn(ctx, phone, code, hash)
+}
+
 // TestToolCall_LogsInOnTheCurrentProtocolRevision is the regression pin for a
 // server that could not log in at all on the newest protocol revision.
 //
@@ -76,16 +88,51 @@ func (*scriptedAuth) Password(context.Context, string) (*tg.AuthAuthorization, e
 // for the phone, the client answers and retries, and so on until the tool
 // runs.
 func TestToolCall_LogsInOnTheCurrentProtocolRevision(t *testing.T) {
-	logInThroughAToolCall(t, newestProtocol)
+	logInThroughAToolCall(t, &scriptedAuth{}, newestProtocol)
 }
 
 // TestToolCall_LogsInByElicitationOnAnOlderRevision drives the other half of
 // the gate: a client held to a revision before 2026-07-28 is asked mid-call.
 func TestToolCall_LogsInByElicitationOnAnOlderRevision(t *testing.T) {
-	logInThroughAToolCall(t, legacyProtocol)
+	logInThroughAToolCall(t, &scriptedAuth{}, legacyProtocol)
 }
 
-func logInThroughAToolCall(t *testing.T, protocol string) {
+// emailSetupAuth is an account that has to set up a login email and has a 2FA
+// password, which is the longest login there is.
+type emailSetupAuth struct {
+	scriptedAuth
+
+	passwords int
+}
+
+func (*emailSetupAuth) SendCode(context.Context, string, auth.SendCodeOptions) (tg.AuthSentCodeClass, error) {
+	return &tg.AuthSentCode{PhoneCodeHash: "hash", Type: &tg.AuthSentCodeTypeSetUpEmailRequired{}}, nil
+}
+
+func (*emailSetupAuth) SignIn(context.Context, string, string, string) (*tg.AuthAuthorization, error) {
+	return nil, auth.ErrPasswordAuthNeeded
+}
+
+func (e *emailSetupAuth) Password(context.Context, string) (*tg.AuthAuthorization, error) {
+	e.passwords++
+
+	return &tg.AuthAuthorization{}, nil
+}
+
+func TestToolCall_SetsUpTheLoginEmailOnTheWay(t *testing.T) {
+	for _, protocol := range []string{newestProtocol, legacyProtocol} {
+		t.Run(protocol, func(t *testing.T) {
+			api := &emailSetupAuth{}
+			logInThroughAToolCall(t, api, protocol)
+
+			if api.passwords != 1 {
+				t.Errorf("the password step was reached %d times, want once", api.passwords)
+			}
+		})
+	}
+}
+
+func logInThroughAToolCall(t *testing.T, api tgclient.LoginAPI, protocol string) {
 	t.Helper()
 
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -93,7 +140,7 @@ func logInThroughAToolCall(t *testing.T, protocol string) {
 
 	authDone := make(chan struct{})
 	health := middleware.NewSessionHealth()
-	login := tgclient.NewLogin(&scriptedAuth{}, tgclient.Credentials{},
+	login := tgclient.NewLogin(api, tgclient.Credentials{},
 		slog.New(slog.DiscardHandler), func() {
 			health.Arm()
 			close(authDone)
@@ -438,9 +485,11 @@ func TestStartupLogin_KeepsTheLoginFromProbeToCredentials(t *testing.T) {
 // gate names the field after the login step, so the schema identifies it.
 func answerLoginPrompt(_ context.Context, req *mcp.ElicitRequest) (*mcp.ElicitResult, error) {
 	answers := map[string]string{
-		string(tgclient.LoginStepPhone):    "+15550100",
-		string(tgclient.LoginStepCode):     "12345",
-		string(tgclient.LoginStepPassword): "hunter2",
+		string(tgclient.LoginStepPhone):          "+15550100",
+		string(tgclient.LoginStepEmail):          "a@example.com",
+		string(tgclient.LoginStepEmailSetupCode): "777",
+		string(tgclient.LoginStepCode):           "12345",
+		string(tgclient.LoginStepPassword):       "hunter2",
 	}
 
 	for _, field := range promptFields(req.Params.RequestedSchema) {

@@ -48,6 +48,18 @@ func (*pendingAuth) Password(context.Context, string) (*tg.AuthAuthorization, er
 	return &tg.AuthAuthorization{}, nil
 }
 
+func (*pendingAuth) SendEmailCode(context.Context, string, string, string) (*tg.AccountSentEmailCode, error) {
+	return &tg.AccountSentEmailCode{EmailPattern: "a***@example.com", Length: 6}, nil
+}
+
+func (*pendingAuth) VerifyEmail(context.Context, string, string, string) (tg.AuthSentCodeClass, error) {
+	return &tg.AuthSentCode{PhoneCodeHash: "hash", Type: &tg.AuthSentCodeTypeApp{Length: 5}}, nil
+}
+
+func (p *pendingAuth) SignInWithEmail(ctx context.Context, phone, hash, code string) (*tg.AuthAuthorization, error) {
+	return p.SignIn(ctx, phone, code, hash)
+}
+
 func newTestGate() *LoginGate {
 	login := telegram.NewLogin(&pendingAuth{}, telegram.Credentials{},
 		slog.New(slog.DiscardHandler), func() {})

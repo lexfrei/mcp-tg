@@ -385,7 +385,7 @@ func newLogin(
 	tgClient *telegram.Client, cfg *config.Config, health *mcpmw.SessionHealth,
 	authDone chan struct{}, logger *slog.Logger,
 ) *tgclient.Login {
-	return tgclient.NewLogin(tgClient.Auth(), envCredentials(cfg), logger, func() {
+	return tgclient.NewLogin(tgclient.NewLoginAPI(tgClient.Auth(), tgClient.API()), envCredentials(cfg), logger, func() {
 		health.Arm()
 		close(authDone)
 	})

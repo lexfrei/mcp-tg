@@ -4,6 +4,8 @@ import (
 	"context"
 	"slices"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/cockroachdb/errors"
 	"github.com/lexfrei/mcp-tg/v2/internal/telegram"
@@ -17,12 +19,20 @@ type foldersClient struct {
 	main, archive       telegram.DialogResult
 	mainErr, archiveErr error
 	asked               *[]telegram.DialogOpts
+	// archiveStalls makes the archive listing answer only when its context ends.
+	archiveStalls bool
 }
 
-func (c foldersClient) GetDialogsResult(_ context.Context, opts telegram.DialogOpts) (telegram.DialogResult, error) {
+func (c foldersClient) GetDialogsResult(ctx context.Context, opts telegram.DialogOpts) (telegram.DialogResult, error) {
 	*c.asked = append(*c.asked, opts)
 
 	if opts.Archived {
+		if c.archiveStalls {
+			<-ctx.Done()
+
+			return telegram.DialogResult{}, errors.Wrap(ctx.Err(), "listing the archive")
+		}
+
 		return c.archive, c.archiveErr
 	}
 
@@ -113,6 +123,23 @@ func TestHandler_FailedArchiveKeepsTheMainList(t *testing.T) {
 	if len(*client.asked) != 2 {
 		t.Errorf("listings = %d, want 2", len(*client.asked))
 	}
+}
+
+func TestHandler_StalledArchiveHoldsTheMainListBrieflyOnly(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		client := newFoldersClient()
+		client.archiveStalls = true
+		start := time.Now()
+
+		got := suggest(t, client)
+		if want := []string{"@inbox"}; !slices.Equal(got.Values, want) || !got.HasMore {
+			t.Errorf("completion = %+v, want %v with more", got, want)
+		}
+
+		if waited := time.Since(start); waited != listingArchiveTimeout {
+			t.Errorf("waited %s, want %s", waited, listingArchiveTimeout)
+		}
+	})
 }
 
 func TestHandler_FailedMainListSkipsTheArchive(t *testing.T) {

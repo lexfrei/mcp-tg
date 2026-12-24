@@ -18,6 +18,9 @@ const (
 	// listingFetchTimeout bounds the shared fetch, which no caller's context
 	// can end.
 	listingFetchTimeout = time.Minute
+	// listingArchiveTimeout is shorter: the main list is already read by then,
+	// and every waiting caller is held until the archive answers.
+	listingArchiveTimeout = 10 * time.Second
 )
 
 // listingCache keeps the main and archive listings, as one, for listingTTL: a completion fires on
@@ -79,7 +82,10 @@ func (c *listingCache) fetch(ctx context.Context) (telegram.DialogResult, error)
 	}
 
 	// A failed archive listing keeps the main one; HasMore says it is partial.
-	archive, err := tools.GetDialogs(ctx, c.client, telegram.DialogOpts{Limit: listingSize, Archived: true})
+	archiveCtx, stop := context.WithTimeout(ctx, listingArchiveTimeout)
+	defer stop()
+
+	archive, err := tools.GetDialogs(archiveCtx, c.client, telegram.DialogOpts{Limit: listingSize, Archived: true})
 	listing.Dialogs = appendUnlisted(listing.Dialogs, archive.Dialogs)
 	listing.HasMore = listing.HasMore || archive.HasMore || err != nil
 

@@ -23,6 +23,7 @@ func TestDocsCompletionNumbers_MatchTheCode(t *testing.T) {
 		fmt.Sprintf("more than %d dialogs match", maxCompletions),
 		fmt.Sprintf("the first %d dialogs of the main chat list", listingSize),
 		fmt.Sprintf("the first %d of the archive", listingSize),
+		fmt.Sprintf("more than %d seconds", listingArchiveTimeout/time.Second),
 		"reused for a minute",
 	} {
 		if !strings.Contains(string(raw), claim) {

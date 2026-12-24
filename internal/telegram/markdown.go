@@ -63,6 +63,12 @@ var ErrCustomEmojiPlaceholder = errors.New(
 		"Telegram drops the custom emoji from any other text and sends that text alone",
 )
 
+// ErrCustomEmojiInLink is returned for a link whose text holds a custom
+// emoji: the Bot API's list of entities that may nest leaves out both.
+var ErrCustomEmojiInLink = errors.New(
+	"a custom emoji cannot be part of a link text: put it before or after the link",
+)
+
 // ValidateMarkdown reports markup ParseMarkdown recognises but cannot
 // turn into an entity. ParseMarkdown itself never fails — it sends such
 // a span as its placeholder text alone — so a caller that wants the
@@ -77,6 +83,8 @@ func ValidateMarkdown(text string) error {
 			return errors.Wrapf(ErrCustomEmojiID, "tg://emoji?id=%s", ent.extra)
 		case kindCustomEmojiBadAlt:
 			return errors.Wrapf(ErrCustomEmojiPlaceholder, "tg://emoji?id=%s", ent.extra)
+		case kindCustomEmojiInLink:
+			return errors.Wrapf(ErrCustomEmojiInLink, "link to %s", ent.extra)
 		}
 	}
 

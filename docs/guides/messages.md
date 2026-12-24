@@ -129,6 +129,8 @@ The emoji between the brackets is the placeholder: what a client that cannot dra
 - It does not have to be the emoji the pack assigns. The documentation asks for that one, but an unrelated emoji kept its entity.
 - An empty placeholder, `![](tg://emoji?id=…)`, is sent as `🙂`: Telegram rejects an entity of zero length.
 
+A custom emoji cannot be part of a link's text: `[![🤖](tg://emoji?id=…) docs](https://example.com)` is rejected before the request, because the Bot API's nesting rules let neither contain the other. Put the emoji before or after the link.
+
 An id that is not a positive decimal number is rejected before the request. A well-formed id that names no custom emoji fails the whole send with Telegram's `DOCUMENT_INVALID`.
 
 Custom emoji are a Telegram Premium feature. What the server does with one sent by an account that may not use it was not observed, since the only account at hand could; given how it treats a bad placeholder, expect the entity to be dropped and the placeholder sent alone rather than an error. `entitiesParsed` is the check either way: every custom emoji that survived counts as one, so a result lower than the number written means some were dropped.

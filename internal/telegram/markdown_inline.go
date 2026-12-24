@@ -114,19 +114,8 @@ func tryAutolink(
 	text string, pos int,
 	result *strings.Builder, entities *[]rawEntity,
 ) (bool, int) {
-	if text[pos] != '<' {
-		return false, pos
-	}
-
-	rest := text[pos+1:]
-
-	closeIdx := strings.IndexByte(rest, '>')
-	if closeIdx == -1 {
-		return false, pos
-	}
-
-	inner := rest[:closeIdx]
-	if !looksLikeAutolinkURL(inner) {
+	inner := autolinkAt(text, pos)
+	if inner == "" {
 		return false, pos
 	}
 
@@ -138,8 +127,29 @@ func tryAutolink(
 		kind: kindAutolink, extra: inner,
 	})
 
-	return true, pos + 1 + closeIdx + 1
+	return true, pos + len("<") + len(inner) + len(">")
 }
+
+// autolinkAt returns the URL of the autolink that starts at pos, or "".
+func autolinkAt(text string, pos int) string {
+	if text[pos] != '<' {
+		return ""
+	}
+
+	// Stopping at the first character no autolink may hold keeps a run of
+	// "<" from rescanning the whole text at each one.
+	rest := text[pos+1:]
+
+	end := strings.IndexAny(rest, notInAutolink)
+	if end == -1 || rest[end] != '>' || !looksLikeAutolinkURL(rest[:end]) {
+		return ""
+	}
+
+	return rest[:end]
+}
+
+// notInAutolink are the characters that end an autolink or rule it out.
+const notInAutolink = " \t\n<>"
 
 // looksLikeAutolinkURL reports whether s is a plausible autolink target.
 // Per CommonMark, an autolink content is a URI (containing `://`) or an
@@ -151,14 +161,116 @@ func looksLikeAutolinkURL(content string) bool {
 		return false
 	}
 
-	if strings.ContainsAny(content, " \t\n<>") {
-		return false
-	}
-
 	return strings.Contains(content, "://") || strings.HasPrefix(content, "mailto:")
 }
 
-// tryLink attempts to parse a [text](url) link at position.
+// bracketLink is a `[text](target)` read by parseBracketLink. end is the
+// position after the closing parenthesis.
+type bracketLink struct {
+	text       string
+	target     string
+	end        int
+	holdsEmoji bool
+}
+
+// parseBracketLink reads the `[text](target)` whose opening bracket is at
+// open. The closing bracket is the one that balances it, as in CommonMark
+// §6.3: brackets that are escaped or sit inside a code span or an autolink
+// do not count, and text that holds another link is not a link itself —
+// the inner one is. A custom emoji in the text is reported instead, so
+// that the caller can refuse the pair rather than send half of it.
+func parseBracketLink(text string, open int) (bracketLink, bool) {
+	var (
+		// images has an entry per bracket opened inside the text, true
+		// for one that follows an unescaped "!".
+		images     []bool
+		holdsEmoji bool
+	)
+
+	lastParen := strings.LastIndexByte(text, ')')
+	bang := -1
+	pos := open + 1
+
+	for pos < lastParen {
+		if next := skipVerbatim(text, pos); next > pos {
+			pos = next
+
+			continue
+		}
+
+		switch text[pos] {
+		case '!':
+			bang = pos
+		case '[':
+			images = append(images, bang == pos-1)
+		case ']':
+			target, hasTarget := linkTarget(text, pos+1)
+			end := pos + 1 + len("(") + len(target) + len(")")
+
+			if len(images) == 0 {
+				return bracketLink{text: text[open+1 : pos], target: target, end: end, holdsEmoji: holdsEmoji}, hasTarget
+			}
+
+			image := images[len(images)-1]
+			images = images[:len(images)-1]
+
+			if hasTarget {
+				if !isCustomEmojiTarget(image, target) {
+					return bracketLink{}, false
+				}
+
+				holdsEmoji = true
+				pos = end
+
+				continue
+			}
+		}
+
+		pos++
+	}
+
+	return bracketLink{}, false
+}
+
+func isCustomEmojiTarget(image bool, target string) bool {
+	return image && strings.HasPrefix(target, customEmojiURLPrefix)
+}
+
+// linkTarget returns what stands between "(" at pos and the next ")".
+func linkTarget(text string, pos int) (string, bool) {
+	rest, opened := strings.CutPrefix(text[pos:], "(")
+	if !opened {
+		return "", false
+	}
+
+	target, _, closed := strings.Cut(rest, ")")
+
+	return target, closed
+}
+
+// skipVerbatim returns the position after the escape, code span or
+// autolink that starts at pos, or pos when none does. It must recognise
+// the same spans parseInline does, or a bracket would count here and be
+// literal there.
+func skipVerbatim(text string, pos int) int {
+	switch text[pos] {
+	case '\\':
+		return min(pos+len(`\x`), len(text))
+	case markerCode[0]:
+		if length := findClose(text[pos+1:], markerCode); length >= 0 {
+			return pos + 1 + length + 1
+		}
+	case '<':
+		if url := autolinkAt(text, pos); url != "" {
+			return pos + len("<") + len(url) + len(">")
+		}
+	}
+
+	return pos
+}
+
+// tryLink attempts to parse a [text](url) link at position. A link around
+// a custom emoji is left unparsed and marked for ValidateMarkdown.
 //
 //nolint:gocritic // unnamedResult conflicts with nonamedreturns linter.
 func tryLink(
@@ -169,30 +281,26 @@ func tryLink(
 		return false, pos
 	}
 
-	closeBracket := strings.Index(text[pos:], "](")
-	if closeBracket == -1 {
+	link, ok := parseBracketLink(text, pos)
+	if !ok {
 		return false, pos
 	}
 
-	closeBracket += pos
-	closeParen := strings.IndexByte(text[closeBracket+2:], ')')
-
-	if closeParen == -1 {
-		return false, pos
-	}
-
-	closeParen += closeBracket + 2
-	linkText := text[pos+1 : closeBracket]
-	linkURL := text[closeBracket+2 : closeParen]
 	start := utf16Len(result.String())
 
-	result.WriteString(linkText)
+	if link.holdsEmoji {
+		*entities = append(*entities, rawEntity{start: start, kind: kindCustomEmojiInLink, extra: link.target})
+
+		return false, pos
+	}
+
+	result.WriteString(link.text)
 	*entities = append(*entities, rawEntity{
-		start: start, length: utf16Len(linkText),
-		kind: "text_url", extra: linkURL,
+		start: start, length: utf16Len(link.text),
+		kind: EntityTypeTextURL, extra: link.target,
 	})
 
-	return true, closeParen + 1
+	return true, link.end
 }
 
 // Custom emoji use the spelling the Bot API's MarkdownV2 gave them: an
@@ -213,10 +321,11 @@ const (
 
 	// kindCustomEmojiBadID marks a tg://emoji target whose id is not a
 	// document id, and kindCustomEmojiBadAlt one whose placeholder cannot
-	// be an emoji. Neither converts to an entity; ValidateMarkdown
-	// reports them.
+	// be an emoji. kindCustomEmojiInLink marks a link around a custom
+	// emoji. None converts to an entity; ValidateMarkdown reports them.
 	kindCustomEmojiBadID  = "custom_emoji_bad_id"
 	kindCustomEmojiBadAlt = "custom_emoji_bad_alt"
+	kindCustomEmojiInLink = "custom_emoji_in_link"
 )
 
 // tryCustomEmoji attempts to parse `![alt](tg://emoji?id=<id>)` at
@@ -232,29 +341,17 @@ func tryCustomEmoji(
 		return false, pos
 	}
 
-	altStart := pos + len(customEmojiOpen)
-
-	closeBracket := strings.Index(text[altStart:], "](")
-	if closeBracket == -1 {
+	link, ok := parseBracketLink(text, pos+len("!"))
+	if !ok || link.holdsEmoji {
 		return false, pos
 	}
 
-	closeBracket += altStart
-	targetStart := closeBracket + len("](")
-
-	closeParen := strings.IndexByte(text[targetStart:], ')')
-	if closeParen == -1 {
-		return false, pos
-	}
-
-	closeParen += targetStart
-
-	documentID, isEmoji := strings.CutPrefix(text[targetStart:closeParen], customEmojiURLPrefix)
+	documentID, isEmoji := strings.CutPrefix(link.target, customEmojiURLPrefix)
 	if !isEmoji {
 		return false, pos
 	}
 
-	alt := text[altStart:closeBracket]
+	alt := link.text
 	if alt == "" {
 		alt = defaultCustomEmojiAlt
 	}
@@ -267,7 +364,7 @@ func tryCustomEmoji(
 		kind: customEmojiKind(alt, documentID), extra: documentID,
 	})
 
-	return true, closeParen + 1
+	return true, link.end
 }
 
 // customEmojiKind decides what a parsed custom emoji becomes: the entity,

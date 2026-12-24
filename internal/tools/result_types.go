@@ -241,6 +241,8 @@ type StickerItem struct {
 	ID    string `json:"id"              jsonschema:"Document ID: stickerFileId of a sticker, or the id a custom emoji is written with"`
 	Emoji string `json:"emoji,omitempty"`
 	Free  *bool  `json:"free,omitempty"  jsonschema:"Custom emoji only: Telegram's flag that non-Premium users can send it"`
+
+	PackName string `json:"packName,omitempty" jsonschema:"Short name of its pack, only when Telegram's reply names the pack by it"`
 }
 
 // PhotoItem is a structured photo entry for JSON results.
@@ -400,6 +402,8 @@ func stickersToItems(stickers []telegram.Sticker) []StickerItem {
 			ID:    strconv.FormatInt(stickers[idx].FileID, 10),
 			Emoji: stickers[idx].Emoji,
 			Free:  stickers[idx].Free,
+
+			PackName: stickers[idx].PackName,
 		}
 	}
 

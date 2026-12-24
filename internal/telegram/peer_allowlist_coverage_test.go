@@ -100,6 +100,7 @@ var allowlistPassThrough = map[string]string{
 	"SearchStickerSets":       stickerCatalog,
 	"ListStickerSets":         stickerSetList,
 	"SearchCustomEmoji":       stickerCatalog,
+	"GetCustomEmoji":          stickerCatalog,
 	"GetStickerSet":           stickerCatalog,
 	"SendSticker":             viaResolvePeer,
 	"SetDraft":                viaResolvePeer,

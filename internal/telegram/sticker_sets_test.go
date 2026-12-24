@@ -8,6 +8,7 @@ import (
 	"github.com/cockroachdb/errors"
 	"github.com/gotd/td/bin"
 	"github.com/gotd/td/tg"
+	"github.com/gotd/td/tgerr"
 )
 
 func TestSearchStickerSets_AsksTheMethodOfTheKind(t *testing.T) {
@@ -190,5 +191,89 @@ func TestSearchStickerSets_RefusesAReplyWithoutSets(t *testing.T) {
 		if !errors.Is(err, errStickersNotModified) {
 			t.Errorf("%s: sets = %v, error = %v, want errStickersNotModified", kind, sets, err)
 		}
+	}
+}
+
+// A pack referred to by ID and access hash has no name to report, and the ID
+// must not take its place.
+func TestGetCustomEmoji_NamesThePackOnlyFromAShortName(t *testing.T) {
+	var sent []int64
+
+	emoji := func(id int64, set tg.InputStickerSetClass) tg.DocumentClass {
+		return &tg.Document{ID: id, Attributes: []tg.DocumentAttributeClass{
+			&tg.DocumentAttributeCustomEmoji{Alt: "🤖", Free: true, Stickerset: set},
+		}}
+	}
+
+	invoker := &scriptedInvoker{reply: func(_ int, input bin.Encoder) (bin.Encoder, error) {
+		req, ok := input.(*tg.MessagesGetCustomEmojiDocumentsRequest)
+		if !ok {
+			return nil, errUnexpectedRequest
+		}
+
+		sent = req.DocumentID
+
+		return &tg.DocumentClassVector{Elems: []tg.DocumentClass{
+			emoji(stickerDocID, &tg.InputStickerSetID{ID: 7, AccessHash: 8}),
+			emoji(2, &tg.InputStickerSetShortName{ShortName: "mascot"}),
+			&tg.DocumentEmpty{ID: 3},
+		}}, nil
+	}}
+
+	got, err := newWrapperWithInvoker(invoker).GetCustomEmoji(t.Context(), []int64{stickerDocID, 2, 3})
+	if err != nil {
+		t.Fatalf("GetCustomEmoji: %v", err)
+	}
+
+	if !slices.Equal(sent, []int64{stickerDocID, 2, 3}) {
+		t.Errorf("sent ids = %v", sent)
+	}
+
+	want := []Sticker{
+		{ID: stickerDocID, FileID: stickerDocID, Emoji: "🤖", Free: new(true)},
+		{ID: 2, FileID: 2, Emoji: "🤖", Free: new(true), PackName: "mascot"},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("custom emoji = %+v, want %+v", got, want)
+	}
+}
+
+func TestGetCustomEmoji_LeavesOutAnOrdinarySticker(t *testing.T) {
+	invoker := &scriptedInvoker{reply: func(int, bin.Encoder) (bin.Encoder, error) {
+		return &tg.DocumentClassVector{Elems: []tg.DocumentClass{
+			&tg.Document{ID: 1, Attributes: []tg.DocumentAttributeClass{
+				&tg.DocumentAttributeSticker{Alt: "🤖", Stickerset: &tg.InputStickerSetEmpty{}},
+			}},
+			&tg.Document{ID: 2, Attributes: []tg.DocumentAttributeClass{
+				&tg.DocumentAttributeCustomEmoji{Alt: "👾", Stickerset: &tg.InputStickerSetEmpty{}},
+			}},
+		}}, nil
+	}}
+
+	got, err := newWrapperWithInvoker(invoker).GetCustomEmoji(t.Context(), []int64{1, 2})
+	if err != nil {
+		t.Fatalf("GetCustomEmoji: %v", err)
+	}
+
+	if want := []Sticker{{ID: 2, FileID: 2, Emoji: "👾", Free: new(false)}}; !reflect.DeepEqual(got, want) {
+		t.Errorf("custom emoji = %+v, want %+v", got, want)
+	}
+}
+
+// A lost error would read as a search or a lookup that found nothing.
+func TestCustomEmoji_ReportsATelegramFailure(t *testing.T) {
+	invoker := &scriptedInvoker{reply: func(int, bin.Encoder) (bin.Encoder, error) {
+		return nil, tgerr.New(420, "FLOOD_WAIT_30")
+	}}
+	wrapper := newWrapperWithInvoker(invoker)
+
+	page, err := wrapper.SearchCustomEmoji(t.Context(), CustomEmojiSearch{Query: "robot"})
+	if _, flood := tgerr.AsFloodWait(err); !flood {
+		t.Errorf("search: page = %+v, error = %v, want the FLOOD_WAIT", page, err)
+	}
+
+	found, err := wrapper.GetCustomEmoji(t.Context(), []int64{stickerDocID})
+	if _, flood := tgerr.AsFloodWait(err); !flood {
+		t.Errorf("lookup: found = %+v, error = %v, want the FLOOD_WAIT", found, err)
 	}
 }

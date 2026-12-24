@@ -1,6 +1,10 @@
 package telegram
 
-import "github.com/gotd/td/tg"
+import (
+	"strconv"
+
+	"github.com/gotd/td/tg"
+)
 
 // Entity type labels. These match Bot API naming so LLMs trained on
 // Telegram documentation can reason about them directly.
@@ -172,7 +176,7 @@ func extraEntityFromTG(ent tg.MessageEntityClass) (Entity, bool) {
 	case *tg.MessageEntityCustomEmoji:
 		return Entity{
 			Type: EntityTypeCustomEmoji, Offset: typed.Offset, Length: typed.Length,
-			CustomEmojiID: typed.DocumentID,
+			CustomEmojiID: strconv.FormatInt(typed.DocumentID, 10),
 		}, true
 	default:
 		return Entity{}, false

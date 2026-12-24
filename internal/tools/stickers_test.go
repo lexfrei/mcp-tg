@@ -3,12 +3,15 @@ package tools
 import (
 	"context"
 	"encoding/json"
+	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/cockroachdb/errors"
 	"github.com/google/jsonschema-go/jsonschema"
+	"github.com/gotd/td/tgerr"
 	"github.com/lexfrei/mcp-tg/v2/internal/telegram"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -216,5 +219,85 @@ func TestCustomEmojiSearch_AcceptsAFullPage(t *testing.T) {
 
 	if mock.lastEmojiSearch.Limit != 100 {
 		t.Errorf("limit = %d, want 100", mock.lastEmojiSearch.Limit)
+	}
+}
+
+func TestCustomEmojiGet_ReportsWhatWasNotFound(t *testing.T) {
+	mock := &mockClient{customEmoji: []telegram.Sticker{
+		{FileID: customEmojiID, Emoji: "🤖", Free: new(false), PackName: "mascot"},
+	}}
+
+	_, result, err := NewCustomEmojiGetHandler(mock)(context.Background(), nil,
+		CustomEmojiGetParams{IDs: []string{"5181593617004757506", "7", "7"}})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if !slices.Equal(mock.lastEmojiIDs, []int64{customEmojiID, 7}) {
+		t.Errorf("looked up %v, want each id once", mock.lastEmojiIDs)
+	}
+
+	if result.Count != 1 || result.CustomEmoji[0].ID != "5181593617004757506" || result.CustomEmoji[0].PackName != "mascot" {
+		t.Errorf("custom emoji = %+v", result.CustomEmoji)
+	}
+
+	if !slices.Equal(result.NotFound, []string{"7"}) {
+		t.Errorf("not found = %v, want [7]", result.NotFound)
+	}
+
+	if want := "  fileID:5181593617004757506 (emoji: 🤖, pack: mascot)\nNot found: 7\n"; result.Output != want {
+		t.Errorf("output = %q, want %q", result.Output, want)
+	}
+}
+
+func TestCustomEmojiGet_ValidatesBeforeTheRequest(t *testing.T) {
+	for name, tc := range map[string]struct {
+		ids  []string
+		want error
+	}{
+		"no ids":       {nil, ErrCustomEmojiIDsRequired},
+		"too many ids": {slices.Repeat([]string{"1"}, 201), ErrTooManyCustomEmojiIDs},
+		"not a number": {[]string{"1", "robot"}, ErrInvalidCustomEmojiID},
+		"zero":         {[]string{"0"}, ErrInvalidCustomEmojiID},
+		"negative":     {[]string{"-1"}, ErrInvalidCustomEmojiID},
+	} {
+		mock := &mockClient{}
+
+		_, _, err := NewCustomEmojiGetHandler(mock)(context.Background(), nil, CustomEmojiGetParams{IDs: tc.ids})
+		if !errors.Is(err, tc.want) || !errors.Is(err, ErrValidation) {
+			t.Errorf("%s: error = %v, want %v", name, err, tc.want)
+		}
+
+		if mock.lastEmojiIDs != nil {
+			t.Errorf("%s: the lookup was sent", name)
+		}
+	}
+}
+
+func TestCustomEmojiGet_AcceptsAFullRequest(t *testing.T) {
+	mock := &mockClient{}
+	ids := make([]string, 200)
+
+	for idx := range ids {
+		ids[idx] = strconv.Itoa(idx + 1)
+	}
+
+	_, _, err := NewCustomEmojiGetHandler(mock)(context.Background(), nil, CustomEmojiGetParams{IDs: ids})
+	if err != nil || len(mock.lastEmojiIDs) != 200 {
+		t.Errorf("looked up %d ids, error = %v, want 200 and none", len(mock.lastEmojiIDs), err)
+	}
+}
+
+func TestCustomEmoji_ReportsATelegramFailure(t *testing.T) {
+	mock := &mockClient{err: tgerr.New(420, "FLOOD_WAIT_30")}
+
+	call, page, err := NewCustomEmojiSearchHandler(mock)(context.Background(), nil, CustomEmojiSearchParams{Query: "robot"})
+	if !errors.Is(err, ErrFloodWait) || call == nil || !call.IsError || !reflect.DeepEqual(page, CustomEmojiSearchResult{}) {
+		t.Errorf("search: result = %+v, error = %v, want ErrFloodWait and no result", page, err)
+	}
+
+	call, found, err := NewCustomEmojiGetHandler(mock)(context.Background(), nil, CustomEmojiGetParams{IDs: []string{"7"}})
+	if !errors.Is(err, ErrFloodWait) || call == nil || !call.IsError || !reflect.DeepEqual(found, CustomEmojiGetResult{}) {
+		t.Errorf("lookup: result = %+v, error = %v, want ErrFloodWait and no result", found, err)
 	}
 }

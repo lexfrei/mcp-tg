@@ -1399,6 +1399,10 @@ func convertSticker(document *tg.Document) Sticker {
 
 		if custom, ok := attr.(*tg.DocumentAttributeCustomEmoji); ok {
 			sticker.Free = &custom.Free
+
+			if pack, named := custom.Stickerset.(*tg.InputStickerSetShortName); named {
+				sticker.PackName = pack.ShortName
+			}
 		}
 	}
 

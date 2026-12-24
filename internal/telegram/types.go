@@ -131,13 +131,15 @@ type ForwardInfo struct {
 // and Length are counted in UTF-16 code units — the Telegram-native
 // convention — so callers using a UTF-8 runtime must translate.
 type Entity struct {
-	Type          string `json:"type"`
-	Offset        int    `json:"offset"`
-	Length        int    `json:"length"`
-	URL           string `json:"url,omitempty"`
-	Language      string `json:"language,omitempty"`
-	UserID        int64  `json:"userId,omitempty"`
-	CustomEmojiID int64  `json:"customEmojiId,omitempty"`
+	Type     string `json:"type"`
+	Offset   int    `json:"offset"`
+	Length   int    `json:"length"`
+	URL      string `json:"url,omitempty"`
+	Language string `json:"language,omitempty"`
+	UserID   int64  `json:"userId,omitempty"`
+	// CustomEmojiID is a decimal string: a document ID needs 63 bits, more
+	// than a client that parses JSON numbers as float64 can hold.
+	CustomEmojiID string `json:"customEmojiId,omitempty"`
 }
 
 // User represents a simplified Telegram user.
@@ -257,6 +259,9 @@ type Sticker struct {
 	// Free is Telegram's flag for a custom emoji a non-Premium account may
 	// send; nil for a sticker, which has no such flag.
 	Free *bool `json:"free,omitempty"`
+	// PackName is the pack's short name, when the document refers to its
+	// pack by one.
+	PackName string `json:"packName,omitempty"`
 }
 
 // Photo represents a user or chat photo.

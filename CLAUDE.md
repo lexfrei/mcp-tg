@@ -2,7 +2,7 @@
 
 ## What is this
 
-MCP server for Telegram Client API (MTProto, not Bot API). Uses gotd/td for protocol, exposes 115 tools + resources + prompts via MCP.
+MCP server for Telegram Client API (MTProto, not Bot API). Uses gotd/td for protocol, exposes 116 tools + resources + prompts via MCP.
 
 ## Build & Test
 
@@ -100,7 +100,7 @@ internal/telegram/           Telegram abstraction layer
   group_admin.go             Bans, invite preview/join, supergroup upgrade, forum toggle, topic delete, admin log, chat photo removal, public username
   subscriptions.go           SubscriptionBroker: routes new-message updates to watching resource URIs (ResourceUpdater sink) and wakes tg_messages_wait listeners
   peer_allowlist.go          PeerAllowlist: Client decorator enforcing TELEGRAM_ALLOWED_PEERS
-internal/tools/              MCP tool handlers (115 tools)
+internal/tools/              MCP tool handlers (116 tools)
   annotations.go             Tool annotation helpers (readOnly, idempotent, write, destructive)
   errors.go                  Error sentinels
   helpers.go                 Shared helpers (deref, FormatPeer, formatPeerRef, formatUserName, peerLabel)
@@ -142,7 +142,7 @@ internal/testutil/           NoopClient for registration tests
 
 ### Tool annotations
 
-- `readOnlyAnnotations()` — tools that only read data (49 tools)
+- `readOnlyAnnotations()` — tools that only read data (50 tools)
 - `idempotentAnnotations()` — tools that modify state but are safe to retry (34 tools)
 - `writeAnnotations()` — tools that create new entities, not idempotent (17 tools)
 - `destructiveAnnotations()` — tools that delete/remove things (15 tools)
@@ -358,7 +358,7 @@ The five read tools (`messages_list`, `messages_get`, `messages_context`, `messa
 
 ### Message entities (formatting on read)
 
-`MessageItem` carries an optional `entities` array with the message's formatting spans as read from MTProto `Message.Entities`. Each entry has `type` (Bot API naming: `bold`, `italic`, `code`, `pre`, `text_url`, `url`, `mention`, `hashtag`, etc.), `offset` and `length` in UTF-16 code units, plus optional `url`/`language`/`userId` for types that carry metadata. Plain messages omit the field entirely.
+`MessageItem` carries an optional `entities` array with the message's formatting spans as read from MTProto `Message.Entities`. Each entry has `type` (Bot API naming: `bold`, `italic`, `code`, `pre`, `text_url`, `url`, `mention`, `hashtag`, etc.), `offset` and `length` in UTF-16 code units, plus optional `url`/`language`/`userId`/`customEmojiId` for types that carry metadata. `customEmojiId` is a decimal string, since a document ID needs 63 bits and a `float64` mantissa holds 53; `userId` fits and stays a number. Plain messages omit the field entirely.
 
 ### Parse mode (formatting on write)
 
@@ -429,6 +429,8 @@ Also verified: a channel that is the chat default reacts as itself, and `message
 ### Finding sticker sets and custom emoji (`sticker_sets.go`)
 
 Telegram keeps stickers and custom emoji apart by METHOD: each listing and each set search exists twice. `StickerKind` picks the method and is the `type` parameter of the tools. `SearchCustomEmoji` is the exception, one `messages.searchStickers` with the `emojis` flag; `messages.searchCustomEmoji` was not used because it returns bare ids, so the emoji and the `free` flag would cost a second request. The listings and the searches send hash 0, so a "not modified" answer is an error rather than an empty list. `PeerAllowlist` passes these methods through because a sticker set is not a peer, and the tools do not surface `StickerSet.ID`: third-party tools read the owner's user ID out of its upper 32 bits (Telegram documents no such thing), and that would name a person the caller never asked about.
+
+`GetCustomEmoji` (`messages.getCustomEmojiDocuments`) looks up ids a message or a reaction already carries. `packName` is set only when `documentAttributeCustomEmoji.stickerset` is an `inputStickerSetShortName`. An `inputStickerSetID` would take a `messages.getStickerSet` per pack to name, which is deliberately not sent, and its ID is the set ID that stays out of the results. Which of the two Telegram returns was NOT observed.
 
 ### Telegram protocol details
 

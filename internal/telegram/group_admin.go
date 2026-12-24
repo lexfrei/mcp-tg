@@ -138,7 +138,7 @@ func (w *Wrapper) JoinByInvite(ctx context.Context, link string) (*PeerInfo, err
 
 	chat, found := firstChat(joined.Updates)
 	if !found {
-		return nil, errors.Wrap(ErrNoChatInReply, "the join succeeded; find the chat with tg_dialogs_list")
+		return nil, errors.Wrap(ErrNoChatInReply, "the join succeeded; find the chat in the dialog list")
 	}
 
 	return chat, nil
@@ -160,7 +160,7 @@ func (w *Wrapper) UpgradeToSupergroup(ctx context.Context, peer InputPeer) (*Pee
 	// does not name it must say so rather than report an empty success.
 	channel, found := migratedChannel(updates, peer.ID)
 	if !found {
-		return nil, errors.Wrap(ErrNoChatInReply, "the group was upgraded; find the new supergroup with tg_dialogs_list")
+		return nil, errors.Wrap(ErrNoChatInReply, "the group was upgraded; find the new supergroup in the dialog list")
 	}
 
 	w.cache.Store(channel.Peer)

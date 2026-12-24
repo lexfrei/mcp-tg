@@ -63,7 +63,7 @@ func sendAsSetOutput(ref string) string {
 // ChatsSetSendAsTool returns the MCP tool definition for tg_chats_set_send_as.
 func ChatsSetSendAsTool() *mcp.Tool {
 	return &mcp.Tool{
-		Name: toolSetSendAs,
+		Name: "tg_chats_set_send_as",
 		Description: "Set the identity this account posts under by default in a supergroup. " +
 			"Every later send that omits sendAs uses it, as do reactions and poll votes, " +
 			"which cannot name an identity per call. " +

@@ -103,6 +103,9 @@ func AddTool[In, Out any](
 		if len(fields) > 0 {
 			registry.BoolFields[tool.Name] = fields
 		}
+
+		addDefinitionHints[In](registry, tool)
+		handler = hinted(registry, handler)
 	}
 
 	if gate != nil && tool.Name != ServerVersionToolName {

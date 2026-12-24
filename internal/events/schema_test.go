@@ -1,12 +1,12 @@
 package events
 
 import (
-	"context"
 	"encoding/json"
 	"os"
 	"testing"
 
 	"github.com/google/jsonschema-go/jsonschema"
+	"github.com/lexfrei/mcp-tg/v2/internal/tools"
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 )
 
@@ -61,7 +61,7 @@ func onTheWire(t *testing.T, value any) any {
 }
 
 func TestListResult_MatchesTheSpecSchema(t *testing.T) {
-	result, err := list(context.Background(), nil, nil)
+	result, err := list(tools.NewRegistry(tools.ToolPolicy{}), nil)
 	if err != nil {
 		t.Fatalf("list: %v", err)
 	}
@@ -85,7 +85,7 @@ func TestPollResult_MatchesTheSpecSchema(t *testing.T) {
 }
 
 func TestPollData_ConformsToThePayloadSchema(t *testing.T) {
-	schema, err := payloadSchema().Resolve(nil)
+	schema, err := payloadSchema(tools.NewRegistry(tools.ToolPolicy{})).Resolve(nil)
 	if err != nil {
 		t.Fatalf("resolve: %v", err)
 	}
@@ -102,6 +102,6 @@ func TestPollData_ConformsToThePayloadSchema(t *testing.T) {
 }
 
 func TestList_RejectsACursor(t *testing.T) {
-	_, err := list(context.Background(), nil, &ListParams{Cursor: "next"})
+	_, err := list(tools.NewRegistry(tools.ToolPolicy{}), &ListParams{Cursor: "next"})
 	checkCode(t, err, jsonrpc.CodeInvalidParams)
 }

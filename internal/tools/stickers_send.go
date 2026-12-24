@@ -17,8 +17,8 @@ import (
 // number form silently corrupted.
 type StickersSendParams struct {
 	Peer          string  `json:"peer"             jsonschema:"@username, t.me/ link, or numeric ID"`
-	StickerFileID string  `json:"stickerFileId"    jsonschema:"Sticker file ID as a decimal string, from tg_stickers_get_set"`
-	SendAs        *string `json:"sendAs,omitempty" jsonschema:"Post as this channel; see tg_chats_get_send_as. Omit for the chat default"`
+	StickerFileID string  `json:"stickerFileId"    jsonschema:"Sticker file ID as a decimal string, from the sticker set listing"`
+	SendAs        *string `json:"sendAs,omitempty" jsonschema:"Post as this channel, from the send-as list. Omit for the chat default"`
 }
 
 // StickersSendResult is the output of the tg_stickers_send tool.
@@ -92,7 +92,7 @@ func parseStickerFileID(fileID string) (int64, error) {
 func StickersSendTool() *mcp.Tool {
 	return &mcp.Tool{
 		Name: "tg_stickers_send",
-		Description: "Send a sticker to a Telegram chat. Call tg_stickers_get_set for the sticker's set first: " +
+		Description: "Send a sticker to a Telegram chat. Read the sticker's set first: " +
 			"a sticker is addressed by an id plus an access hash and a file reference, and only the set carries those.",
 		Annotations: writeAnnotations(),
 	}

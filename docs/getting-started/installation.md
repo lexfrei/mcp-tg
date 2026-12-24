@@ -95,12 +95,14 @@ Packages are built for `amd64` and `arm64`. The repository is [lexfrei/apt](http
 ## Container
 
 ```bash
-docker run --rm -i \
+docker run --pull always --rm -i \
   -e TELEGRAM_APP_ID=12345 \
   -e TELEGRAM_APP_HASH=your_app_hash \
   -v ~/.mcp-tg:/home/nobody/.mcp-tg \
   ghcr.io/lexfrei/mcp-tg:latest
 ```
+
+`--pull always` asks the registry for the current `latest` on every start; without it Docker keeps running whatever it cached the first time. The price is that the command fails when the registry cannot be reached, even with the image cached, so drop the flag to start offline. To see which build is answering, call `tg_server_version`.
 
 A container has no OS keychain, so the image defaults to the plaintext file backend and reads the session from the mounted volume — the one `mcp-tg login` wrote there (see [Logging in](authentication.md#logging-in)).
 
@@ -119,7 +121,7 @@ export TELEGRAM_APP_HASH=your_app_hash
 The Homebrew paths above already register the server. For the container image, register the same `docker run` command over stdio:
 
 ```bash
-claude mcp add mcp-tg -- docker run --rm -i \
+claude mcp add mcp-tg -- docker run --pull always --rm -i \
   -e TELEGRAM_APP_ID \
   -e TELEGRAM_APP_HASH \
   -v ~/.mcp-tg:/home/nobody/.mcp-tg \

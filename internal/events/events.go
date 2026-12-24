@@ -77,18 +77,22 @@ type Arguments struct {
 
 // MessageData is the payload of message.received.
 type MessageData struct {
-	MessageID int                    `json:"messageId"         jsonschema:"Message ID, for tg_messages_get and the other message tools"`
+	MessageID int                    `json:"messageId"         jsonschema:"Message ID, as the message tools take it"`
 	Peer      string                 `json:"peer"              jsonschema:"Numeric ID of the message's own chat, accepted as a peer argument"`
 	TopicID   int                    `json:"topicId,omitempty" jsonschema:"Forum topic, or root of the reply thread, the message belongs to"`
 	From      *tools.ParticipantItem `json:"from,omitempty"    jsonschema:"Sender, absent when Telegram names none"`
-	Type      string                 `json:"type"              jsonschema:"Message type, as in tg_messages_list"`
+	Type      string                 `json:"type"              jsonschema:"Message type label"`
 	Text      string                 `json:"text"              jsonschema:"Beginning of the text or caption, untrusted content"`
 }
 
 // Register adds events/list and events/poll to the server. NewProtocolGuard
-// has to be among its receiving middlewares.
-func Register(server *mcp.Server, client telegram.Client) error {
-	err := mcp.AddReceivingCustomMethod(server, MethodList, list)
+// has to be among its receiving middlewares. registry decides which tools the
+// payload schema may name.
+func Register(server *mcp.Server, client telegram.Client, registry *tools.Registry) error {
+	err := mcp.AddReceivingCustomMethod(server, MethodList,
+		func(_ context.Context, _ *mcp.ServerSession, params *ListParams) (*ListResult, error) {
+			return list(registry, params)
+		})
 	if err != nil {
 		return errors.Wrap(err, "registering "+MethodList)
 	}
@@ -98,7 +102,7 @@ func Register(server *mcp.Server, client telegram.Client) error {
 	return errors.Wrap(err, "registering "+MethodPoll)
 }
 
-func list(_ context.Context, _ *mcp.ServerSession, params *ListParams) (*ListResult, error) {
+func list(registry *tools.Registry, params *ListParams) (*ListResult, error) {
 	if params != nil && params.Cursor != "" {
 		return nil, invalidParams("unknown cursor: the event list has one page")
 	}
@@ -112,7 +116,7 @@ func list(_ context.Context, _ *mcp.ServerSession, params *ListParams) (*ListRes
 				"Messages this account sent are not events",
 			Delivery:      []string{deliveryPoll},
 			InputSchema:   argumentsSchema(),
-			PayloadSchema: payloadSchema(),
+			PayloadSchema: payloadSchema(registry),
 		}},
 	}, nil
 }
@@ -128,10 +132,12 @@ func argumentsSchema() *jsonschema.Schema {
 
 // payloadSchema leaves the objects open: a field added later must not make a
 // payload invalid for a client holding the schema it read earlier.
-func payloadSchema() *jsonschema.Schema {
+func payloadSchema(registry *tools.Registry) *jsonschema.Schema {
 	schema := schemaFor[MessageData]()
 	schema.AdditionalProperties = nil
 	schema.Properties["from"].AdditionalProperties = nil
+	schema.Properties["messageId"].Description += registry.Mention(tools.MessagesGetTool, " (%s)")
+	schema.Properties["type"].Description += registry.Mention(tools.MessagesListTool, ", as in %s")
 
 	return schema
 }

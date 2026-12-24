@@ -2,10 +2,10 @@
 
 ## Peer Identifier Format
 
-Every tool that surfaces a peer (sender, forward author, reply target, dialog, group/channel info, contact, user, reaction) uses the **same kind labels and names in both text output and JSON**:
+Every tool that surfaces a peer (sender, forward author, reply target, dialog, group/channel info, contact, user, reaction) uses the **same names and, in text output, the same kind labels**. The JSON shape differs by field:
 
 - Text form: `Display Name [@username]` / `[user:N]` / `[channel:-100N]` / `[group:-N]` / `[hidden]` / `[unknown:N]`
-- JSON form: every peer-bearing entry carries `{id, type, name, username}` where `type` is one of `"user"` / `"channel"` / `"group"` / `"unknown"`
+- JSON form: depends on the field, see [JSON shapes](#json-shapes)
 
 The `"group"` label covers only legacy basic groups (MTProto `PeerChat`). Supergroups and broadcast channels both label as `"channel"` because gotd represents both as `PeerChannel`. The number in a text label is the bot-API ID that a `peer` argument takes, so it can be passed back unchanged; a bare positive number would name a user. JSON `id` fields keep the raw ID next to their `type` instead: basic group 42 prints as `[group:-42]` and appears in JSON as `participants[].type="group"` + `id=42`, and channel 1234567890 prints as `[channel:-1001234567890]` against `type="channel"` + `id=1234567890`.
 
@@ -17,6 +17,23 @@ This applies uniformly across:
 - `tg_groups_info` / `tg_groups_list` / `tg_groups_members_list` / `tg_chats_get_admins` — group/channel titles, member display names
 - `tg_messages_get_reactions` — reactor display name + @handle
 - `tg://chat/{peer}/messages` resource — same multi-line block format as `tg_messages_*`
+
+## JSON Shapes
+
+| Where | Shape | `type` |
+| --- | --- | --- |
+| the sender in `messages[]` | `{fromId, fromType, fromName, fromUsername}` | a kind label |
+| `participants[]`, and `chats[]` of `tg_users_get_common_chats` | `{id, type, name, username}` | a kind label |
+| `identities[]` of `tg_chats_get_send_as`, `defaultSendAs` of `tg_groups_info` | `{id, type, name, username, peer, premiumRequired}`, `peer` being the bot-API ID as a string | a kind label |
+| `dialogs[]` of `tg_dialogs_list` and `tg_dialogs_search`, `groups[]` of `tg_groups_list` | `{peer, title, username, type}` plus the listing's counters and flags, `peer` being the bot-API ID as a string | a kind label |
+| `messages[].peerId`, `replyTo.fromPeerId`, `forward.from.peer`, `drafts[].peer`, `peer` of `tg_groups_invite_check`, and the `peer` inside a [service message](messages.md#service-messages)'s `users[]`, `inviter`, `chat` and `autoSettingFrom` | `{type, id, accessHash}` | an integer: `0` user, `1` basic group, `2` channel or supergroup |
+| `chats[]` of `tg_chats_search_public`, `chat` of `tg_groups_join_invite`, `supergroup` of `tg_groups_upgrade` | `{peer, title, username, about, type}`, `peer` being the object above | `"user"`, `"bot"`, `"chat"` (basic group), `"supergroup"` or `"channel"` |
+| `users[]` of member and contact listings, `admins[]` of `tg_chats_get_admins` | `{id, firstName, lastName, username}` | none |
+| `peers`, `pinnedPeers` and `excludePeers` in `folders[]` of `tg_folders_list` | arrays of bot-API IDs as strings | none |
+| `reactions[]` of `tg_messages_get_reactions` | `{userId, type, name, username, emoji}` | a kind label |
+| `statuses[]` of `tg_contacts_get_statuses`, `users[]` of `tg_messages_get_read_by`, `imported[]` of `tg_contacts_import`, `events[]` of `tg_groups_admin_log` | a `userId` among the fields of the entry | none |
+
+Other results carry a bare ID with no type, such as `adminId` on an invite link or `allowUsers` of `tg_privacy_get`. The kind labels are `"user"`, `"group"`, `"channel"` and `"unknown"`. In these shapes an empty optional field is left out. Tools about a single user or chat, such as `tg_users_get` and `tg_dialogs_get_info`, put its fields at the top level of the result.
 
 ## Peer Resolution
 

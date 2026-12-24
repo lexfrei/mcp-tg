@@ -109,6 +109,17 @@ Both filters combine with `topicId`, `type`, the dates and `includeService`, and
 
 The tool reads the history and picks the matches out itself, as it does for `type`. `limit` counts matches, while `total` still counts the whole history. One call scans about 5000 messages at most, so in a chat with few matches a result can be short or empty while `hasMore` is `true`; [continue with `nextOffsetId`](search.md#history-pagination).
 
+### Following a Reply Chain
+
+`tg_messages_list` with `replyChain: <messageId>` returns that message, the message it answers, and so on up to the first one that answers nothing, newest first. Each message costs one request, so a chain is 20 messages deep by default and 50 at most; `limit` sets the depth, and one from 51 to 1000 still reads 50.
+
+- `hasMore: true` means the depth stopped the chain. To go on, pass the `replyTo.messageId` of the last message as the next `replyChain`. If that message was deleted, the next call fails with "message not found", and the chain is complete.
+- `hasMore: false` while the last message still has `replyTo` means its parent cannot be read: it was deleted or is in another chat.
+- [Service messages](#service-messages) in the chain are always returned.
+- `topicId`, `type`, `onlyReplies`, `repliesTo`, `offsetId`, `fromDate` and `toDate` select from the history, so a call that combines one of them with `replyChain` is rejected.
+
+Message IDs are numbered per chat. To follow a chain of comments under a channel post, pass the discussion group as `peer`, not the channel.
+
 ### Resolving Parent Messages
 
 `tg_messages_list`, `tg_messages_get`, `tg_messages_context` and `tg_messages_search` accept an optional `resolveReplies` (default `false`). With it on, every reply whose parent is reachable gains a `replyToMessage` object alongside `replyTo`.

@@ -20,6 +20,7 @@ type MessagesListParams struct {
 	Type           string `json:"type,omitempty"           jsonschema:"Optional message type filter"`
 	OnlyReplies    *bool  `json:"onlyReplies,omitempty"    jsonschema:"Only messages that carry replyTo (default false)"`
 	RepliesTo      *int   `json:"repliesTo,omitempty"      jsonschema:"Only direct replies to this message ID"`
+	ReplyChain     *int   `json:"replyChain,omitempty"     jsonschema:"Read this message and the chain it answers (limit: default 20, max 50)"`
 	IncludeService *bool  `json:"includeService,omitempty" jsonschema:"Also return service messages: joins, pins, calls... (default false)"`
 	Format         string `json:"format,omitempty"         jsonschema:"Output shape: full (default), json (messages only), text (output only)"`
 	ResolveReplies *bool  `json:"resolveReplies,omitempty" jsonschema:"Fetch reply parent text (default false; one call per 200 unseen)"`
@@ -100,17 +101,21 @@ func validateMessagesListParams(params *MessagesListParams) error {
 		return ErrNegativeTopicID
 	}
 
-	if deref(params.RepliesTo) < 0 {
+	if deref(params.RepliesTo) < 0 || deref(params.ReplyChain) < 0 {
 		return ErrNegativeReplyTarget
 	}
 
-	return nil
+	return validateReplyChain(params)
 }
 
 func fetchMessages(
 	ctx context.Context, client telegram.Client,
 	peer telegram.InputPeer, params *MessagesListParams,
 ) (MessagesListResult, []telegram.Message, error) {
+	if deref(params.ReplyChain) != 0 {
+		return fetchReplyChain(ctx, client, peer, params)
+	}
+
 	if params.filtersHistory() {
 		return fetchFilteredMessages(ctx, client, peer, params)
 	}
@@ -422,7 +427,7 @@ func nextHistoryOffsetID(msgs []telegram.Message) int {
 func MessagesListTool() *mcp.Tool {
 	return &mcp.Tool{
 		Name:        "tg_messages_list",
-		Description: "List messages in a Telegram chat",
+		Description: "List messages in a Telegram chat, only the replies among them, or the reply chain above one message",
 		InputSchema: inputSchemaWithEnum[MessagesListParams]("format", formatEnum()),
 		Annotations: readOnlyAnnotations(),
 	}

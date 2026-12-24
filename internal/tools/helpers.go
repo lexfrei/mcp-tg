@@ -260,7 +260,8 @@ type dialogResultClient interface {
 
 // getDialogs uses the decorator's paging signal when it has one: a filtered
 // page can be short while the source continues, and only the decorator knows
-// whether the scan stopped at the source's end or at its cap.
+// whether the scan stopped at the source's end or at its cap. A client without
+// GetDialogsResult can report HasMore with no cursor to continue from.
 //
 //nolint:wrapcheck // the handlers add the tool context.
 func getDialogs(

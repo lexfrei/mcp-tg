@@ -3012,8 +3012,7 @@ type dialogOffset struct {
 	pinned bool
 }
 
-// advancesFrom reports whether next is a place in the list to page from, and
-// another one than cursor.
+// advancesFrom reports whether next can be paged from and differs from cursor.
 func (next dialogOffset) advancesFrom(cursor dialogOffset) bool {
 	if next.date == 0 || next.pinned {
 		return false

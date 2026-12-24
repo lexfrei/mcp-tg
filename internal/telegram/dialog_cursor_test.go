@@ -303,6 +303,17 @@ func TestContinueAfter_NamesAPinnedDialogByPeerAlone(t *testing.T) {
 	}
 }
 
+// Basic groups have no access hash by design, so its absence does not keep one
+// from marking a place.
+func TestContinueAfter_NamesABasicGroupWithoutAnAccessHash(t *testing.T) {
+	peer := InputPeer{Type: PeerChat, ID: 1}
+
+	next := continueAfter(DialogOpts{Limit: 1}, []Dialog{{Peer: peer, TopMessageID: 5, LastMessageDate: 9}})
+	if next == nil || next.OffsetDate != 9 || next.OffsetID != 5 || next.OffsetPeer == nil || *next.OffsetPeer != peer {
+		t.Errorf("next = %+v, want the date, the message and the group", next)
+	}
+}
+
 // The archive's folder row takes a place on the page but is no dialog, so a
 // page of one must read past it.
 func TestWrapper_DialogPagesReadPastTheFolderRow(t *testing.T) {

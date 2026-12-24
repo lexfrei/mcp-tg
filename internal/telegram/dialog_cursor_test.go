@@ -142,8 +142,9 @@ func TestWarmFolder_ReachesPastAPageOfPinnedDialogs(t *testing.T) {
 	}
 }
 
-// A dialog without a top message has no date, and a request from date zero is
-// the first page again. The scan goes on from a dated dialog before it.
+// A dialog without a top message has no date, and the fake server answers a
+// request from date zero with the first page. The scan goes on from a dated
+// dialog before it.
 func TestWarmFolder_ReachesPastUndatedDialogs(t *testing.T) {
 	for name, server := range map[string]*dialogServer{
 		"at the page boundary":        {total: 250, undated: undatedDialogs(99, 100)},

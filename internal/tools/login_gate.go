@@ -227,13 +227,30 @@ func elicitParams(prompt *telegram.Prompt) *mcp.ElicitParams {
 	}
 }
 
-// loginErr passes the flow's errors through as they are, since they already
-// say what went wrong, except FLOOD_WAIT: that one gets the "retry after Ns"
-// wording every other tool gives it.
-func loginErr(err error) error {
-	if _, isFlood := tgerr.AsFloodWait(err); isFlood {
-		return wrapTelegramError(err)
-	}
+// loginRetryHint holds for every step: a failed one makes the flow check the
+// session again before it asks for anything.
+const loginRetryHint = "repeat the tool call: it checks the session first and asks only if the login did not go through"
 
-	return err
+// loginErr passes the flow's errors through as they are, since they already
+// say what went wrong, except the failures every other tool call names too.
+// FLOOD_WAIT keeps the shared "retry after Ns" wording; the others need their
+// own, because the shared advice is about the tool's request and the one that
+// failed here is a login step.
+func loginErr(err error) error {
+	_, isFlood := tgerr.AsFloodWait(err)
+
+	switch {
+	case isFlood:
+		return wrapTelegramError(err)
+	case telegram.IsServerError(err):
+		//nolint:wrapcheck // Mark adds the sentinel category; Wrap supplies the readable explanation.
+		return errors.Mark(errors.Wrap(err,
+			"telegram reported an internal server error during the login; "+loginRetryHint), ErrServerError)
+	case errors.Is(err, telegram.ErrLostInFlight), errors.Is(err, context.DeadlineExceeded):
+		//nolint:wrapcheck // Mark adds the sentinel category; Wrap supplies the readable explanation.
+		return errors.Mark(errors.Wrap(err,
+			"the connection to telegram was lost during the login; "+loginRetryHint), ErrConnectionLost)
+	default:
+		return err
+	}
 }

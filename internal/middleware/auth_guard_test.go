@@ -21,7 +21,7 @@ func noopResult(_ context.Context, _ string, _ mcp.Request) (mcp.Result, error) 
 
 func TestAuthGuard_BlocksResourcesBeforeAuth(t *testing.T) {
 	authDone := make(chan struct{})
-	handler := NewAuthGuard(authDone)(noopResult)
+	handler := NewAuthGuard(authDone, nil)(noopResult)
 
 	_, err := handler(context.Background(), "resources/read", nil)
 	if !errors.Is(err, ErrNotAuthenticated) {
@@ -33,7 +33,7 @@ func TestAuthGuard_AllowsAfterAuth(t *testing.T) {
 	authDone := make(chan struct{})
 	close(authDone)
 
-	handler := NewAuthGuard(authDone)(noopResult)
+	handler := NewAuthGuard(authDone, nil)(noopResult)
 
 	_, err := handler(context.Background(), "resources/read", nil)
 	if !errors.Is(err, errNoop) {
@@ -44,7 +44,7 @@ func TestAuthGuard_AllowsAfterAuth(t *testing.T) {
 func TestAuthGuard_AllowsProtocolMethods(t *testing.T) {
 	authDone := make(chan struct{}) // never closed
 
-	handler := NewAuthGuard(authDone)(noopResult)
+	handler := NewAuthGuard(authDone, nil)(noopResult)
 
 	_, err := handler(context.Background(), "initialize", nil)
 	if !errors.Is(err, errNoop) {
@@ -59,7 +59,7 @@ func TestAuthGuard_AllowsProtocolMethods(t *testing.T) {
 func TestAuthGuard_ToolCallsPassWhilePending(t *testing.T) {
 	authDone := make(chan struct{}) // never closed
 
-	handler := NewAuthGuard(authDone)(noopResult)
+	handler := NewAuthGuard(authDone, nil)(noopResult)
 
 	for _, name := range []string{bypassToolName, nonBypassToolName} {
 		req := &mcp.CallToolRequest{
@@ -96,5 +96,30 @@ func TestRequiresAuth(t *testing.T) {
 		if got != tst.want {
 			t.Errorf("requiresAuth(%q) = %v, want %v", tst.method, got, tst.want)
 		}
+	}
+}
+
+func TestAuthGuard_WaitsForTheStartupLogin(t *testing.T) {
+	errUnreachable := errors.New("unreachable")
+
+	cases := map[string]struct {
+		startup func(authDone chan struct{}) error
+		want    error
+	}{
+		"logs in":        {startup: func(authDone chan struct{}) error { close(authDone); return nil }, want: errNoop},
+		"needs a person": {startup: func(chan struct{}) error { return nil }, want: ErrNotAuthenticated},
+		"still running":  {startup: func(chan struct{}) error { return errUnreachable }, want: errUnreachable},
+	}
+
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			authDone := make(chan struct{})
+			await := func(context.Context) error { return tc.startup(authDone) }
+
+			_, err := NewAuthGuard(authDone, await)(noopResult)(context.Background(), "resources/read", nil)
+			if !errors.Is(err, tc.want) {
+				t.Errorf("got error %v, want %v", err, tc.want)
+			}
+		})
 	}
 }

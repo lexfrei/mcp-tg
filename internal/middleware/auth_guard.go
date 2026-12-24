@@ -23,22 +23,49 @@ var ErrNotAuthenticated = errors.New(
 // that the Telegram login finished. Protocol methods (initialize, ping, etc.) are
 // always allowed through.
 //
+// awaitStartup, when not nil, is waited for before a request is refused: the
+// server answers clients while its startup login is still running, and a saved
+// session is about to be accepted.
+//
 // Tool calls are NOT held back: the login itself runs inside a tool call, so
 // blocking them here would leave no way to log in. Tools that need an account
 // go through the login gate instead, which prompts and then runs them.
-func NewAuthGuard(authDone <-chan struct{}) mcp.Middleware {
+func NewAuthGuard(authDone <-chan struct{}, awaitStartup func(context.Context) error) mcp.Middleware {
 	return func(next mcp.MethodHandler) mcp.MethodHandler {
 		return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
 			if method != methodCallTool && requiresAuth(method) {
-				select {
-				case <-authDone:
-				default:
-					return nil, ErrNotAuthenticated
+				err := awaitAuth(ctx, authDone, awaitStartup)
+				if err != nil {
+					return nil, err
 				}
 			}
 
 			return next(ctx, method, req)
 		}
+	}
+}
+
+func awaitAuth(ctx context.Context, authDone <-chan struct{}, awaitStartup func(context.Context) error) error {
+	if awaitStartup != nil && !closed(authDone) {
+		err := awaitStartup(ctx)
+		if err != nil {
+			return err
+		}
+	}
+
+	if !closed(authDone) {
+		return ErrNotAuthenticated
+	}
+
+	return nil
+}
+
+func closed(done <-chan struct{}) bool {
+	select {
+	case <-done:
+		return true
+	default:
+		return false
 	}
 }
 

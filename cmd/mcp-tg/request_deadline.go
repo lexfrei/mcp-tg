@@ -18,8 +18,8 @@ const requestTimeout = 30 * time.Second
 // back gets no deadline: the resend is exactly the duplicate it exists to
 // prevent. File parts get none either: a part can honestly take longer than
 // requestTimeout on a slow link, and a resend would restart it. Nor do login
-// steps: a resent sendCode issues a new code and voids the one the user is
-// reading, and a resent signIn or checkPassword spends a code already used.
+// steps: a resent request for a code issues a new one and voids the one the user
+// is reading, and a resent answer spends a code already used.
 func requestDeadline(input bin.Encoder) time.Duration {
 	if !safeToResend(input) {
 		return 0
@@ -32,7 +32,9 @@ func requestDeadline(input bin.Encoder) time.Duration {
 		*tg.AuthSendCodeRequest,
 		*tg.AuthResendCodeRequest,
 		*tg.AuthSignInRequest,
-		*tg.AuthCheckPasswordRequest:
+		*tg.AuthCheckPasswordRequest,
+		*tg.AccountSendVerifyEmailCodeRequest,
+		*tg.AccountVerifyEmailRequest:
 		return 0
 	default:
 		return requestTimeout

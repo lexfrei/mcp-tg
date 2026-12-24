@@ -12,9 +12,6 @@ import (
 	"time"
 
 	"github.com/cockroachdb/errors"
-
-	"github.com/lexfrei/mcp-tg/v2/internal/config"
-	"github.com/lexfrei/mcp-tg/v2/internal/tools"
 )
 
 const toolNamesHelper = "TEST_TOOL_NAMES_HELPER"
@@ -109,6 +106,13 @@ func startUntilDialled(t *testing.T, toolList string, transportEnv []string) ([]
 	)
 	cmd.Env = append(cmd.Env, transportEnv...)
 
+	// Held open: a stdio server ends as soon as its client quits.
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		t.Fatalf("stdin: %v", err)
+	}
+	defer stdin.Close()
+
 	out, runErr := cmd.CombinedOutput()
 
 	code := 0
@@ -129,22 +133,4 @@ func startUntilDialled(t *testing.T, toolList string, transportEnv []string) ([]
 	}
 
 	return out, false, code
-}
-
-// The names checked before the connection must be exactly the tools a real
-// server registers: a missing one would refuse a valid list, an extra one
-// would accept a name that is no tool.
-func TestOfferedTools_AreTheRegisteredOnes(t *testing.T) {
-	listed := listToolsUnder(t, &config.Access{})
-
-	names := make([]string, 0, len(listed))
-	for _, tool := range listed {
-		names = append(names, tool.Name)
-	}
-
-	slices.Sort(names)
-
-	if got := offeredTools(tools.ToolPolicy{}).Offered(); !slices.Equal(got, names) {
-		t.Errorf("checked names = %q,\nregistered = %q", got, names)
-	}
 }

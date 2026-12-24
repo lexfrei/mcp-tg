@@ -6,12 +6,14 @@ The server logs in on the first tool call that needs an account. Each credential
 
 1. Set `TELEGRAM_APP_ID` and `TELEGRAM_APP_HASH` (always required)
 2. Call any Telegram tool. Set `TELEGRAM_PHONE` beforehand, or answer the prompt
-3. Telegram sends a code to your device. If it sends the code to your login email instead, or asks you to set up a login email, see [Logging in](#logging-in)
+3. Telegram sends a code to your device. If it sends the code to your login email instead, or asks you to set up a login email first, the prompt says so
 4. Set `TELEGRAM_AUTH_CODE` beforehand, or answer the prompt
 5. If 2FA is enabled, set `TELEGRAM_PASSWORD` beforehand, or answer the prompt
 6. The session is saved to the OS keychain (or a file with insecure storage — see below)
 
 **Subsequent runs:** the stored session is loaded automatically, no login needed. The server checks it as soon as it starts, so nothing is asked and no client has to be connected.
+
+**When Telegram is unreachable:** a stdio server still answers its client and lists its tools. A call that needs Telegram waits up to 10 seconds for the first connection and then fails with `not connected to telegram yet`. The server keeps trying to connect, so check the network and `TELEGRAM_PROXY`, then repeat the call; there is no need to restart it.
 
 A one-time code is worth setting only when you can start the server within its lifetime. Each of `TELEGRAM_PHONE`, `TELEGRAM_AUTH_CODE` and `TELEGRAM_PASSWORD` is tried once, and a rejected value falls through to the prompt rather than being retried — so after three wrong codes you are asked for the phone again, even when the environment holds one. The headless daemon uses none of the three: it needs a session saved by `mcp-tg login`.
 
@@ -21,7 +23,7 @@ How the prompt reaches you depends on your client's MCP protocol revision, and t
 
 The recommended way to create or refresh the session is the `login` subcommand. It runs an interactive terminal login: the phone, the code, and the 2FA password are read straight from the TTY and never touch MCP, elicitation, a tool call, or any transcript. It writes the session (to the keychain by default) and exits; a server started after it reuses it.
 
-Telegram can also move an account to email login: it sends the login code to the account's login email, or first asks for a login email to be set up. `mcp-tg login` handles both. When Telegram asks for a login email, it reads the address, then the code Telegram mailed to it, and then goes on to the usual login code; when the code goes to the login email, it asks for that code and names the masked address it went to. The server's own login, whether it prompts in the client or reads `TELEGRAM_PHONE` and `TELEGRAM_AUTH_CODE`, has none of these steps yet, so an account in either state has to log in with `mcp-tg login`.
+Telegram can also move an account to email login: it sends the login code to the account's login email, or first asks for a login email to be set up. Both `mcp-tg login` and the prompts in the client handle that. When Telegram asks for a login email, you are asked for the address, then for the code Telegram mailed to it, and then for the login code, which may go to the same address; when the code goes to the login email, you are asked for that code, and the prompt names the masked address it went to. No environment variable answers the email prompts, and `TELEGRAM_AUTH_CODE` is not tried as an emailed code. The email steps follow Telegram's documentation and have not been checked with an account in that state.
 
 Stop every mcp-tg process that uses the session before you run `mcp-tg login`, and start them again afterwards. A stdio server exits when its MCP client quits, unless `MCP_HTTP_PORT` keeps it running; stop a daemon through its service, or its service manager starts it again. A running server keeps the key it connected with: it does not pick up the new session, and the next time it reconnects it saves its own key over it.
 
@@ -43,7 +45,7 @@ docker run --rm -it \
   ghcr.io/lexfrei/mcp-tg:latest login
 ```
 
-The login code is delivered by Telegram at runtime, so login is inherently interactive: it needs a real terminal and refuses to run on piped stdin (`docker run` without `-t`). A stdio server prompts through its connected client, so it needs none of this unless Telegram moved the account to email login. `mcp-tg login` is for the headless HTTP daemon, which prompts nobody, and for such an account.
+The login code is delivered by Telegram at runtime, so login is inherently interactive: it needs a real terminal and refuses to run on piped stdin (`docker run` without `-t`). A stdio server prompts through its connected client, so it needs none of this. `mcp-tg login` is for the headless HTTP daemon, which prompts nobody, and for keeping the credentials out of the client.
 
 ## Session storage
 

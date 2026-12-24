@@ -9,7 +9,7 @@ brew install lexfrei/tap/mcp-tg
 claude mcp add mcp-tg --env TELEGRAM_APP_ID=12345 --env TELEGRAM_APP_HASH=your_app_hash -- mcp-tg
 ```
 
-That is the whole setup for a single client: the client starts one server process over stdio, and on the first tool call the server asks for the phone and login code right in the client (see [Authentication](authentication.md); an account Telegram moved to email login needs [`mcp-tg login`](authentication.md#logging-in)). To keep the 2FA password out of the MCP client, run `mcp-tg login` in a terminal while no mcp-tg process uses the session, for example before the client starts the server — the server then reuses the stored session (see [Logging in](authentication.md#logging-in)).
+That is the whole setup for a single client: the client starts one server process over stdio, and on the first tool call the server asks for the phone and login code right in the client (see [Authentication](authentication.md)). To keep the 2FA password out of the MCP client, run `mcp-tg login` in a terminal while no mcp-tg process uses the session, for example before the client starts the server — the server then reuses the stored session (see [Logging in](authentication.md#logging-in)).
 
 There is no Homebrew build for Windows: Homebrew has no native Windows support, and its casks are macOS-only. Windows users take the binary from the release archives below, or run the container under WSL.
 

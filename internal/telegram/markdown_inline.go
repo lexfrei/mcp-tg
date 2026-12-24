@@ -369,13 +369,46 @@ func tryLink(
 		return false, pos
 	}
 
-	result.WriteString(link.text)
+	linkText, inner := parseLinkText(link)
+
+	shiftEntities(inner, start)
+	result.WriteString(linkText)
+
 	*entities = append(*entities, rawEntity{
-		start: start, length: utf16Len(link.text),
+		start: start, length: utf16Len(linkText),
 		kind: EntityTypeTextURL, extra: link.target,
 	})
+	*entities = append(*entities, inner...)
 
 	return true, link.end
+}
+
+// kindVerbatim marks text that keeps its backslashes, as in code, but gets
+// no entity.
+const kindVerbatim = "verbatim"
+
+// parseLinkText parses the markup inside a link. By the Bot API's nesting
+// rules emphasis may combine with a link, while code, a custom emoji and
+// another link may not: those leave their text and give up the entity,
+// and ValidateMarkdown refuses the emoji.
+func parseLinkText(link bracketLink) (string, []rawEntity) {
+	plain, parsed := parseInline(link.text)
+	kept := make([]rawEntity, 0, len(parsed))
+
+	for _, ent := range parsed {
+		switch ent.kind {
+		case EntityTypeCode, kindAutolink:
+			ent.kind = kindVerbatim
+		case EntityTypeCustomEmoji:
+			ent.kind, ent.extra = kindCustomEmojiInLink, link.target
+		case EntityTypeTextURL:
+			continue
+		}
+
+		kept = append(kept, ent)
+	}
+
+	return plain, kept
 }
 
 // Custom emoji use the spelling the Bot API's MarkdownV2 gave them: an

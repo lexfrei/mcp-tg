@@ -26,14 +26,14 @@ func removeEscapes(
 
 // codeEntityRanges returns the [start, start+length) ranges of entities
 // whose inner text must be taken verbatim — inline code spans (CommonMark
-// §6.1) and angle-bracket autolinks (§6.3). Pre entities are out of scope
+// §6.1) and angle-bracket autolinks (§6.3), also inside a link. Pre entities are out of scope
 // here: their bodies live in the `blocks` slice during this pass and are
 // spliced back only by substituteCodeBlocks afterwards.
 func codeEntityRanges(entities []rawEntity) []stripRange {
 	var ranges []stripRange
 
 	for _, ent := range entities {
-		if ent.kind == EntityTypeCode || ent.kind == kindAutolink {
+		if ent.kind == EntityTypeCode || ent.kind == kindAutolink || ent.kind == kindVerbatim {
 			ranges = append(ranges, stripRange{start: ent.start, length: ent.length})
 		}
 	}

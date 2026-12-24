@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"unicode/utf16"
+
+	"github.com/gotd/td/tg"
 )
 
 func TestParseMarkdown_EntityAroundAFencedBlockCoversAllOfIt(t *testing.T) {
@@ -96,6 +98,31 @@ func TestParseMarkdown_RandomMarkupNeverYieldsAnEmptyEntity(t *testing.T) {
 		for _, ent := range entities {
 			if ent.GetLength() <= 0 || ent.GetOffset() < 0 || ent.GetOffset()+ent.GetLength() > units {
 				t.Fatalf("%q -> %q: entity %+v is empty or outside the text", source.String(), plain, ent)
+			}
+		}
+
+		assertLinksHoldNoLinkCodeOrEmoji(t, source.String(), entities)
+	}
+}
+
+func assertLinksHoldNoLinkCodeOrEmoji(t *testing.T, source string, entities []tg.MessageEntityClass) {
+	t.Helper()
+
+	for idx, link := range entities {
+		if _, ok := link.(*tg.MessageEntityTextURL); !ok {
+			continue
+		}
+
+		for other, ent := range entities {
+			switch ent.(type) {
+			case *tg.MessageEntityTextURL, *tg.MessageEntityCode, *tg.MessageEntityCustomEmoji:
+			default:
+				continue
+			}
+
+			overlap := rangeOverlap(link.GetOffset(), link.GetOffset()+link.GetLength(), ent.GetOffset(), ent.GetOffset()+ent.GetLength())
+			if other != idx && overlap > 0 {
+				t.Fatalf("%q: %+v overlaps the link %+v", source, ent, link)
 			}
 		}
 	}

@@ -45,6 +45,12 @@ func describeEntities(t *testing.T, plain string, entities []tg.MessageEntityCla
 			out = append(out, fmt.Sprintf("quote[%s]", covered))
 		case *tg.MessageEntityPre:
 			out = append(out, fmt.Sprintf("pre[%s]", covered))
+		case *tg.MessageEntityUnderline:
+			out = append(out, fmt.Sprintf("underline[%s]", covered))
+		case *tg.MessageEntityStrike:
+			out = append(out, fmt.Sprintf("strike[%s]", covered))
+		case *tg.MessageEntitySpoiler:
+			out = append(out, fmt.Sprintf("spoiler[%s]", covered))
 		default:
 			out = append(out, fmt.Sprintf("%T[%s]", ent, covered))
 		}
@@ -73,7 +79,7 @@ func TestParseMarkdown_BracketsPairWithTheirOwnTarget(t *testing.T) {
 		},
 		{"emoji spelling in code", "use ![alt] as `" + emoji + "`", "use ![alt] as " + emoji, []string{"code[" + emoji + "]"}},
 		{"link spelling in code", "[a `](b)` c", "[a ](b) c", []string{"code[](b)]"}},
-		{"code inside the link text", "[a `]` b](https://example.com)", "a `]` b", []string{"url[a `]` b]https://example.com"}},
+		{"code inside the link text", "[a `]` b](https://example.com)", "a ] b", []string{"url[a ] b]https://example.com"}},
 		{"unpaired backtick inside the link text", "[it`s](https://example.com)", "it`s", []string{"url[it`s]https://example.com"}},
 		{"nested brackets stay in the link text", "[[1]](https://example.com)", "[1]", []string{"url[[1]]https://example.com"}},
 		{"escaped closing bracket", `[a\]b](https://example.com)`, "a]b", []string{"url[a]b]https://example.com"}},
@@ -145,6 +151,61 @@ func TestParseMarkdown_LinkTargetWithParentheses(t *testing.T) {
 				t.Errorf("entities = %q, want a link to %q", got, test.url)
 			}
 		})
+	}
+}
+
+func TestParseMarkdown_MarkupInsideALinkText(t *testing.T) {
+	cases := []struct {
+		text, plain string
+		inner       []string
+	}{
+		{"**b**", "b", []string{"bold[b]"}},
+		{"*i*", "i", []string{"italic[i]"}},
+		{"__u__", "u", []string{"underline[u]"}},
+		{"~~s~~", "s", []string{"strike[s]"}},
+		{"||p||", "p", []string{"spoiler[p]"}},
+		{"the **new " + robot + "** docs", "the new " + robot + " docs", []string{"bold[new " + robot + "]"}},
+		{"**a *b* c**", "a b c", []string{"bold[a b c]", "italic[b]"}},
+		{`a \*b\* **c**`, "a *b* c", []string{"bold[c]"}},
+		// Telegram combines neither code nor another link with a link.
+		{"`code`", "code", nil},
+		{"`a\\*b` **c**", "a\\*b c", []string{"bold[c]"}},
+		{"**`code`**", "code", []string{"bold[code]"}},
+		{"see <https://example.org/a\\_b>", "see https://example.org/a\\_b", nil},
+		{"snake_case_name", "snake_case_name", nil},
+		{"[1] **b**", "[1] b", []string{"bold[b]"}},
+	}
+
+	for _, test := range cases {
+		t.Run(test.text, func(t *testing.T) {
+			plain, entities := ParseMarkdown(robot + " [" + test.text + "](https://example.com) **after**")
+			if want := robot + " " + test.plain + " after"; plain != want {
+				t.Fatalf("plain = %q, want %q", plain, want)
+			}
+
+			want := slices.Concat([]string{"url[" + test.plain + "]https://example.com"}, test.inner, []string{"bold[after]"})
+			if got := describeEntities(t, plain, entities); !slices.Equal(got, want) {
+				t.Errorf("entities = %q, want %q", got, want)
+			}
+		})
+	}
+}
+
+// Emphasis does not respect code spans, so it can expose a link or an
+// emoji that the bracket search skipped as code.
+func TestParseMarkdown_EmphasisExposingALinkInsideALink(t *testing.T) {
+	plain, entities := ParseMarkdown("[**`**[x](https://example.org)`](https://example.com)")
+	if plain != "`x`" {
+		t.Errorf("plain = %q, want %q", plain, "`x`")
+	}
+
+	if got, want := describeEntities(t, plain, entities), []string{"url[`x`]https://example.com", "bold[`]"}; !slices.Equal(got, want) {
+		t.Errorf("entities = %q, want %q", got, want)
+	}
+
+	err := ValidateMarkdown("[**`**" + emojiMarkup(robot, "5") + "`](https://example.com)")
+	if !errors.Is(err, ErrCustomEmojiInLink) {
+		t.Errorf("ValidateMarkdown = %v, want ErrCustomEmojiInLink", err)
 	}
 }
 
@@ -272,7 +333,12 @@ func TestParseMarkdown_RandomTextKeepsEveryEntityOnItsText(t *testing.T) {
 		{`[x](https://example.com/\)\_)`, "x", "url[x]https://example.com/)_"},
 		{"[x](https://example.com/(a) ", "x ", "url[x]https://example.com/(a"},
 		{"[[1] " + family + "](https://example.com)", "[1] " + family, "url[[1] " + family + "]https://example.com"},
-		{"[`]`" + robot + `\]` + "](https://example.com)", "`]`" + robot + "]", "url[`]`" + robot + "]]https://example.com"},
+		{"[`]`" + robot + `\]` + "](https://example.com)", "]" + robot + "]", "url[]" + robot + "]]https://example.com"},
+		{"[**" + family + "**](https://example.com/x_(y))", family, "url[" + family + "]https://example.com/x_(y)|bold[" + family + "]"},
+		{
+			`[\*` + robot + "**b `c\\*` ||d||** e](https://example.com)", "*" + robot + "b c\\* d e",
+			"url[*" + robot + "b c\\* d e]https://example.com|bold[b c\\* d]|spoiler[d]",
+		},
 		{"**b [x] " + robot + "** ", "b [x] " + robot + " ", "bold[b [x] " + robot + "]"},
 		{emojiMarkup(robot, "1"), robot, "emoji[" + robot + "]1"},
 		{emojiMarkup(star, "2"), star, "emoji[" + star + "]2"},
@@ -295,7 +361,7 @@ func TestParseMarkdown_RandomTextKeepsEveryEntityOnItsText(t *testing.T) {
 			plain.WriteString(next.plain)
 
 			if next.entity != "" {
-				want = append(want, next.entity)
+				want = append(want, strings.Split(next.entity, "|")...)
 			}
 		}
 

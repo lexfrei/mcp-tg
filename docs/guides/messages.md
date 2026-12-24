@@ -175,6 +175,8 @@ Reactions spell a custom emoji differently, as `custom:<document_id>` — see [R
 
 The target of a `[text](url)` link may contain parentheses as long as they balance: `[docs](https://example.com/x_(y))` links to `https://example.com/x_(y)`. A single one is written with a backslash, `\(` or `\)`, and any other punctuation in the target can be escaped the same way.
 
+Bold, italic, underline, strikethrough and spoiler work inside the link text: `[**docs**](https://example.com)` is a bold link. Telegram does not combine code or a second link with a link, so an inline code span or an `<https://autolink>` there is sent as its plain text under the link, without the backticks or the angle brackets.
+
 ## Markdown — Known Limitations
 
 The CommonMark subset supported via `parseMode: "commonmark"` covers most everyday formatting, but a handful of CommonMark spec features are intentionally not implemented. Each but the last, which is deliberate, is captured as a commented-out test in `internal/telegram/markdown_audit_test.go` ready to be unblocked when work begins.

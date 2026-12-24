@@ -87,12 +87,6 @@ func run() error {
 		return errors.Wrap(cfgErr, "invalid configuration")
 	}
 
-	// Here and not only in buildServer, which runs once Telegram has
-	// connected: an unreachable Telegram would otherwise hide the typo.
-	if toolsErr := unknownToolsError(offeredTools(toolPolicy(&cfg.Access))); toolsErr != nil {
-		return errors.Wrap(toolsErr, "invalid configuration")
-	}
-
 	if dirErr := ensureFileStorageDir(cfg, cfg.InsecureStorage); dirErr != nil {
 		return dirErr
 	}
@@ -147,25 +141,44 @@ func run() error {
 
 	setupSignalHandler(ctx, cancel)
 
-	return revokedExitError(tgClient.Run(ctx, func(ctx context.Context) error {
-		return startServer(ctx, cancel, tgClient, transcriptionBroker, subscriptionBroker, cfg, health, logger)
-	}))
+	return startServer(ctx, cancel, tgClient, transcriptionBroker, subscriptionBroker, cfg, health, logger)
 }
 
+// startServer builds the server and runs it next to the Telegram client. The
+// server is built first, so a wrong tool name is reported even when Telegram
+// is unreachable.
 func startServer(
 	ctx context.Context, cancel context.CancelFunc, tgClient *telegram.Client,
 	transcriptionBroker *tgclient.TranscriptionBroker, subscriptionBroker *tgclient.SubscriptionBroker,
 	cfg *config.Config, health *mcpmw.SessionHealth, logger *slog.Logger,
 ) error {
-	wrapper := tgclient.NewWrapperWithTranscriptionBroker(tgClient.API(), transcriptionBroker)
+	authDone := make(chan struct{})
+	login := newLogin(tgClient, cfg, health, authDone, logger)
 
-	client := accessClient(wrapper, &cfg.Access)
+	// Guarded, because a stdio server takes requests before the client runs,
+	// and not every path to Telegram goes through the login gate.
+	api := tg.NewClient(login.Guard(tgClient))
+	client := accessClient(tgclient.NewWrapperWithTranscriptionBroker(api, transcriptionBroker), &cfg.Access)
+
+	policy := toolPolicy(&cfg.Access)
 
 	if cfg.HTTPOnly {
-		return startHeadless(ctx, tgClient, client, subscriptionBroker, cfg, health, logger)
+		server, err := newHeadlessServer(
+			client, cfg.DownloadDir, cfg.FileRoots, subscriptionBroker, authDone, health, policy, logger)
+		if err != nil {
+			return err
+		}
+
+		return startHeadless(ctx, tgClient, server, login, cfg, logger)
 	}
 
-	return startStdio(ctx, cancel, tgClient, client, subscriptionBroker, cfg, health, logger)
+	server, err := buildServer(
+		client, cfg.DownloadDir, cfg.FileRoots, subscriptionBroker, authDone, health, login, policy, logger)
+	if err != nil {
+		return err
+	}
+
+	return startStdio(ctx, cancel, tgClient, server, login, cfg, logger)
 }
 
 // accessClient puts the peer allowlist in front of wrapper when the access
@@ -187,37 +200,41 @@ func toolPolicy(access *config.Access) tools.ToolPolicy {
 // The login prompts through the stdio session, so this mode can complete an
 // interactive login: by elicitation on clients before 2026-07-28, and by input
 // requests returned from the tool call on later ones.
+//
+// The client is served before Telegram is connected, because gotd keeps
+// retrying an unreachable Telegram forever and the client would get no answer
+// even to initialize. The login is reserved until then.
 func startStdio(
 	ctx context.Context, cancel context.CancelFunc, tgClient *telegram.Client,
-	wrapper tgclient.Client, subscriptionBroker *tgclient.SubscriptionBroker,
-	cfg *config.Config, health *mcpmw.SessionHealth, logger *slog.Logger,
+	server *mcp.Server, login *tgclient.Login, cfg *config.Config, logger *slog.Logger,
 ) error {
-	authDone := make(chan struct{})
-	login := newLogin(tgClient, cfg, health, authDone, logger)
-
-	server, err := buildServer(
-		wrapper, cfg.DownloadDir, cfg.FileRoots, subscriptionBroker, authDone, health, login,
-		toolPolicy(&cfg.Access), logger,
-	)
-	if err != nil {
-		return err
-	}
+	login.Reserve()
 
 	stdioSession, err := server.Connect(ctx, &mcp.StdioTransport{}, nil)
 	if err != nil {
 		return errors.Wrap(err, "connecting stdio transport")
 	}
 
-	// Only now: a saved session needs no client, but reaching Telegram can take
-	// a while — auth.sendCode is a favourite of FLOOD_WAIT, and the retry
-	// middleware sleeps whatever delay the server names. Connecting first keeps
-	// the client answered and the tool list readable throughout, instead of
-	// leaving its initialize unanswered with nothing to report.
-	if err := settleLogin(ctx, login, logger); err != nil {
-		return err
-	}
+	group, groupCtx := errgroup.WithContext(ctx)
 
-	return waitForTransports(ctx, cancel, server, stdioSession, cfg, logger)
+	group.Go(func() error {
+		return revokedExitError(tgClient.Run(groupCtx, func(ctx context.Context) error {
+			err := settleLogin(ctx, login, logger)
+			if err != nil {
+				return err
+			}
+
+			<-ctx.Done()
+
+			return nil
+		}))
+	})
+
+	group.Go(func() error {
+		return waitForTransports(groupCtx, cancel, server, stdioSession, cfg, logger)
+	})
+
+	return group.Wait() //nolint:wrapcheck // errors are already wrapped inside group goroutines.
 }
 
 // startHeadless runs the server with HTTP as the only transport and no stdio
@@ -229,27 +246,19 @@ func startStdio(
 // keychain by default, or a plaintext file under --insecure-storage. If none is
 // valid it fails fast via headlessLoginRequired, pointing at `mcp-tg login`.
 func startHeadless(
-	ctx context.Context, tgClient *telegram.Client, wrapper tgclient.Client,
-	subscriptionBroker *tgclient.SubscriptionBroker, cfg *config.Config, health *mcpmw.SessionHealth,
-	logger *slog.Logger,
+	ctx context.Context, tgClient *telegram.Client, server *mcp.Server, login *tgclient.Login,
+	cfg *config.Config, logger *slog.Logger,
 ) error {
-	authDone := make(chan struct{})
-	login := newLogin(tgClient, cfg, health, authDone, logger)
+	return revokedExitError(tgClient.Run(ctx, func(ctx context.Context) error {
+		err := headlessLogin(ctx, login, envCredentials(cfg))
+		if err != nil {
+			return err
+		}
 
-	server, err := newHeadlessServer(
-		wrapper, cfg.DownloadDir, cfg.FileRoots, subscriptionBroker, authDone, health, toolPolicy(&cfg.Access), logger,
-	)
-	if err != nil {
-		return err
-	}
+		logger.Info("starting in HTTP-only headless mode (shared daemon)")
 
-	if err := headlessLogin(ctx, login, envCredentials(cfg)); err != nil {
-		return err
-	}
-
-	logger.Info("starting in HTTP-only headless mode (shared daemon)")
-
-	return runHTTPServer(ctx, server, cfg.HTTPAddr(), logger)
+		return runHTTPServer(ctx, server, cfg.HTTPAddr(), logger)
+	}))
 }
 
 // errCredentialsUnused is marked ErrLoginInputRequired so loginWouldFix maps it
@@ -331,19 +340,15 @@ func buildServer(
 		return nil, errors.Wrap(err, "registering events")
 	}
 
-	server.AddReceivingMiddleware(receivingMiddlewares(opts.Logger, registry.BoolFields, authDone, health)...)
+	var awaitStartup func(context.Context) error
+	if login != nil {
+		awaitStartup = login.Await
+	}
+
+	server.AddReceivingMiddleware(
+		receivingMiddlewares(opts.Logger, registry.BoolFields, authDone, awaitStartup, health)...)
 
 	return server, nil
-}
-
-// offeredTools registers every tool onto a throwaway server, so the names
-// it records are the ones registerTools gives a real server, without a
-// Telegram connection.
-func offeredTools(policy tools.ToolPolicy) *tools.Registry {
-	registry := tools.NewRegistry(policy)
-	registerTools(mcp.NewServer(&mcp.Implementation{Name: serverName}, nil), nil, nil, registry, nil, "", nil)
-
-	return registry
 }
 
 func unknownToolsError(registry *tools.Registry) error {
@@ -361,13 +366,13 @@ func unknownToolsError(registry *tools.Registry) error {
 // still pending) show up in the request log too.
 func receivingMiddlewares(
 	logger *slog.Logger, boolFields tools.BoolFieldRegistry, authDone chan struct{},
-	health *mcpmw.SessionHealth,
+	awaitStartup func(context.Context) error, health *mcpmw.SessionHealth,
 ) []mcp.Middleware {
 	return []mcp.Middleware{
 		mcpmw.NewLogging(logger),
 		events.NewProtocolGuard(),
 		mcpmw.NewBoolCoercer(boolFields),
-		mcpmw.NewAuthGuard(authDone),
+		mcpmw.NewAuthGuard(authDone, awaitStartup),
 		mcpmw.NewSessionGuard(health, []string{tools.ServerVersionToolName}),
 	}
 }
@@ -380,7 +385,7 @@ func newLogin(
 	tgClient *telegram.Client, cfg *config.Config, health *mcpmw.SessionHealth,
 	authDone chan struct{}, logger *slog.Logger,
 ) *tgclient.Login {
-	return tgclient.NewLogin(tgClient.Auth(), envCredentials(cfg), logger, func() {
+	return tgclient.NewLogin(tgclient.NewLoginAPI(tgClient.Auth(), tgClient.API()), envCredentials(cfg), logger, func() {
 		health.Arm()
 		close(authDone)
 	})
@@ -476,10 +481,20 @@ func waitForTransports(
 	group, groupCtx := errgroup.WithContext(ctx)
 	httpEnabled := cfg.HTTPEnabled()
 
+	sessionEnded := make(chan error, 1)
+
+	go func() { sessionEnded <- stdioSession.Wait() }()
+
 	group.Go(func() error {
-		waitErr := stdioSession.Wait()
-		if waitErr != nil && groupCtx.Err() == nil {
-			return errors.Wrap(waitErr, "stdio session ended")
+		// The session does not follow ctx, and closing it would wait for the
+		// calls in flight, so a stopping server leaves it behind.
+		select {
+		case <-groupCtx.Done():
+			return nil
+		case waitErr := <-sessionEnded:
+			if waitErr != nil && groupCtx.Err() == nil {
+				return errors.Wrap(waitErr, "stdio session ended")
+			}
 		}
 
 		if !httpEnabled {

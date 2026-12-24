@@ -70,6 +70,10 @@ func TestRequestDeadline_LoginStepsWaitWithoutOne(t *testing.T) {
 		&tg.AuthResendCodeRequest{},
 		&tg.AuthSignInRequest{},
 		&tg.AuthCheckPasswordRequest{},
+		&tg.AccountSendVerifyEmailCodeRequest{Purpose: &tg.EmailVerifyPurposeLoginSetup{}},
+		&tg.AccountVerifyEmailRequest{
+			Purpose: &tg.EmailVerifyPurposeLoginSetup{}, Verification: &tg.EmailVerificationCode{},
+		},
 	} {
 		if got := requestDeadline(input); got != 0 {
 			t.Errorf("%s: deadline %s, want none", requestName(input), got)

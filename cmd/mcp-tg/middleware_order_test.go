@@ -33,7 +33,7 @@ func TestReceivingMiddlewares_LogsAuthGuardRejections(t *testing.T) {
 	authDone := make(chan struct{}) // never closed: login still pending
 
 	handler := chainMiddlewares(
-		receivingMiddlewares(logger, tools.BoolFieldRegistry{}, authDone, middleware.NewSessionHealth()),
+		receivingMiddlewares(logger, tools.BoolFieldRegistry{}, authDone, nil, middleware.NewSessionHealth()),
 		func(_ context.Context, _ string, _ mcp.Request) (mcp.Result, error) {
 			return &mcp.ReadResourceResult{}, nil
 		},
@@ -64,7 +64,7 @@ func TestReceivingMiddlewares_PassToolCallsWhileLoginPending(t *testing.T) {
 
 	reached := false
 	handler := chainMiddlewares(
-		receivingMiddlewares(logger, tools.BoolFieldRegistry{}, authDone, middleware.NewSessionHealth()),
+		receivingMiddlewares(logger, tools.BoolFieldRegistry{}, authDone, nil, middleware.NewSessionHealth()),
 		func(_ context.Context, _ string, _ mcp.Request) (mcp.Result, error) {
 			reached = true
 

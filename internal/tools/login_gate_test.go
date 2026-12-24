@@ -48,6 +48,18 @@ func (*pendingAuth) Password(context.Context, string) (*tg.AuthAuthorization, er
 	return &tg.AuthAuthorization{}, nil
 }
 
+func (*pendingAuth) SendEmailCode(context.Context, string, string, string) (*tg.AccountSentEmailCode, error) {
+	return &tg.AccountSentEmailCode{EmailPattern: "a***@example.com", Length: 6}, nil
+}
+
+func (*pendingAuth) VerifyEmail(context.Context, string, string, string) (tg.AuthSentCodeClass, error) {
+	return &tg.AuthSentCode{PhoneCodeHash: "hash", Type: &tg.AuthSentCodeTypeApp{Length: 5}}, nil
+}
+
+func (p *pendingAuth) SignInWithEmail(ctx context.Context, phone, hash, code string) (*tg.AuthAuthorization, error) {
+	return p.SignIn(ctx, phone, code, hash)
+}
+
 func newTestGate() *LoginGate {
 	login := telegram.NewLogin(&pendingAuth{}, telegram.Credentials{},
 		slog.New(slog.DiscardHandler), func() {})
@@ -181,7 +193,19 @@ func TestLoginGate_FloodWaitReadsAsARetryHint(t *testing.T) {
 		t.Fatalf("first admit: %v", err)
 	}
 
-	retry := callWithVersion("2026-07-28", &mcp.CallToolParamsRaw{
+	_, err = gate.Admit(ctx, phoneAnswer())
+	if !errors.Is(err, ErrFloodWait) {
+		t.Fatalf("a flooded sendCode must surface as ErrFloodWait, got: %v", err)
+	}
+
+	if !strings.Contains(err.Error(), "retry after 3600s") {
+		t.Errorf("the error must carry the retry hint, got: %q", err)
+	}
+}
+
+// phoneAnswer is the retry that answers the phone prompt.
+func phoneAnswer() *mcp.CallToolRequest {
+	return callWithVersion("2026-07-28", &mcp.CallToolParamsRaw{
 		Name:         "tg_dialogs_list",
 		RequestState: string(telegram.LoginStepPhone),
 		InputResponses: mcp.InputResponseMap{
@@ -191,14 +215,42 @@ func TestLoginGate_FloodWaitReadsAsARetryHint(t *testing.T) {
 			},
 		},
 	})
+}
 
-	_, err = gate.Admit(ctx, retry)
-	if !errors.Is(err, ErrFloodWait) {
-		t.Fatalf("a flooded sendCode must surface as ErrFloodWait, got: %v", err)
+// A login step Telegram broke on says which side failed and that the call may
+// be repeated; what the flow itself or Telegram's refusal says stays as it is.
+func TestLoginGate_SortsTheErrorsOfALoginStep(t *testing.T) {
+	refused := tgerr.New(400, "PHONE_NUMBER_BANNED")
+
+	cases := map[string]struct {
+		err       error
+		want      error
+		unchanged bool
+	}{
+		"server error":    {err: tgerr.New(500, "SIGN_IN_FAILED"), want: ErrServerError},
+		"connection lost": {err: errors.Mark(context.Canceled, telegram.ErrLostInFlight), want: ErrConnectionLost},
+		"no answer":       {err: context.DeadlineExceeded, want: ErrConnectionLost},
+		"refusal":         {err: refused, want: refused, unchanged: true},
 	}
 
-	if !strings.Contains(err.Error(), "retry after 3600s") {
-		t.Errorf("the error must carry the retry hint, got: %q", err)
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			gate := NewLoginGate(telegram.NewLogin(&pendingAuth{sendCodeErr: tc.err},
+				telegram.Credentials{}, slog.New(slog.DiscardHandler), func() {}))
+
+			_, err := gate.Admit(t.Context(), phoneAnswer())
+			if !errors.Is(err, tc.want) {
+				t.Fatalf("got %v, want %v", err, tc.want)
+			}
+
+			if changed := err.Error() != tc.err.Error(); changed == tc.unchanged {
+				t.Errorf("message is %q for %q", err, tc.err)
+			}
+
+			if !tc.unchanged && !strings.Contains(err.Error(), "repeat the tool call") {
+				t.Errorf("the error must say what to do, got %q", err)
+			}
+		})
 	}
 }
 

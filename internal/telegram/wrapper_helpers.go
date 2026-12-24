@@ -1369,30 +1369,40 @@ func convertStickerSetFull(result *tg.MessagesStickerSet) *StickerSetFull {
 		return nil
 	}
 
-	full := &StickerSetFull{
-		ID:    result.Set.ID,
-		Title: result.Set.Title,
-		Name:  result.Set.ShortName,
-		Count: result.Set.Count,
+	return &StickerSetFull{
+		StickerSet: convertStickerSet(&result.Set),
+		Stickers:   convertStickers(result.Documents),
 	}
+}
 
-	for _, doc := range result.Documents {
+func convertStickers(documents []tg.DocumentClass) []Sticker {
+	stickers := make([]Sticker, 0, len(documents))
+
+	for _, doc := range documents {
 		if document, ok := doc.(*tg.Document); ok {
-			sticker := Sticker{
-				ID:         document.ID,
-				FileID:     document.ID,
-				AccessHash: document.AccessHash,
-			}
-
-			for _, attr := range document.Attributes {
-				sticker.Emoji = cmp.Or(stickerAlt(attr), sticker.Emoji)
-			}
-
-			full.Stickers = append(full.Stickers, sticker)
+			stickers = append(stickers, convertSticker(document))
 		}
 	}
 
-	return full
+	return stickers
+}
+
+func convertSticker(document *tg.Document) Sticker {
+	sticker := Sticker{
+		ID:         document.ID,
+		FileID:     document.ID,
+		AccessHash: document.AccessHash,
+	}
+
+	for _, attr := range document.Attributes {
+		sticker.Emoji = cmp.Or(stickerAlt(attr), sticker.Emoji)
+
+		if custom, ok := attr.(*tg.DocumentAttributeCustomEmoji); ok {
+			sticker.Free = &custom.Free
+		}
+	}
+
+	return sticker
 }
 
 // stickerAlt returns the emoji a sticker document stands for. A custom

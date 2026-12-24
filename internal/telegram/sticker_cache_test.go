@@ -294,3 +294,29 @@ func TestExtractStickerSets_KeepsEveryCoveredVariant(t *testing.T) {
 		t.Errorf("extractStickerSets = %+v, want %+v", got, want)
 	}
 }
+
+// Only documentAttributeCustomEmoji says who may send its emoji, so a
+// sticker carries no such flag rather than a false one.
+func TestConvertStickerSetFull_CarriesTheFreeFlagOfCustomEmojiOnly(t *testing.T) {
+	full := convertStickerSetFull(&tg.MessagesStickerSet{Documents: []tg.DocumentClass{
+		&tg.Document{ID: 1, Attributes: []tg.DocumentAttributeClass{&tg.DocumentAttributeCustomEmoji{Free: true}}},
+		&tg.Document{ID: 2, Attributes: []tg.DocumentAttributeClass{&tg.DocumentAttributeCustomEmoji{}}},
+		&tg.Document{ID: 3, Attributes: []tg.DocumentAttributeClass{&tg.DocumentAttributeSticker{}}},
+	}})
+
+	if len(full.Stickers) != 3 {
+		t.Fatalf("got %d stickers, want 3", len(full.Stickers))
+	}
+
+	if free := full.Stickers[0].Free; free == nil || !*free {
+		t.Errorf("free custom emoji: Free = %v, want true", free)
+	}
+
+	if free := full.Stickers[1].Free; free == nil || *free {
+		t.Errorf("Premium custom emoji: Free = %v, want false", free)
+	}
+
+	if free := full.Stickers[2].Free; free != nil {
+		t.Errorf("sticker: Free = %v, want none", *free)
+	}
+}

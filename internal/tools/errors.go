@@ -384,6 +384,8 @@ func explainMTProtoCode(raw string) string {
 		return "the caption exceeds the server's length limit"
 	case strings.Contains(raw, "SLOWMODE_WAIT"):
 		return "the chat has slow mode enabled and this account must wait before sending"
+	case strings.Contains(raw, "PREMIUM_ACCOUNT_REQUIRED"):
+		return "this action is only available to accounts with Telegram Premium"
 	case strings.Contains(raw, "SEND_AS_PEER_INVALID"):
 		return "this account cannot post as the requested identity here; " +
 			"call tg_chats_get_send_as on the destination for the allowed ones"

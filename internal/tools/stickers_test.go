@@ -1,0 +1,54 @@
+package tools
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+	"testing"
+
+	"github.com/lexfrei/mcp-tg/v2/internal/telegram"
+)
+
+// customEmojiID does not survive a float64, so a JSON number would
+// corrupt it in a client that parses numbers as one.
+const customEmojiID = 5181593617004757506
+
+func TestStickersGetSet_ListsEntriesWithStringIDs(t *testing.T) {
+	mock := &mockClient{setFull: &telegram.StickerSetFull{
+		StickerSet: telegram.StickerSet{Title: "Mascot", Name: "mascot"},
+		Stickers: []telegram.Sticker{
+			{FileID: customEmojiID, Emoji: "🤖", Free: new(true)},
+			{FileID: 2, Emoji: "👍", Free: new(false)},
+			{FileID: 3, Emoji: "🔥"},
+		},
+	}}
+
+	_, result, err := NewStickersGetSetHandler(mock)(context.Background(), nil, StickersGetSetParams{Name: "mascot"})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	raw, err := json.Marshal(result.Stickers)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+
+	want := `[{"id":"5181593617004757506","emoji":"🤖","free":true},` +
+		`{"id":"2","emoji":"👍","free":false},{"id":"3","emoji":"🔥"}]`
+
+	if string(raw) != want {
+		t.Errorf("stickers = %s, want %s", raw, want)
+	}
+
+	if !strings.Contains(result.Output, "fileID:5181593617004757506 (emoji: 🤖, free)\n") ||
+		!strings.Contains(result.Output, "fileID:2 (emoji: 👍)\n") {
+		t.Errorf("output = %q, want the free entry marked and the other not", result.Output)
+	}
+}
+
+func TestExplainMTProtoCode_PremiumAccountRequired(t *testing.T) {
+	got := explainMTProtoCode("rpc error code 403: PREMIUM_ACCOUNT_REQUIRED")
+	if !strings.Contains(got, "Telegram Premium") {
+		t.Errorf("explanation = %q, want it to name Telegram Premium", got)
+	}
+}

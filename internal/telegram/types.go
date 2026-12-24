@@ -228,6 +228,9 @@ type Sticker struct {
 	Emoji      string `json:"emoji,omitempty"`
 	FileID     int64  `json:"fileId"`
 	AccessHash int64  `json:"accessHash"`
+	// Free is Telegram's flag for a custom emoji a non-Premium account may
+	// send; nil for a sticker, which has no such flag.
+	Free *bool `json:"free,omitempty"`
 }
 
 // Photo represents a user or chat photo.

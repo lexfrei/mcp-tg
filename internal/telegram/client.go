@@ -157,6 +157,7 @@ type TopicClient interface {
 type StickerClient interface {
 	SearchStickerSets(ctx context.Context, kind StickerKind, query string) ([]StickerSet, error)
 	ListStickerSets(ctx context.Context, kind StickerKind, featured bool) ([]StickerSet, error)
+	SearchCustomEmoji(ctx context.Context, search CustomEmojiSearch) (CustomEmojiPage, error)
 	GetStickerSet(ctx context.Context, name string) (*StickerSetFull, error)
 	SendSticker(ctx context.Context, peer InputPeer, stickerFileID int64, sendAs *InputPeer) (*Message, error)
 }

@@ -102,3 +102,78 @@ func TestListStickerSets_RefusesAReplyWithoutSets(t *testing.T) {
 		}
 	}
 }
+
+func TestSearchCustomEmoji_SendsTheSearchAndReturnsTheCursor(t *testing.T) {
+	var sent *tg.MessagesSearchStickersRequest
+
+	invoker := &scriptedInvoker{reply: func(_ int, input bin.Encoder) (bin.Encoder, error) {
+		req, ok := input.(*tg.MessagesSearchStickersRequest)
+		if !ok {
+			return nil, errUnexpectedRequest
+		}
+
+		sent = req
+		reply := &tg.MessagesFoundStickers{Stickers: []tg.DocumentClass{
+			&tg.Document{ID: stickerDocID, Attributes: []tg.DocumentAttributeClass{
+				&tg.DocumentAttributeCustomEmoji{Alt: "🤖", Free: true, Stickerset: &tg.InputStickerSetEmpty{}},
+			}},
+		}}
+		reply.SetNextOffset(40)
+
+		return reply, nil
+	}}
+
+	page, err := newWrapperWithInvoker(invoker).SearchCustomEmoji(t.Context(),
+		CustomEmojiSearch{Query: "robot", Emoji: "🤖 👾", Limit: 20, Offset: 20})
+	if err != nil {
+		t.Fatalf("SearchCustomEmoji: %v", err)
+	}
+
+	if !sent.Emojis || sent.Q != "robot" || sent.Emoticon != "🤖 👾" || sent.Limit != 20 || sent.Offset != 20 {
+		t.Errorf("request = %+v", sent)
+	}
+
+	if len(page.Emoji) != 1 || page.Emoji[0].FileID != stickerDocID || page.Emoji[0].Emoji != "🤖" ||
+		page.Emoji[0].Free == nil || !*page.Emoji[0].Free {
+		t.Errorf("emoji = %+v", page.Emoji)
+	}
+
+	if page.NextOffset != 40 {
+		t.Errorf("next offset = %d, want 40", page.NextOffset)
+	}
+}
+
+func TestSearchCustomEmoji_AsksForAFullPageByDefault(t *testing.T) {
+	limit := 0
+
+	invoker := &scriptedInvoker{reply: func(_ int, input bin.Encoder) (bin.Encoder, error) {
+		req, ok := input.(*tg.MessagesSearchStickersRequest)
+		if !ok {
+			return nil, errUnexpectedRequest
+		}
+
+		limit = req.Limit
+
+		return &tg.MessagesFoundStickers{}, nil
+	}}
+
+	page, err := newWrapperWithInvoker(invoker).SearchCustomEmoji(t.Context(), CustomEmojiSearch{Query: "robot"})
+	if err != nil {
+		t.Fatalf("SearchCustomEmoji: %v", err)
+	}
+
+	if limit != MaxCustomEmojiSearch || page.NextOffset != 0 {
+		t.Errorf("limit = %d, next offset = %d, want %d and 0", limit, page.NextOffset, MaxCustomEmojiSearch)
+	}
+}
+
+func TestSearchCustomEmoji_RefusesAReplyWithoutEmoji(t *testing.T) {
+	invoker := &scriptedInvoker{reply: func(int, bin.Encoder) (bin.Encoder, error) {
+		return &tg.MessagesFoundStickersNotModified{}, nil
+	}}
+
+	page, err := newWrapperWithInvoker(invoker).SearchCustomEmoji(t.Context(), CustomEmojiSearch{Query: "robot"})
+	if err == nil {
+		t.Errorf("page = %+v, want an error", page)
+	}
+}

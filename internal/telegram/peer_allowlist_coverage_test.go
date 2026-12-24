@@ -99,6 +99,7 @@ var allowlistPassThrough = map[string]string{
 	"DeleteForumTopic":        viaResolvePeer,
 	"SearchStickerSets":       stickerCatalog,
 	"ListStickerSets":         stickerSetList,
+	"SearchCustomEmoji":       stickerCatalog,
 	"GetStickerSet":           stickerCatalog,
 	"SendSticker":             viaResolvePeer,
 	"SetDraft":                viaResolvePeer,

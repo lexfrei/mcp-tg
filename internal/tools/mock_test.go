@@ -111,6 +111,8 @@ type mockClient struct {
 	lastStickerKind telegram.StickerKind
 
 	lastStickerFeatured bool
+	lastEmojiSearch     telegram.CustomEmojiSearch
+	emojiPage           telegram.CustomEmojiPage
 	// Media extras.
 	lastVoicePath   string
 	lastVoiceOpts   telegram.VoiceOpts
@@ -602,6 +604,14 @@ func (m *mockClient) ListStickerSets(
 	m.lastStickerFeatured = featured
 
 	return m.sets, m.err
+}
+
+func (m *mockClient) SearchCustomEmoji(
+	_ context.Context, search telegram.CustomEmojiSearch,
+) (telegram.CustomEmojiPage, error) {
+	m.lastEmojiSearch = search
+
+	return m.emojiPage, m.err
 }
 
 func (m *mockClient) GetStickerSet(_ context.Context, _ string) (*telegram.StickerSetFull, error) {

@@ -122,3 +122,52 @@ func TestStickersListSets_RejectsUnknownValues(t *testing.T) {
 		}
 	}
 }
+
+func TestCustomEmojiSearch_ReturnsStringIDsAndTheNextOffset(t *testing.T) {
+	mock := &mockClient{emojiPage: telegram.CustomEmojiPage{
+		Emoji:      []telegram.Sticker{{FileID: customEmojiID, Emoji: "🤖", Free: new(true)}},
+		NextOffset: 40,
+	}}
+
+	_, result, err := NewCustomEmojiSearchHandler(mock)(context.Background(), nil,
+		CustomEmojiSearchParams{Query: " robot ", Emoji: "🤖", Limit: new(20), Offset: new(20)})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	want := telegram.CustomEmojiSearch{Query: "robot", Emoji: "🤖", Limit: 20, Offset: 20}
+	if mock.lastEmojiSearch != want {
+		t.Errorf("search = %+v, want %+v", mock.lastEmojiSearch, want)
+	}
+
+	if result.Count != 1 || result.CustomEmoji[0].ID != "5181593617004757506" || result.NextOffset != 40 {
+		t.Errorf("result = %+v", result)
+	}
+
+	if !strings.Contains(result.Output, "fileID:5181593617004757506 (emoji: 🤖, free)") {
+		t.Errorf("output = %q", result.Output)
+	}
+}
+
+func TestCustomEmojiSearch_ValidatesBeforeTheRequest(t *testing.T) {
+	for name, tc := range map[string]struct {
+		params CustomEmojiSearchParams
+		want   error
+	}{
+		"nothing to search for": {CustomEmojiSearchParams{Query: " "}, ErrQueryOrEmojiRequired},
+		"negative limit":        {CustomEmojiSearchParams{Query: "x", Limit: new(-1)}, ErrNegativeLimit},
+		"limit over the page":   {CustomEmojiSearchParams{Query: "x", Limit: new(101)}, ErrCustomEmojiLimit},
+		"negative offset":       {CustomEmojiSearchParams{Query: "x", Offset: new(-1)}, ErrNegativeOffset},
+	} {
+		mock := &mockClient{}
+
+		_, _, err := NewCustomEmojiSearchHandler(mock)(context.Background(), nil, tc.params)
+		if !errors.Is(err, tc.want) || !errors.Is(err, ErrValidation) {
+			t.Errorf("%s: error = %v, want %v", name, err, tc.want)
+		}
+
+		if mock.lastEmojiSearch != (telegram.CustomEmojiSearch{}) {
+			t.Errorf("%s: the search was sent", name)
+		}
+	}
+}

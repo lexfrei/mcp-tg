@@ -207,6 +207,10 @@ func (NoopClient) ListStickerSets(_ context.Context, _ telegram.StickerKind, _ b
 	return nil, nil
 }
 
+func (NoopClient) SearchCustomEmoji(_ context.Context, _ telegram.CustomEmojiSearch) (telegram.CustomEmojiPage, error) {
+	return telegram.CustomEmojiPage{}, nil
+}
+
 func (NoopClient) GetStickerSet(_ context.Context, _ string) (*telegram.StickerSetFull, error) {
 	return &telegram.StickerSetFull{}, nil
 }

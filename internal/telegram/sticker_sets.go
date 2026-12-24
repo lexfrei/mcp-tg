@@ -1,6 +1,7 @@
 package telegram
 
 import (
+	"cmp"
 	"context"
 
 	"github.com/cockroachdb/errors"
@@ -10,6 +11,11 @@ import (
 // errStickersNotModified is an answer only a request that names a cached
 // hash can get, and the requests here name none.
 var errStickersNotModified = errors.New("telegram answered that a list this client never cached has not changed")
+
+// MaxCustomEmojiSearch is the largest page messages.searchStickers is asked
+// for. Telegram's method page names no maximum; TDLib marks the same number
+// as a server-side limit.
+const MaxCustomEmojiSearch = 100
 
 // ListStickerSets lists the sticker sets of one kind the account has
 // installed, or the ones Telegram features.
@@ -62,4 +68,26 @@ func (w *Wrapper) featuredStickerSets(ctx context.Context, kind StickerKind) ([]
 	}
 
 	return stickerSetsFromCovered(featured.Sets), nil
+}
+
+// SearchCustomEmoji searches the globally available custom emoji one by one,
+// not by pack.
+func (w *Wrapper) SearchCustomEmoji(ctx context.Context, search CustomEmojiSearch) (CustomEmojiPage, error) {
+	result, err := w.api.MessagesSearchStickers(ctx, &tg.MessagesSearchStickersRequest{
+		Emojis:   true,
+		Q:        search.Query,
+		Emoticon: search.Emoji,
+		Offset:   search.Offset,
+		Limit:    cmp.Or(search.Limit, MaxCustomEmojiSearch),
+	})
+	if err != nil {
+		return CustomEmojiPage{}, errors.Wrap(err, "searching custom emoji")
+	}
+
+	found, ok := result.(*tg.MessagesFoundStickers)
+	if !ok {
+		return CustomEmojiPage{}, errStickersNotModified
+	}
+
+	return CustomEmojiPage{Emoji: convertStickers(found.Stickers), NextOffset: found.NextOffset}, nil
 }

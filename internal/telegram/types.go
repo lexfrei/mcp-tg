@@ -217,6 +217,22 @@ const (
 	StickerKindCustomEmoji StickerKind = "custom_emoji"
 )
 
+// CustomEmojiSearch selects custom emoji by keywords, by a space-separated
+// list of plain emoji, or by both.
+type CustomEmojiSearch struct {
+	Query  string
+	Emoji  string
+	Limit  int
+	Offset int
+}
+
+// CustomEmojiPage is one page of found custom emoji. NextOffset is zero when
+// Telegram names no further page.
+type CustomEmojiPage struct {
+	Emoji      []Sticker
+	NextOffset int
+}
+
 // StickerSet holds metadata about a sticker set.
 type StickerSet struct {
 	ID    int64  `json:"id"`

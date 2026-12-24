@@ -59,7 +59,7 @@ func definitionHints() []definitionHint {
 		{MessagesGetButtonsTool, "", MessagesPressButtonTool, ". %s presses one"},
 		{MessagesPressButtonTool, "row", MessagesGetButtonsTool, seeAlso},
 		{MessagesPressButtonTool, "column", MessagesGetButtonsTool, seeAlso},
-		{MessagesWaitTool, "", MessagesListTool, inParentheses},
+		{MessagesWaitTool, "", MessagesListTool, ". %s reads the history"},
 		{PollsVoteTool, "options", PollsGetTool, ". %s lists the options"},
 		{PrivacySetTool, "key", PrivacyGetTool, ", as in %s"},
 		{StickersSendTool, "", StickersGetSetTool, " %s reads it."},

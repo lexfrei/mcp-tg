@@ -367,9 +367,8 @@ type Participant struct {
 }
 
 // NewestPage is one server page of a chat's newest messages. Oldest and Newest
-// bound the page as the server sent it, service messages included, which
-// Messages leaves out: a page of nothing but joins has no Messages and still
-// says how far it reached. Both are 0 for an empty chat.
+// bound the page as the server sent it and are 0 for an empty chat. Messages
+// includes service messages: which ones count is the reader's choice.
 type NewestPage struct {
 	Messages       []Message
 	Oldest, Newest int

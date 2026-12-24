@@ -448,7 +448,7 @@ func (w *Wrapper) GetNewestPage(ctx context.Context, peer InputPeer, topicID int
 	}
 
 	return NewestPage{
-		Messages: withoutService(data.Messages),
+		Messages: data.Messages,
 		Oldest:   data.NextOffset,
 		Newest:   data.Newest,
 		HasMore:  historyMayHaveMore(false, data.RawCount, maxHistoryPage, data.NextOffset),

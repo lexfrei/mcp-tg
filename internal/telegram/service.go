@@ -58,8 +58,8 @@ func ServiceActions() []string {
 
 const callMissed = "missed"
 
-// ServiceAction says what a service message reports. Who did it is the
-// message's sender, unless AutoSettingFrom is set.
+// ServiceAction says what a service message reports. The message's sender is
+// normally who did it; with AutoSettingFrom set, nobody did it by hand.
 type ServiceAction struct {
 	Action   string    `json:"action"`
 	Users    []PeerRef `json:"users,omitempty"`    // whom it was done to, or who else is in the call

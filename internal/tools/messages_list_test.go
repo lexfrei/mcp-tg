@@ -200,6 +200,7 @@ func TestMessagesListHandler_TypeFilterOffsetDateFirstPageOnly(t *testing.T) {
 	from := 500
 	to := 3000
 	mock := &mockClient{
+		historyHasMore: true,
 		getHistoryFn: func(_ telegram.InputPeer, opts telegram.HistoryOpts) ([]telegram.Message, int, error) {
 			switch opts.OffsetID {
 			case 0:
@@ -239,6 +240,93 @@ func TestMessagesListHandler_TypeFilterOffsetDateFirstPageOnly(t *testing.T) {
 
 	if got := mock.getHistoryOpts[1].MinDate; got != from {
 		t.Errorf("second-page MinDate = %d, want %d (fromDate floor rides every page)", got, from)
+	}
+}
+
+// A match left unreturned in the last page is still an older match, so
+// hasMore must say so although the history itself has ended.
+func TestMessagesListHandler_TypeFilterHasMoreCountsLeftoverMatches(t *testing.T) {
+	for name, tc := range map[string]struct {
+		photos int
+		want   bool
+	}{
+		"matches left":     {photos: 11, want: true},
+		"no matches left":  {photos: 10},
+		"limit not filled": {photos: 9},
+	} {
+		limit := 10
+		mock := &mockClient{messages: append(typeFilterPage(1000, tc.photos, "photo"), telegram.Message{ID: 900, Type: "voice"})}
+
+		_, res, err := NewMessagesListHandler(mock)(context.Background(), nil, MessagesListParams{
+			Peer: "@x", Type: "photo", Limit: &limit,
+		})
+		if err != nil {
+			t.Fatalf("%s: unexpected error: %v", name, err)
+		}
+
+		if res.HasMore != tc.want {
+			t.Errorf("%s: HasMore = %v, want %v", name, res.HasMore, tc.want)
+		}
+
+		if want := min(tc.photos, limit); res.Count != want {
+			t.Errorf("%s: Count = %d, want %d", name, res.Count, want)
+		}
+	}
+}
+
+func TestMessagesListHandler_TypeFilterStopsAtTheScanCap(t *testing.T) {
+	mock := &mockClient{
+		historyHasMore: true,
+		getHistoryFn: func(_ telegram.InputPeer, opts telegram.HistoryOpts) ([]telegram.Message, int, error) {
+			start := 100000
+			if opts.OffsetID != 0 {
+				start = opts.OffsetID - 1
+			}
+
+			return typeFilterPage(start, telegram.DefaultLimit, "voice"), 90000, nil
+		},
+	}
+
+	_, res, err := NewMessagesListHandler(mock)(context.Background(), nil, MessagesListParams{Peer: "@x", Type: "photo"})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if want := maxTypeFilterScan / telegram.DefaultLimit; mock.getHistoryCalls != want {
+		t.Errorf("GetHistory calls = %d, want %d", mock.getHistoryCalls, want)
+	}
+
+	if res.Count != 0 || !res.HasMore {
+		t.Errorf("Count = %d, HasMore = %v, want 0 and true", res.Count, res.HasMore)
+	}
+}
+
+// A short page of nothing but service messages must not end the scan while
+// the pager reports older history: the filter reads them to keep its cursor
+// moving, and drops them itself.
+func TestMessagesListHandler_TypeFilterWalksPastServiceMessages(t *testing.T) {
+	mock := &mockClient{historyHasMore: true}
+	mock.getHistoryFn = func(_ telegram.InputPeer, opts telegram.HistoryOpts) ([]telegram.Message, int, error) {
+		if opts.OffsetID == 971 {
+			mock.historyHasMore = false
+
+			return []telegram.Message{{ID: 900, Type: "photo"}}, 31, nil
+		}
+
+		if !opts.IncludeService {
+			return nil, 31, nil
+		}
+
+		return typeFilterPage(1000, 30, telegram.MessageTypeService), 31, nil
+	}
+
+	_, res, err := NewMessagesListHandler(mock)(context.Background(), nil, MessagesListParams{Peer: "@x", Type: "photo"})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if len(res.Messages) != 1 || res.Messages[0].ID != 900 || res.HasMore {
+		t.Errorf("messages = %+v, hasMore = %v, want only photo 900 and no more", res.Messages, res.HasMore)
 	}
 }
 

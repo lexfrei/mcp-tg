@@ -204,8 +204,6 @@ func fetchMessagesByType(
 		state.offsetID = page.nextOffsetID
 	}
 
-	state.applyScanLimit(effectiveLimit)
-
 	return MessagesListResult{
 		Count:        len(state.filtered),
 		Total:        state.total,
@@ -237,12 +235,6 @@ func (state *messageTypeFilterState) applyPage(page messageTypeFilterPage, messa
 		state.total = page.total
 	}
 
-	if len(page.messages) == 0 {
-		state.hasMore = false
-
-		return
-	}
-
 	state.scanned += len(page.messages)
 	state.hasMore = page.hasMore
 
@@ -252,16 +244,13 @@ func (state *messageTypeFilterState) applyPage(page messageTypeFilterPage, messa
 			continue
 		}
 
-		state.filtered = append(state.filtered, *msg)
 		if len(state.filtered) >= effectiveLimit {
+			state.hasMore = true
+
 			return
 		}
-	}
-}
 
-func (state *messageTypeFilterState) applyScanLimit(effectiveLimit int) {
-	if state.scanned >= maxTypeFilterScan && len(state.filtered) < effectiveLimit {
-		state.hasMore = true
+		state.filtered = append(state.filtered, *msg)
 	}
 }
 
@@ -280,27 +269,23 @@ func fetchMessageTypeFilterPage(
 	offsetID int,
 	offsetDate int,
 ) (messageTypeFilterPage, error) {
-	// Bound each call to one VISIBLE page (DefaultLimit=100), not
-	// effectiveLimit: the outer loop drives its own pagination and counts
-	// filtered matches against effectiveLimit, so a larger Limit here
-	// would page far beyond one outer step against GetHistory's internal
-	// pager. This is "one visible page per call", NOT literally one server
-	// page — GetHistory may itself issue several server RPCs to fill 100
-	// visible messages in a service-message-heavy chat (bounded by
-	// maxHistoryScan). Do NOT set SinglePage to make that literal: it would
-	// break the outer loop's hasMorePage(visible, 100) signal when service
-	// messages thin a page. The fromDate floor rides every page;
-	// offset_date only the first.
+	// Each call is bounded to one page (DefaultLimit), not effectiveLimit:
+	// the outer loop drives its own pagination and counts matches against
+	// effectiveLimit, so a larger Limit here would page far beyond one
+	// outer step against GetHistory's internal pager. Service messages are
+	// always read and dropped by the filter: left out by the pager, a
+	// stretch of them would hand back a page with no cursor to go on from.
+	// The fromDate floor rides every page; offset_date only the first.
 	opts := telegram.HistoryOpts{
 		Limit:      telegram.DefaultLimit,
 		OffsetID:   offsetID,
 		OffsetDate: offsetDate,
 		MinDate:    deref(params.FromDate),
 
-		IncludeService: params.Type == telegram.MessageTypeService,
+		IncludeService: true,
 	}
 
-	msgs, total, err := getMessageHistoryPage(ctx, client, peer, deref(params.TopicID), opts)
+	msgs, total, hasMore, err := getMessageHistoryPage(ctx, client, peer, deref(params.TopicID), opts)
 	if err != nil {
 		return messageTypeFilterPage{}, err
 	}
@@ -308,7 +293,7 @@ func fetchMessageTypeFilterPage(
 	return messageTypeFilterPage{
 		messages:     msgs,
 		total:        total,
-		hasMore:      hasMorePage(len(msgs), opts.Limit),
+		hasMore:      hasMore,
 		nextOffsetID: nextHistoryOffsetID(msgs),
 	}, nil
 }
@@ -317,28 +302,20 @@ func (p messageTypeFilterPage) hasNext(currentOffsetID int) bool {
 	return p.hasMore && p.nextOffsetID != 0 && p.nextOffsetID != currentOffsetID
 }
 
+//nolint:gocritic // unnamedResult: a named (msgs, total, hasMore, err) tuple adds no clarity.
 func getMessageHistoryPage(
 	ctx context.Context, client telegram.Client,
 	peer telegram.InputPeer, topicID int, opts telegram.HistoryOpts,
-) ([]telegram.Message, int, error) {
-	// The type-filter path drives its own outer scan loop and derives
-	// hasMore from maxTypeFilterScan (applyScanLimit), so the wrapper's
-	// per-call hasMore is not used here.
+) ([]telegram.Message, int, bool, error) {
 	if topicID > 0 {
-		msgs, total, _, err := client.GetTopicMessages(ctx, peer, topicID, opts)
-		if err != nil {
-			return nil, 0, errors.Wrap(err, "getting topic messages")
-		}
+		msgs, total, hasMore, err := client.GetTopicMessages(ctx, peer, topicID, opts)
 
-		return msgs, total, nil
+		return msgs, total, hasMore, errors.Wrap(err, "getting topic messages")
 	}
 
-	msgs, total, _, err := client.GetHistory(ctx, peer, opts)
-	if err != nil {
-		return nil, 0, errors.Wrap(err, "getting message history")
-	}
+	msgs, total, hasMore, err := client.GetHistory(ctx, peer, opts)
 
-	return msgs, total, nil
+	return msgs, total, hasMore, errors.Wrap(err, "getting message history")
 }
 
 func messageListEffectiveLimit(requestedLimit int) int {

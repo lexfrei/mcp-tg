@@ -125,7 +125,7 @@ Every tool that takes a `peer` accepts the identifier formats described in [Peer
 
 ### Stickers (3)
 
-- `tg_stickers_search` — Search sticker sets
+- `tg_stickers_search` — Search sticker sets, or custom emoji packs with `type: "custom_emoji"`
 - `tg_stickers_get_set` — Get a sticker set
 - `tg_stickers_send` — Send a sticker (read its set first, see below)
 

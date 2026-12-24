@@ -121,6 +121,9 @@ var ErrInvalidStickerFileID = errors.New(
 	"sticker file ID must be a decimal integer string, as printed by tg_stickers_get_set",
 )
 
+// ErrInvalidStickerType is returned for an unknown sticker set type.
+var ErrInvalidStickerType = errors.New("type must be stickers or custom_emoji")
+
 // ErrEmojiRequired is returned when an emoji parameter is missing.
 var ErrEmojiRequired = errors.New("emoji is required")
 

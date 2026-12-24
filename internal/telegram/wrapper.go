@@ -1769,11 +1769,19 @@ func (w *Wrapper) GetForumTopics(ctx context.Context, peer InputPeer, opts Topic
 	return extractForumTopics(result), nil
 }
 
-// SearchStickerSets searches for sticker sets by query.
-func (w *Wrapper) SearchStickerSets(ctx context.Context, query string) ([]StickerSet, error) {
-	result, err := w.api.MessagesSearchStickerSets(ctx, &tg.MessagesSearchStickerSetsRequest{
-		Q: query,
-	})
+// SearchStickerSets searches for sticker sets of one kind by query.
+func (w *Wrapper) SearchStickerSets(ctx context.Context, kind StickerKind, query string) ([]StickerSet, error) {
+	var (
+		result tg.MessagesFoundStickerSetsClass
+		err    error
+	)
+
+	if kind == StickerKindCustomEmoji {
+		result, err = w.api.MessagesSearchEmojiStickerSets(ctx, &tg.MessagesSearchEmojiStickerSetsRequest{Q: query})
+	} else {
+		result, err = w.api.MessagesSearchStickerSets(ctx, &tg.MessagesSearchStickerSetsRequest{Q: query})
+	}
+
 	if err != nil {
 		return nil, errors.Wrap(err, "searching sticker sets")
 	}

@@ -108,6 +108,7 @@ type mockClient struct {
 	getSendAsCalls  int
 	resolvedQueries []string
 	lastStickerID   int64
+	lastStickerKind telegram.StickerKind
 	// Media extras.
 	lastVoicePath   string
 	lastVoiceOpts   telegram.VoiceOpts
@@ -583,7 +584,10 @@ func (m *mockClient) GetForumTopics(_ context.Context, peer telegram.InputPeer, 
 	return m.topics, m.err
 }
 
-func (m *mockClient) SearchStickerSets(_ context.Context, query string) ([]telegram.StickerSet, error) {
+func (m *mockClient) SearchStickerSets(
+	_ context.Context, kind telegram.StickerKind, query string,
+) ([]telegram.StickerSet, error) {
+	m.lastStickerKind = kind
 	m.lastQuery = query
 
 	return m.sets, m.err

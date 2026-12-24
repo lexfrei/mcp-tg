@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/cockroachdb/errors"
 	"github.com/lexfrei/mcp-tg/v2/internal/telegram"
 )
 
@@ -50,5 +51,32 @@ func TestExplainMTProtoCode_PremiumAccountRequired(t *testing.T) {
 	got := explainMTProtoCode("rpc error code 403: PREMIUM_ACCOUNT_REQUIRED")
 	if !strings.Contains(got, "Telegram Premium") {
 		t.Errorf("explanation = %q, want it to name Telegram Premium", got)
+	}
+}
+
+func TestStickersSearch_PassesTheType(t *testing.T) {
+	for typ, want := range map[string]telegram.StickerKind{
+		"":             telegram.StickerKindSticker,
+		"stickers":     telegram.StickerKindSticker,
+		"custom_emoji": telegram.StickerKindCustomEmoji,
+	} {
+		mock := &mockClient{}
+
+		_, _, err := NewStickersSearchHandler(mock)(context.Background(), nil, StickersSearchParams{Query: "robot", Type: typ})
+		if err != nil {
+			t.Fatalf("type %q: %v", typ, err)
+		}
+
+		if mock.lastStickerKind != want {
+			t.Errorf("type %q searched %q, want %q", typ, mock.lastStickerKind, want)
+		}
+	}
+}
+
+func TestStickersSearch_RejectsAnUnknownType(t *testing.T) {
+	_, _, err := NewStickersSearchHandler(&mockClient{})(context.Background(), nil,
+		StickersSearchParams{Query: "robot", Type: "masks"})
+	if !errors.Is(err, ErrInvalidStickerType) || !errors.Is(err, ErrValidation) {
+		t.Errorf("error = %v, want ErrInvalidStickerType", err)
 	}
 }

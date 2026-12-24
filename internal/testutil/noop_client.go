@@ -199,7 +199,7 @@ func (NoopClient) GetForumTopics(_ context.Context, _ telegram.InputPeer, _ tele
 	return nil, nil
 }
 
-func (NoopClient) SearchStickerSets(_ context.Context, _ string) ([]telegram.StickerSet, error) {
+func (NoopClient) SearchStickerSets(_ context.Context, _ telegram.StickerKind, _ string) ([]telegram.StickerSet, error) {
 	return nil, nil
 }
 

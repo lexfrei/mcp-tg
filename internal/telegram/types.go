@@ -207,6 +207,16 @@ type ForumTopic struct {
 	Date  int    `json:"date"`
 }
 
+// StickerKind tells apart the two kinds of set Telegram lists and searches
+// with separate methods.
+type StickerKind string
+
+// The sticker kinds, spelled as tool callers write them.
+const (
+	StickerKindSticker     StickerKind = "stickers"
+	StickerKindCustomEmoji StickerKind = "custom_emoji"
+)
+
 // StickerSet holds metadata about a sticker set.
 type StickerSet struct {
 	ID    int64  `json:"id"`

@@ -155,7 +155,7 @@ type TopicClient interface {
 
 // StickerClient handles sticker operations.
 type StickerClient interface {
-	SearchStickerSets(ctx context.Context, query string) ([]StickerSet, error)
+	SearchStickerSets(ctx context.Context, kind StickerKind, query string) ([]StickerSet, error)
 	GetStickerSet(ctx context.Context, name string) (*StickerSetFull, error)
 	SendSticker(ctx context.Context, peer InputPeer, stickerFileID int64, sendAs *InputPeer) (*Message, error)
 }

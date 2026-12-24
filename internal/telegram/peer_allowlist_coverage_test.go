@@ -18,6 +18,7 @@ const (
 		"verified binds them to from_peer, so the wrapper reads them first and refuses an ID of any other chat"
 	ownAccount     = "acts on the account's own profile or presence and names no chat"
 	stickerCatalog = "reads the public sticker catalogue and names no chat"
+	stickerSetList = "lists sticker sets, which are not peers, and returns nothing that names one"
 )
 
 // allowlistPassThrough is every Client method PeerAllowlist leaves to the
@@ -97,6 +98,8 @@ var allowlistPassThrough = map[string]string{
 	"EditForumTopic":          viaResolvePeer,
 	"DeleteForumTopic":        viaResolvePeer,
 	"SearchStickerSets":       stickerCatalog,
+	"ListStickerSets":         stickerSetList,
+	"SearchCustomEmoji":       stickerCatalog,
 	"GetStickerSet":           stickerCatalog,
 	"SendSticker":             viaResolvePeer,
 	"SetDraft":                viaResolvePeer,

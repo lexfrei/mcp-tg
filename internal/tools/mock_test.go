@@ -108,6 +108,11 @@ type mockClient struct {
 	getSendAsCalls  int
 	resolvedQueries []string
 	lastStickerID   int64
+	lastStickerKind telegram.StickerKind
+
+	lastStickerFeatured bool
+	lastEmojiSearch     telegram.CustomEmojiSearch
+	emojiPage           telegram.CustomEmojiPage
 	// Media extras.
 	lastVoicePath   string
 	lastVoiceOpts   telegram.VoiceOpts
@@ -583,10 +588,30 @@ func (m *mockClient) GetForumTopics(_ context.Context, peer telegram.InputPeer, 
 	return m.topics, m.err
 }
 
-func (m *mockClient) SearchStickerSets(_ context.Context, query string) ([]telegram.StickerSet, error) {
+func (m *mockClient) SearchStickerSets(
+	_ context.Context, kind telegram.StickerKind, query string,
+) ([]telegram.StickerSet, error) {
+	m.lastStickerKind = kind
 	m.lastQuery = query
 
 	return m.sets, m.err
+}
+
+func (m *mockClient) ListStickerSets(
+	_ context.Context, kind telegram.StickerKind, featured bool,
+) ([]telegram.StickerSet, error) {
+	m.lastStickerKind = kind
+	m.lastStickerFeatured = featured
+
+	return m.sets, m.err
+}
+
+func (m *mockClient) SearchCustomEmoji(
+	_ context.Context, search telegram.CustomEmojiSearch,
+) (telegram.CustomEmojiPage, error) {
+	m.lastEmojiSearch = search
+
+	return m.emojiPage, m.err
 }
 
 func (m *mockClient) GetStickerSet(_ context.Context, _ string) (*telegram.StickerSetFull, error) {

@@ -5,7 +5,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/lexfrei/mcp-tg/internal/telegram"
+	"github.com/lexfrei/mcp-tg/v2/internal/telegram"
 )
 
 // unknownValue is the catch-all label used when a renderer is handed a

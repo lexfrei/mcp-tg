@@ -7,7 +7,7 @@ import (
 
 	"github.com/cockroachdb/errors"
 	"github.com/gotd/td/tgerr"
-	"github.com/lexfrei/mcp-tg/internal/telegram"
+	"github.com/lexfrei/mcp-tg/v2/internal/telegram"
 )
 
 // ErrValidation indicates invalid parameters provided by the caller.

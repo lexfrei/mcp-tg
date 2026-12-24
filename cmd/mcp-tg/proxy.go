@@ -8,7 +8,7 @@ import (
 	"github.com/gotd/td/telegram/dcs"
 	"golang.org/x/net/proxy"
 
-	"github.com/lexfrei/mcp-tg/internal/config"
+	"github.com/lexfrei/mcp-tg/v2/internal/config"
 )
 
 // errSOCKSNoContext is returned if x/net's SOCKS5 dialer ever stops

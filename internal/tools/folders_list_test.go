@@ -4,7 +4,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/lexfrei/mcp-tg/internal/telegram"
+	"github.com/lexfrei/mcp-tg/v2/internal/telegram"
 )
 
 // peers is the chat list tg_folders_edit takes back, so it must hold the

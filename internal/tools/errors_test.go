@@ -9,7 +9,7 @@ import (
 	"github.com/cockroachdb/errors"
 	"github.com/gotd/td/rpc"
 	"github.com/gotd/td/tgerr"
-	"github.com/lexfrei/mcp-tg/internal/telegram"
+	"github.com/lexfrei/mcp-tg/v2/internal/telegram"
 )
 
 // A FLOOD_WAIT that survives the retry middleware reaches the tools layer as a

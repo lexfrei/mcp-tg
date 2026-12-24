@@ -5,7 +5,7 @@ import (
 	"slices"
 
 	"github.com/gotd/td/tgerr"
-	"github.com/lexfrei/mcp-tg/internal/telegram"
+	"github.com/lexfrei/mcp-tg/v2/internal/telegram"
 )
 
 // getMessagesMaxIDs is the per-call id ceiling Telegram DOCUMENTS for

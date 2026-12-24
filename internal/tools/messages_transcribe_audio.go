@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"github.com/gotd/td/tg"
-	"github.com/lexfrei/mcp-tg/internal/telegram"
+	"github.com/lexfrei/mcp-tg/v2/internal/telegram"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 

@@ -10,7 +10,7 @@ import (
 	"github.com/gotd/td/telegram"
 	"github.com/gotd/td/tg"
 
-	tgclient "github.com/lexfrei/mcp-tg/internal/telegram"
+	tgclient "github.com/lexfrei/mcp-tg/v2/internal/telegram"
 )
 
 // newConnectionLossMiddleware resends a query once when the connection to

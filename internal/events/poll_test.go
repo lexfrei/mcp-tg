@@ -14,8 +14,8 @@ import (
 	"github.com/gotd/td/tgerr"
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 
-	"github.com/lexfrei/mcp-tg/internal/telegram"
-	"github.com/lexfrei/mcp-tg/internal/testutil"
+	"github.com/lexfrei/mcp-tg/v2/internal/telegram"
+	"github.com/lexfrei/mcp-tg/v2/internal/testutil"
 )
 
 const (

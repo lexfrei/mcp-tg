@@ -3,7 +3,7 @@ package tools
 import (
 	"testing"
 
-	"github.com/lexfrei/mcp-tg/internal/telegram"
+	"github.com/lexfrei/mcp-tg/v2/internal/telegram"
 )
 
 func TestParticipantTypeLabel_UnknownSurfacesAsUnknown(t *testing.T) {

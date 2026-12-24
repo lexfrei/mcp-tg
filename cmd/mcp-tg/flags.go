@@ -9,7 +9,7 @@ import (
 
 	"github.com/cockroachdb/errors"
 
-	"github.com/lexfrei/mcp-tg/internal/tools"
+	"github.com/lexfrei/mcp-tg/v2/internal/tools"
 )
 
 // versionFlag prints build metadata and exits without starting the server.

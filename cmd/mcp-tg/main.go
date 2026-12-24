@@ -23,14 +23,14 @@ import (
 	"go.uber.org/zap/zapcore"
 	"golang.org/x/sync/errgroup"
 
-	"github.com/lexfrei/mcp-tg/internal/completions"
-	"github.com/lexfrei/mcp-tg/internal/config"
-	"github.com/lexfrei/mcp-tg/internal/events"
-	mcpmw "github.com/lexfrei/mcp-tg/internal/middleware"
-	"github.com/lexfrei/mcp-tg/internal/prompts"
-	"github.com/lexfrei/mcp-tg/internal/resources"
-	tgclient "github.com/lexfrei/mcp-tg/internal/telegram"
-	"github.com/lexfrei/mcp-tg/internal/tools"
+	"github.com/lexfrei/mcp-tg/v2/internal/completions"
+	"github.com/lexfrei/mcp-tg/v2/internal/config"
+	"github.com/lexfrei/mcp-tg/v2/internal/events"
+	mcpmw "github.com/lexfrei/mcp-tg/v2/internal/middleware"
+	"github.com/lexfrei/mcp-tg/v2/internal/prompts"
+	"github.com/lexfrei/mcp-tg/v2/internal/resources"
+	tgclient "github.com/lexfrei/mcp-tg/v2/internal/telegram"
+	"github.com/lexfrei/mcp-tg/v2/internal/tools"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 

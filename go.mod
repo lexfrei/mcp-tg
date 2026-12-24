@@ -1,4 +1,4 @@
-module github.com/lexfrei/mcp-tg
+module github.com/lexfrei/mcp-tg/v2
 
 go 1.27.5
 

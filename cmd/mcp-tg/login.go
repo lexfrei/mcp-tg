@@ -15,7 +15,7 @@ import (
 	"github.com/gotd/td/tg"
 	"golang.org/x/term"
 
-	"github.com/lexfrei/mcp-tg/internal/config"
+	"github.com/lexfrei/mcp-tg/v2/internal/config"
 )
 
 const loginCommand = "login"

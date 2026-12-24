@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/lexfrei/mcp-tg/internal/middleware"
+	"github.com/lexfrei/mcp-tg/v2/internal/middleware"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 

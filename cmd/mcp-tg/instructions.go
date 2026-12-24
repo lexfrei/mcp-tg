@@ -6,7 +6,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/lexfrei/mcp-tg/internal/tools"
+	"github.com/lexfrei/mcp-tg/v2/internal/tools"
 )
 
 // serverInstructions describes the server as policy leaves it. It is built

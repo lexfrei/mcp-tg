@@ -7,7 +7,7 @@ import (
 	"github.com/gotd/td/session"
 	"github.com/lexfrei/keychain"
 
-	"github.com/lexfrei/mcp-tg/internal/config"
+	"github.com/lexfrei/mcp-tg/v2/internal/config"
 )
 
 // fakeStore is an in-memory secretStore for tests. When getErr is set, Get

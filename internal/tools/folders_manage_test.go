@@ -5,7 +5,7 @@ import (
 	"testing"
 
 	"github.com/cockroachdb/errors"
-	"github.com/lexfrei/mcp-tg/internal/telegram"
+	"github.com/lexfrei/mcp-tg/v2/internal/telegram"
 )
 
 // Omitted peers keep the folder's chats: the client gets nil.

@@ -6,8 +6,8 @@ import (
 	"github.com/cockroachdb/errors"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/lexfrei/mcp-tg/internal/resources"
-	tgclient "github.com/lexfrei/mcp-tg/internal/telegram"
+	"github.com/lexfrei/mcp-tg/v2/internal/resources"
+	tgclient "github.com/lexfrei/mcp-tg/v2/internal/telegram"
 )
 
 // errPeerResolvedToNothing is returned when a subscribed URI resolves to the

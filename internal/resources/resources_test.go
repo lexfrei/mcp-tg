@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/lexfrei/mcp-tg/internal/telegram"
-	"github.com/lexfrei/mcp-tg/internal/testutil"
+	"github.com/lexfrei/mcp-tg/v2/internal/telegram"
+	"github.com/lexfrei/mcp-tg/v2/internal/testutil"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 

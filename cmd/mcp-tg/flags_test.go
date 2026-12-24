@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lexfrei/mcp-tg/internal/tools"
+	"github.com/lexfrei/mcp-tg/v2/internal/tools"
 )
 
 func TestVersionRequested(t *testing.T) {

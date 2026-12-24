@@ -5,7 +5,7 @@ import (
 	"slices"
 
 	"github.com/cockroachdb/errors"
-	"github.com/lexfrei/mcp-tg/internal/telegram"
+	"github.com/lexfrei/mcp-tg/v2/internal/telegram"
 )
 
 // NewMessageFilter decides which new messages count.

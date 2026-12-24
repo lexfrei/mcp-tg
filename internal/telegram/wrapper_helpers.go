@@ -1,6 +1,7 @@
 package telegram
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"mime"
@@ -1364,9 +1365,7 @@ func convertStickerSetFull(result *tg.MessagesStickerSet) *StickerSetFull {
 			}
 
 			for _, attr := range document.Attributes {
-				if s, ok := attr.(*tg.DocumentAttributeSticker); ok {
-					sticker.Emoji = s.Alt
-				}
+				sticker.Emoji = cmp.Or(stickerAlt(attr), sticker.Emoji)
 			}
 
 			full.Stickers = append(full.Stickers, sticker)
@@ -1374,6 +1373,20 @@ func convertStickerSetFull(result *tg.MessagesStickerSet) *StickerSetFull {
 	}
 
 	return full
+}
+
+// stickerAlt returns the emoji a sticker document stands for. A custom
+// emoji pack is a sticker set whose documents carry it in their own
+// attribute, not in the sticker one.
+func stickerAlt(attr tg.DocumentAttributeClass) string {
+	switch typed := attr.(type) {
+	case *tg.DocumentAttributeSticker:
+		return typed.Alt
+	case *tg.DocumentAttributeCustomEmoji:
+		return typed.Alt
+	default:
+		return ""
+	}
 }
 
 // usersFromParticipants also caches the access hashes the listing carries:

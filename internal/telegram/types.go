@@ -521,7 +521,7 @@ type ReactionOpts struct {
 }
 
 // DialogOpts configures dialog listing. Archived lists the archive
-// instead of the main chat list; the server returns one or the other.
+// instead of the main chat list; a listing holds one or the other.
 // OffsetDate, OffsetID and OffsetPeer are messages.getDialogs' cursor: the
 // LastMessageDate, TopMessageID and Peer of the last dialog already read.
 // OffsetDate alone works too, but skips dialogs that share that date with
@@ -537,9 +537,7 @@ type DialogOpts struct {
 }
 
 // DialogResult is a dialog listing. HasMore reports whether more dialogs may
-// remain, including when a bounded scan or a stalled cursor stopped it; the
-// unfiltered Wrapper.GetDialogsResult is the exception, leaving it false when
-// its page bound, a safety net, stops the walk short of Limit.
+// remain, including when a bounded scan or a stalled cursor stopped it.
 //
 // Next is the request that continues the listing, cursor included. It is nil
 // when HasMore is false, and also when no dialog returned can mark the place

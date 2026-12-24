@@ -98,8 +98,7 @@ func (c *listingCache) fetch(ctx context.Context) (telegram.DialogResult, error)
 }
 
 // appendUnlisted adds the archived dialogs the main listing did not return. A
-// chat can move between the two requests, and whether the main request leaves
-// the archive out has not been checked against a live account.
+// chat can move between the two requests and come back from both.
 func appendUnlisted(main, archive []telegram.Dialog) []telegram.Dialog {
 	listed := make(map[telegram.InputPeer]bool, len(main))
 	for idx := range main {

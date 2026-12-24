@@ -154,7 +154,8 @@ func validateDialogsLimit(limit int) error {
 func DialogsListTool() *mcp.Tool {
 	return &mcp.Tool{
 		Name: "tg_dialogs_list",
-		Description: "List all Telegram dialogs (chats, groups, channels). " +
+		Description: "List the dialogs (chats, groups, channels) of the main Telegram chat list; " +
+			"archived ones are listed only with archived: true. " +
 			"To get the next page, copy every nextOffsetDate/nextOffsetId/nextOffsetPeer field the result carries " +
 			"into offsetDate/offsetId/offsetPeer verbatim and leave out the ones it lacks. " +
 			"offsetDate alone also works, but can skip or repeat dialogs whose last message falls in that same second. " +

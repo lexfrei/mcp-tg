@@ -511,12 +511,8 @@ func (list *PeerAllowlist) walkDialogs(ctx context.Context, opts DialogOpts, wal
 	}
 
 	// The place reached is marked by a chat that may be off the list, which
-	// the caller must not learn of and could not pass back. The date alone
-	// marks it one second late, so the next call repeats that second's
-	// dialogs instead of skipping some of them.
-	capped := opts
-	capped.OffsetDate, capped.OffsetID, capped.OffsetPeer = page.OffsetDate+1, 0, nil
-	walk.capped = &capped
+	// the caller must not learn of and could not pass back.
+	walk.capped = continueFromDate(opts, page.OffsetDate)
 
 	return true, nil
 }

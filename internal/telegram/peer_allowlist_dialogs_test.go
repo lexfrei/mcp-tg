@@ -44,6 +44,9 @@ type dialogServer struct {
 	// archived makes this the archive: its dialogs carry the folder, and a
 	// request for the main list is an error.
 	archived bool
+	// archivedAt files these dialogs of a main list under the archive, which
+	// the server returns with it when the request names no folder.
+	archivedAt func(idx int) bool
 	// pinnedErr answers the request for the pinned list.
 	pinnedErr error
 
@@ -152,7 +155,7 @@ func (server *dialogServer) page(start, limit int) *tg.MessagesDialogsSlice {
 		userID := dialogUserID(idx)
 		dialog := &tg.Dialog{Peer: &tg.PeerUser{UserID: userID}, TopMessage: idx + 1, Pinned: idx < server.pinned}
 
-		if server.archived {
+		if server.archived || server.archivedAt != nil && server.archivedAt(idx) {
 			dialog.SetFolderID(warmArchiveFolderID)
 		}
 

@@ -81,7 +81,8 @@ func NewGroupsListHandler(client telegram.Client) mcp.ToolHandlerFor[GroupsListP
 func GroupsListTool() *mcp.Tool {
 	return &mcp.Tool{
 		Name: "tg_groups_list",
-		Description: "List Telegram groups from the dialog list. limit counts the dialogs read, not the groups found, " +
+		Description: "List Telegram groups from the main dialog list; archived ones are listed only with archived: true. " +
+			"limit counts the dialogs read, not the groups found, " +
 			"so a page can hold few groups or none while hasMore is true. " +
 			"To get the next page, copy every nextOffsetDate/nextOffsetId/nextOffsetPeer field the result carries " +
 			"into offsetDate/offsetId/offsetPeer verbatim and leave out the ones it lacks. " +

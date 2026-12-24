@@ -37,11 +37,12 @@ type MessageListener interface {
 
 // MessagesWaitParams defines the parameters for the tg_messages_wait tool.
 type MessagesWaitParams struct {
-	Peer           string `json:"peer"                     jsonschema:"@username, t.me/ link, or numeric ID"`
-	AfterMessageID int    `json:"afterMessageId,omitempty" jsonschema:"Return messages newer than this ID (default: newest at call time)"`
-	From           string `json:"from,omitempty"           jsonschema:"Only count messages from this sender (@username or numeric ID)"`
-	TimeoutSeconds int    `json:"timeoutSeconds,omitempty" jsonschema:"How long to wait, 1-300 seconds (default 60)"`
-	IncludeOwn     *bool  `json:"includeOwn,omitempty"     jsonschema:"Also count this account's own messages (default false)"`
+	Peer           string   `json:"peer"                     jsonschema:"@username, t.me/ link, or numeric ID"`
+	AfterMessageID int      `json:"afterMessageId,omitempty" jsonschema:"Return messages newer than this ID (default: newest at call time)"`
+	From           string   `json:"from,omitempty"           jsonschema:"Only count messages from this sender (@username or numeric ID)"`
+	TimeoutSeconds int      `json:"timeoutSeconds,omitempty" jsonschema:"How long to wait, 1-300 seconds (default 60)"`
+	IncludeOwn     *bool    `json:"includeOwn,omitempty"     jsonschema:"Also count this account's own messages (default false)"`
+	ServiceActions []string `json:"serviceActions,omitempty" jsonschema:"Wait for service messages with these actions, not for ordinary ones"`
 }
 
 // MessagesWaitResult is the output of the tg_messages_wait tool.
@@ -79,7 +80,7 @@ func NewMessagesWaitHandler(
 				telegramErr("failed to resolve peer", err)
 		}
 
-		filter, err := newWaitFilter(ctx, client, params)
+		filter, err := newWaitFilter(ctx, client, &params)
 		if err != nil {
 			return &mcp.CallToolResult{IsError: true}, MessagesWaitResult{}, err
 		}
@@ -115,13 +116,15 @@ func waitTimeout(seconds int) (time.Duration, error) {
 	return time.Duration(seconds) * time.Second, nil
 }
 
-func newWaitFilter(ctx context.Context, client telegram.Client, params MessagesWaitParams) (NewMessageFilter, error) {
+func newWaitFilter(ctx context.Context, client telegram.Client, params *MessagesWaitParams) (NewMessageFilter, error) {
 	from, err := resolveOptionalPeer(ctx, client, params.From, "from")
 	if err != nil {
 		return NewMessageFilter{}, err
 	}
 
-	filter := NewMessageFilter{From: from, IncludeOwn: deref(params.IncludeOwn)}
+	filter := NewMessageFilter{
+		From: from, IncludeOwn: deref(params.IncludeOwn), ServiceActions: params.ServiceActions,
+	}
 	if filter.IncludeOwn {
 		return filter, nil
 	}
@@ -259,7 +262,7 @@ func (wait *waiter) look(ctx context.Context) (MessagesWaitResult, bool, error) 
 		return MessagesWaitResult{}, false, nil
 	}
 
-	return buildMessagesWaitResult(&page), true, nil
+	return buildMessagesWaitResult(&page, len(wait.filter.ServiceActions) > 0), true, nil
 }
 
 // next blocks until a reason to read again. It reports false when the
@@ -310,7 +313,7 @@ func (wait *waiter) timedOut(after int) MessagesWaitResult {
 // one. lastMessageId is the newest message returned, or, when the filter
 // rejected the whole page, the page's newest, so passing it back waits past
 // the page instead of reading it again.
-func buildMessagesWaitResult(page *NewMessagePage) MessagesWaitResult {
+func buildMessagesWaitResult(page *NewMessagePage, service bool) MessagesWaitResult {
 	msgs := page.Fresh
 	output := formatMessages(msgs)
 	last := page.Newest
@@ -322,8 +325,13 @@ func buildMessagesWaitResult(page *NewMessagePage) MessagesWaitResult {
 	}
 
 	if page.Truncated {
-		output = fmt.Sprintf("More than one page of messages arrived; older ones were not read. "+
-			"Page them from the message history with offsetId %d.\n", page.Oldest) + output
+		listArgs := fmt.Sprintf("offsetId %d", page.Oldest)
+		if service {
+			listArgs += fmt.Sprintf(" and type %q", telegram.MessageTypeService)
+		}
+
+		output = "More than one page of messages arrived; older ones were not read. " +
+			"Page them from the message history with " + listArgs + ".\n" + output
 	}
 
 	return MessagesWaitResult{
@@ -342,6 +350,17 @@ func (r *MessagesWaitResult) addCompanionHint(registry *Registry) {
 	}
 }
 
+func serviceActionEnum() []any {
+	actions := telegram.ServiceActions()
+	values := make([]any, len(actions))
+
+	for idx, action := range actions {
+		values[idx] = action
+	}
+
+	return values
+}
+
 // MessagesWaitTool returns the MCP tool definition for tg_messages_wait.
 func MessagesWaitTool() *mcp.Tool {
 	return &mcp.Tool{
@@ -349,10 +368,15 @@ func MessagesWaitTool() *mcp.Tool {
 		Description: "Wait until a new message arrives in a Telegram chat, then return it. " +
 			"To wait for a reply, pass the messageId of the message you sent as afterMessageId: " +
 			"a quick reply can land before this call starts, and the default baseline would then skip it. " +
-			"Pass the returned lastMessageId back to keep waiting. One read covers the newest 100 messages: " +
+			"To wait for a join, a pin or another service event, set serviceActions: ordinary messages then do not end the wait. " +
+			"from matches the sender of the service message, normally who did it: a member somebody else added is in service.users, not in from. " +
+			"Pass the returned lastMessageId back to keep waiting. It can be past messages the filter rejected: " +
+			"to wait with another filter, pass the earlier afterMessageId again. One read covers the newest 100 messages: " +
 			"when more arrived since the previous read, or since afterMessageId on the first one, " +
 			"truncated is set (even with count 0, when the filter rejected the whole page) " +
-			"and the older ones must be paged from the message history",
+			"and the older ones must be paged from the message history. " +
+			"It leaves service messages out by default: read it with type service for them",
+		InputSchema: inputSchemaWithEnum[MessagesWaitParams]("serviceActions", serviceActionEnum()),
 		Annotations: readOnlyAnnotations(),
 	}
 }

@@ -720,12 +720,13 @@ func TestGetNewestPage_BoundsCountServiceMessages(t *testing.T) {
 	tests := map[string]struct {
 		reply   *tg.MessagesMessagesSlice
 		visible int
+		service int
 		oldest  int
 		newest  int
 		hasMore bool
 	}{
-		"service messages only":  {reply: servicePage(300, 100), oldest: 201, newest: 300, hasMore: true},
-		"service message newest": {reply: mixed, visible: 40, oldest: 261, newest: 302},
+		"service messages only":  {reply: servicePage(300, 100), service: 100, oldest: 201, newest: 300, hasMore: true},
+		"service message newest": {reply: mixed, visible: 40, service: 2, oldest: 261, newest: 302},
 		"empty chat":             {reply: &tg.MessagesMessagesSlice{}},
 	}
 
@@ -739,8 +740,14 @@ func TestGetNewestPage_BoundsCountServiceMessages(t *testing.T) {
 				t.Fatalf("unexpected error: %v", err)
 			}
 
-			if len(page.Messages) != tt.visible || page.Oldest != tt.oldest || page.Newest != tt.newest || page.HasMore != tt.hasMore {
-				t.Errorf("page = %d messages, %d..%d, more %v; want %+v", len(page.Messages), page.Oldest, page.Newest, page.HasMore, tt)
+			service := len(page.Messages) - len(withoutService(page.Messages))
+			if service != tt.service || len(page.Messages) != tt.visible+tt.service {
+				t.Errorf("page has %d messages, %d of them service; want %d and %d",
+					len(page.Messages), service, tt.visible+tt.service, tt.service)
+			}
+
+			if page.Oldest != tt.oldest || page.Newest != tt.newest || page.HasMore != tt.hasMore {
+				t.Errorf("page = %d..%d, more %v; want %+v", page.Oldest, page.Newest, page.HasMore, tt)
 			}
 
 			if len(inv.requests) != 1 || inv.requests[0].Limit != maxHistoryPage {

@@ -2,6 +2,7 @@ package tools
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -232,6 +233,60 @@ func TestMessagesWait_OutgoingMarkMakesAMessageOwn(t *testing.T) {
 		if err != nil || result.Count != want || result.LastMessageID != 13 {
 			t.Errorf("includeOwn %v: result = %+v, err = %v; want %d messages up to 13", includeOwn, result, err, want)
 		}
+	}
+}
+
+func serviceMessage(id int, from int64, action string) telegram.Message {
+	return telegram.Message{
+		ID: id, FromID: from, FromType: telegram.PeerUser, Type: telegram.MessageTypeService,
+		Service: &telegram.ServiceAction{Action: action},
+	}
+}
+
+func TestMessagesWait_ServiceActions(t *testing.T) {
+	script := &historyScript{}
+	script.add(
+		serviceMessage(16, waitOtherID, telegram.ServiceMemberJoined),
+		serviceMessage(15, waitSelfID, telegram.ServiceMessagePinned),
+		serviceMessage(14, waitFriendID, telegram.ServiceMessagePinned),
+		serviceMessage(13, waitFriendID, telegram.ServiceMemberJoined),
+		waitMessage(12, waitFriendID),
+	)
+
+	pin := []string{telegram.ServiceMessagePinned}
+	join := []string{telegram.ServiceMemberJoined}
+	both := []string{telegram.ServiceMessagePinned, telegram.ServiceMemberJoined}
+
+	tests := map[string]struct {
+		params MessagesWaitParams
+		want   []int
+	}{
+		"unset returns ordinary messages only": {want: []int{12}},
+		"one action":                           {params: MessagesWaitParams{ServiceActions: join}, want: []int{13, 16}},
+		"several actions":                      {params: MessagesWaitParams{ServiceActions: both}, want: []int{13, 14, 16}},
+		"from is who did it":                   {params: MessagesWaitParams{ServiceActions: join, From: "2"}, want: []int{13}},
+		"own action when asked":                {params: MessagesWaitParams{ServiceActions: pin, IncludeOwn: new(true)}, want: []int{14, 15}},
+	}
+
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			tt.params.Peer, tt.params.AfterMessageID, tt.params.TimeoutSeconds = "@friend", 11, 1
+
+			_, result, err := NewMessagesWaitHandler(newWaitMock(script), newFakeListener())(
+				context.Background(), nil, tt.params)
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+
+			var got []int
+			for idx := range result.Messages {
+				got = append(got, result.Messages[idx].ID)
+			}
+
+			if !slices.Equal(got, tt.want) {
+				t.Errorf("returned %v, want %v", got, tt.want)
+			}
+		})
 	}
 }
 
@@ -528,6 +583,31 @@ func TestWaiter_TimeoutNeverReportsBelowTheBaseline(t *testing.T) {
 	result, err := wait.run(context.Background(), 10, time.Time{})
 	if err != nil || !result.TimedOut || result.LastMessageID != 10 {
 		t.Errorf("result = %+v, err = %v; want a timeout at 10", result, err)
+	}
+}
+
+// The history leaves service messages out by default, so the advice to page
+// it must say how to see the ones the wait is for.
+func TestMessagesWait_TruncationAdviceFindsWhatTheWaitIsFor(t *testing.T) {
+	mock := newWaitMock(&historyScript{})
+	mock.newestPage = &telegram.NewestPage{Oldest: 52, Newest: 151, HasMore: true}
+
+	for name, tt := range map[string]struct {
+		actions []string
+		want    string
+	}{
+		"ordinary messages": {want: "message history with offsetId 52.\n"},
+		"service events":    {actions: []string{telegram.ServiceMemberJoined}, want: `message history with offsetId 52 and type "service".`},
+	} {
+		_, result, err := NewMessagesWaitHandler(mock, newFakeListener())(context.Background(), nil,
+			MessagesWaitParams{Peer: "@friend", AfterMessageID: 1, TimeoutSeconds: 1, ServiceActions: tt.actions})
+		if err != nil || !result.Truncated {
+			t.Fatalf("%s: result = %+v, err = %v; want truncated", name, result, err)
+		}
+
+		if !strings.Contains(result.Output, tt.want) {
+			t.Errorf("%s: output = %q, want %q in it", name, result.Output, tt.want)
+		}
 	}
 }
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -24,8 +25,6 @@ const (
 	chatID   = 77
 	chatPeer = "-1000000000077"
 	chatArgs = `{"peer":"@chat"}`
-
-	serviceType = "service"
 )
 
 // scriptedClient serves one chat's history, newest first.
@@ -77,11 +76,7 @@ func (c *scriptedClient) GetNewestPage(_ context.Context, _ telegram.InputPeer, 
 		page.Newest, page.Oldest = raw[0].ID, raw[len(raw)-1].ID
 	}
 
-	for idx := range raw {
-		if raw[idx].Type != serviceType {
-			page.Messages = append(page.Messages, raw[idx])
-		}
-	}
+	page.Messages = slices.Clone(raw)
 
 	return page, nil
 }
@@ -95,12 +90,13 @@ func (c *scriptedClient) receive(from int64, ids ...int) {
 	}
 }
 
-// join adds service messages, which take IDs and are never returned.
+// join adds service messages, which take IDs and are never events.
 func (c *scriptedClient) join(ids ...int) {
 	c.receive(friendID, ids...)
 
 	for idx := range ids {
-		c.history[idx].Type = serviceType
+		c.history[idx].Type = telegram.MessageTypeService
+		c.history[idx].Service = &telegram.ServiceAction{Action: telegram.ServiceMemberJoined}
 	}
 }
 

@@ -13,9 +13,16 @@ type NewMessageFilter struct {
 	From       *telegram.InputPeer // only this sender; nil = anyone
 	IncludeOwn bool
 	SelfID     int64 // the account's own user ID, read only without IncludeOwn
+
+	// ServiceActions selects service messages by action. Empty = ordinary messages only.
+	ServiceActions []string
 }
 
 func (filter *NewMessageFilter) admits(msg *telegram.Message) bool {
+	if !filter.admitsKind(msg.Service) {
+		return false
+	}
+
 	if filter.From != nil && (msg.FromID != filter.From.ID || msg.FromType != filter.From.Type) {
 		return false
 	}
@@ -24,6 +31,14 @@ func (filter *NewMessageFilter) admits(msg *telegram.Message) bool {
 	ownMessage := msg.Out || msg.FromType == telegram.PeerUser && msg.FromID == filter.SelfID
 
 	return filter.IncludeOwn || !ownMessage
+}
+
+func (filter *NewMessageFilter) admitsKind(service *telegram.ServiceAction) bool {
+	if service == nil {
+		return len(filter.ServiceActions) == 0
+	}
+
+	return slices.Contains(filter.ServiceActions, service.Action)
 }
 
 // NewestMessageID is the baseline for NewMessages: the chat's newest message,

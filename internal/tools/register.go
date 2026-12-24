@@ -32,9 +32,10 @@ func textInputSchema[P any]() *jsonschema.Schema {
 }
 
 // inputSchemaWithEnum infers the input schema for P exactly as
-// mcp.AddTool would, then constrains one property to an enum. It
-// panics on a bad property name at registration time — the same
-// failure mode mcp.AddTool itself has for an invalid schema.
+// mcp.AddTool would, then constrains one property, or the items of a
+// list property, to an enum. It panics on a bad property name at
+// registration time — the same failure mode mcp.AddTool itself has for
+// an invalid schema.
 func inputSchemaWithEnum[P any](property string, values []any) *jsonschema.Schema {
 	schema, err := jsonschema.For[P](nil)
 	if err != nil {
@@ -44,6 +45,10 @@ func inputSchemaWithEnum[P any](property string, values []any) *jsonschema.Schem
 	prop, ok := schema.Properties[property]
 	if !ok {
 		panic("inputSchemaWithEnum: no property " + property)
+	}
+
+	if prop.Items != nil {
+		prop = prop.Items
 	}
 
 	prop.Enum = values

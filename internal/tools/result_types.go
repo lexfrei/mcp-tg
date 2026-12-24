@@ -106,15 +106,18 @@ type MessageItem struct {
 	ReplyTo        *telegram.ReplyToInfo `json:"replyTo,omitempty"`
 	ReplyToMessage *ReplyToMessage       `json:"replyToMessage,omitempty"`
 	Forward        *telegram.ForwardInfo `json:"forward,omitempty"`
+
+	Service *telegram.ServiceAction `json:"service,omitempty"`
 }
 
 // ReplyToMessage carries minimal parent-message context used to help
 // callers reconstruct thread structure when the parent is outside the
-// returned batch.
+// returned batch. Service words a service parent, whose Text is empty.
 type ReplyToMessage struct {
 	FromName     string `json:"fromName,omitempty"`
 	FromUsername string `json:"fromUsername,omitempty"`
 	Text         string `json:"text,omitempty"`
+	Service      string `json:"service,omitempty"`
 }
 
 // ParticipantItem identifies every peer that appears as a sender or as
@@ -280,6 +283,7 @@ func MessageToItem(msg *telegram.Message) MessageItem {
 		Entities:     msg.Entities,
 		ReplyTo:      msg.ReplyTo,
 		Forward:      msg.Forward,
+		Service:      msg.Service,
 	}
 
 	// Only emit fromType when we actually have a sender to label —

@@ -81,14 +81,17 @@ func fetchContext(
 	}
 
 	// SinglePage keeps this to one server call anchored at OffsetID: the
-	// context window is symmetric by construction, and auto-paginating to
-	// backfill service-message gaps would extend it only on the older
+	// context window is symmetric by construction, and auto-paginating a
+	// radius wider than one server page would extend it only on the older
 	// side (OffsetID is fixed), breaking the "before and after" contract
-	// and turning a large radius into many round-trips.
+	// and turning a large radius into many round-trips. Service messages
+	// take slots of that one page, so they are shown, not left as gaps.
 	opts := telegram.HistoryOpts{
 		Limit:      radius*2 + 1,
 		OffsetID:   params.MessageID + radius,
 		SinglePage: true,
+
+		IncludeService: true,
 	}
 
 	msgs, _, _, err := client.GetHistory(ctx, peer, opts)

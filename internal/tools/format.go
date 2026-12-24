@@ -43,6 +43,7 @@ func formatTimestamp(unix int) string {
 //	reply to: <parentId> in <Name [@username]>        (ReplyTo.FromPeerID set)
 //	quote: «<QuoteText>»
 //	type: <message type>
+//	service: <what happened>                          (service messages)
 //	text:
 //	<msg.Text>
 //
@@ -63,6 +64,10 @@ func formatMessage(msg *telegram.Message) string {
 	writeReplyLines(&buf, msg.ReplyTo)
 
 	fmt.Fprintf(&buf, "type: %s\n", messageTypeOrText(msg.Type))
+
+	if msg.Service != nil {
+		fmt.Fprintf(&buf, "service: %s\n", serviceText(msg.Service))
+	}
 
 	if msg.Text != "" {
 		buf.WriteString("text:\n")

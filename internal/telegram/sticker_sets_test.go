@@ -5,6 +5,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/cockroachdb/errors"
 	"github.com/gotd/td/bin"
 	"github.com/gotd/td/tg"
 )
@@ -175,5 +176,19 @@ func TestSearchCustomEmoji_RefusesAReplyWithoutEmoji(t *testing.T) {
 	page, err := newWrapperWithInvoker(invoker).SearchCustomEmoji(t.Context(), CustomEmojiSearch{Query: "robot"})
 	if err == nil {
 		t.Errorf("page = %+v, want an error", page)
+	}
+}
+
+// An empty list would tell the caller that nothing matches the query.
+func TestSearchStickerSets_RefusesAReplyWithoutSets(t *testing.T) {
+	invoker := &scriptedInvoker{reply: func(int, bin.Encoder) (bin.Encoder, error) {
+		return &tg.MessagesFoundStickerSetsNotModified{}, nil
+	}}
+
+	for _, kind := range []StickerKind{StickerKindSticker, StickerKindCustomEmoji} {
+		sets, err := newWrapperWithInvoker(invoker).SearchStickerSets(t.Context(), kind, "robot")
+		if !errors.Is(err, errStickersNotModified) {
+			t.Errorf("%s: sets = %v, error = %v, want errStickersNotModified", kind, sets, err)
+		}
 	}
 }

@@ -1336,13 +1336,13 @@ func extractForumTopics(result *tg.MessagesForumTopics) []ForumTopic {
 	return topics
 }
 
-func extractStickerSets(result tg.MessagesFoundStickerSetsClass) []StickerSet {
+func extractStickerSets(result tg.MessagesFoundStickerSetsClass) ([]StickerSet, error) {
 	found, ok := result.(*tg.MessagesFoundStickerSets)
 	if !ok {
-		return nil
+		return nil, errStickersNotModified
 	}
 
-	return stickerSetsFromCovered(found.Sets)
+	return stickerSetsFromCovered(found.Sets), nil
 }
 
 func stickerSetsFromCovered(covered []tg.StickerSetCoveredClass) []StickerSet {

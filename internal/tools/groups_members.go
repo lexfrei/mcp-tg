@@ -76,7 +76,7 @@ func NewGroupsMembersAddHandler(client telegram.Client) mcp.ToolHandlerFor[Group
 func GroupsMembersAddTool() *mcp.Tool {
 	return &mcp.Tool{
 		Name:        "tg_groups_members_add",
-		Description: "Add a user to a Telegram group",
+		Description: "Add a user to a Telegram group. Fails when Telegram leaves the user out",
 		Annotations: idempotentAnnotations(),
 	}
 }

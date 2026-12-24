@@ -14,7 +14,8 @@ type GroupsJoinParams struct {
 
 // GroupsJoinResult is the output of the tg_groups_join tool.
 type GroupsJoinResult struct {
-	Output string `json:"output"`
+	RequestSent bool   `json:"requestSent,omitempty"`
+	Output      string `json:"output"`
 }
 
 // NewGroupsJoinHandler creates a handler for the tg_groups_join tool.
@@ -40,6 +41,15 @@ func NewGroupsJoinHandler(client telegram.Client) mcp.ToolHandlerFor[GroupsJoinP
 			return nil, GroupsJoinResult{Output: "Already a member of " + params.Peer}, nil
 		}
 
+		// The request is filed and a retry would file another, as in
+		// tg_groups_join_invite.
+		if alreadyDone(err, "INVITE_REQUEST_SENT") {
+			return nil, GroupsJoinResult{
+				RequestSent: true,
+				Output:      "A join request for " + params.Peer + " is pending; an admin of the chat has to approve it",
+			}, nil
+		}
+
 		if err != nil {
 			return &mcp.CallToolResult{IsError: true}, GroupsJoinResult{},
 				telegramErr("failed to join group", err)
@@ -54,8 +64,9 @@ func NewGroupsJoinHandler(client telegram.Client) mcp.ToolHandlerFor[GroupsJoinP
 // GroupsJoinTool returns the MCP tool definition for tg_groups_join.
 func GroupsJoinTool() *mcp.Tool {
 	return &mcp.Tool{
-		Name:        "tg_groups_join",
-		Description: "Join a public Telegram channel or supergroup by ID or @username",
+		Name: "tg_groups_join",
+		Description: "Join a public Telegram channel or supergroup by ID or @username. " +
+			"A chat that approves new members answers with requestSent",
 		Annotations: idempotentAnnotations(),
 	}
 }

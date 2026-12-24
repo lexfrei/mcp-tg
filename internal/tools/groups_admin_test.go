@@ -151,6 +151,14 @@ func TestGroupsJoinInvite_RequestSentIsAResult(t *testing.T) {
 	}
 }
 
+func TestGroupsJoin_RequestSentIsAResult(t *testing.T) {
+	_, result, err := NewGroupsJoinHandler(clientFailingWith("INVITE_REQUEST_SENT"))(context.Background(), nil,
+		GroupsJoinParams{Peer: "@grp"})
+	if err != nil || !result.RequestSent {
+		t.Errorf("result = %+v, err = %v; want a pending join request", result, err)
+	}
+}
+
 // An existing membership is reported as the state, naming the chat when the
 // invite can be read back.
 func TestGroupsJoinInvite_AlreadyMemberNamesTheChat(t *testing.T) {

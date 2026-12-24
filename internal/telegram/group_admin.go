@@ -187,6 +187,11 @@ func (w *Wrapper) SetForum(ctx context.Context, peer InputPeer, enabled bool) er
 
 // DeleteForumTopic deletes a forum topic with all its messages.
 func (w *Wrapper) DeleteForumTopic(ctx context.Context, peer InputPeer, topicID int) error {
+	err := w.checkInChat(ctx, peer, topicID)
+	if err != nil {
+		return err
+	}
+
 	req := &tg.MessagesDeleteTopicHistoryRequest{Peer: InputPeerToTG(peer), TopMsgID: topicID}
 
 	for round := range maxTopicDeleteRounds {

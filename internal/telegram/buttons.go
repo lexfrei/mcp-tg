@@ -219,7 +219,7 @@ func (w *Wrapper) pressReply(
 		opts.ReplyTo = msgID
 	}
 
-	msg, err := w.SendMessage(ctx, peer, btn.Text, opts)
+	msg, err := w.sendText(ctx, peer, btn.Text, opts)
 	if err != nil {
 		return nil, err
 	}

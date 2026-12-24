@@ -2,6 +2,7 @@ package telegram
 
 import (
 	"context"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -10,6 +11,7 @@ import (
 	"time"
 
 	"github.com/cockroachdb/errors"
+	"github.com/gotd/td/tg"
 	"github.com/gotd/td/tgerr"
 )
 
@@ -690,5 +692,57 @@ func TestPeerAllowlist_DoesNotRestateTheResolveStep(t *testing.T) {
 		if err == nil || strings.Contains(err.Error(), "resolving peer") {
 			t.Errorf("%s: err = %v, want the failure without a restated step", identifier, err)
 		}
+	}
+}
+
+// A listed chat must not serve as the way to a message of an unlisted one:
+// message IDs outside channels are account-wide, and Telegram accepts the
+// listed chat's name next to the other chat's message ID.
+func TestPeerAllowlist_AListedChatDoesNotReachAnotherChatsMessage(t *testing.T) {
+	ctx := t.Context()
+
+	for name, call := range map[string]func(Client, InputPeer) error{
+		"edit": func(client Client, peer InputPeer) error {
+			_, err := client.EditMessage(ctx, peer, 11, "text", ParseModePlain, true)
+
+			return errors.Wrap(err, "editing")
+		},
+		"react": func(client Client, peer InputPeer) error {
+			return client.SendReaction(ctx, peer, 11, ReactionOpts{Emojis: []string{"👍"}})
+		},
+		"get reactions": func(client Client, peer InputPeer) error {
+			_, err := client.GetReactions(ctx, peer, 11, 0)
+
+			return errors.Wrap(err, "getting reactions")
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			invoker := &recordingInvoker{messages: []tg.MessageClass{
+				&tg.Message{ID: 11, PeerID: &tg.PeerUser{UserID: 999}, Message: "unlisted"},
+			}}
+			wrapper := newWrapperWithInvoker(invoker)
+			wrapper.cache.Store(InputPeer{Type: PeerUser, ID: 100, AccessHash: 1})
+
+			list := NewPeerAllowlist(wrapper, []string{"100"})
+
+			_, err := list.ResolvePeer(ctx, "999")
+			if !errors.Is(err, ErrPeerNotAllowed) {
+				t.Fatalf("ResolvePeer(999) = %v, want ErrPeerNotAllowed", err)
+			}
+
+			peer, err := list.ResolvePeer(ctx, "100")
+			if err != nil {
+				t.Fatalf("ResolvePeer(100): %v", err)
+			}
+
+			err = call(list, peer)
+			if !errors.Is(err, ErrMessageNotInChat) {
+				t.Errorf("err = %v, want ErrMessageNotInChat", err)
+			}
+
+			if !slices.Equal(invoker.requests, []string{getMessagesRequest}) {
+				t.Errorf("requests = %v, want only the read", invoker.requests)
+			}
+		})
 	}
 }

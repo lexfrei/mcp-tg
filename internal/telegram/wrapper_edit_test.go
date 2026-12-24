@@ -9,12 +9,17 @@ import (
 	"github.com/gotd/td/tgerr"
 )
 
-// refusingInvoker answers every query with one RPC error.
+// refusingInvoker answers every query with one RPC error, except the read an
+// edit makes first, which finds no message of another chat.
 type refusingInvoker struct {
 	err error
 }
 
-func (r refusingInvoker) Invoke(context.Context, bin.Encoder, bin.Decoder) error {
+func (r refusingInvoker) Invoke(_ context.Context, input bin.Encoder, output bin.Decoder) error {
+	if _, isRead := input.(*tg.MessagesGetMessagesRequest); isRead {
+		return encodeAndDecode(&tg.MessagesMessages{}, output)
+	}
+
 	return r.err
 }
 
@@ -57,6 +62,10 @@ type editCaptureInvoker struct {
 }
 
 func (e *editCaptureInvoker) Invoke(_ context.Context, input bin.Encoder, output bin.Decoder) error {
+	if _, isRead := input.(*tg.MessagesGetMessagesRequest); isRead {
+		return encodeAndDecode(&tg.MessagesMessages{}, output)
+	}
+
 	req, ok := input.(*tg.MessagesEditMessageRequest)
 	if !ok {
 		return errUnexpectedRequest

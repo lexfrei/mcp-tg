@@ -481,6 +481,9 @@ func threadPages(api *tg.Client, peer InputPeer, topicID int) historyPageFunc {
 			OffsetID:   offsetID,
 			OffsetDate: offsetDate,
 		})
+		if err == nil {
+			err = refuseForeignPage(result, peer)
+		}
 
 		return historyPageResult(result, err, peer, "getting topic messages")
 	}
@@ -769,6 +772,13 @@ func (w *Wrapper) SearchMessages(
 		return nil, 0, errors.Wrap(err, "searching messages")
 	}
 
+	if opts.TopicID > 0 {
+		err = refuseForeignPage(result, peer)
+		if err != nil {
+			return nil, 0, err
+		}
+	}
+
 	msgs, total := extractMessages(result, peer)
 
 	return msgs, total, nil
@@ -812,50 +822,12 @@ func buildSearchRequest(peer InputPeer, query string, opts SearchOpts) (*tg.Mess
 
 // SendMessage sends a text message.
 func (w *Wrapper) SendMessage(ctx context.Context, peer InputPeer, text string, opts SendOpts) (*Message, error) {
-	randID, err := cryptoRandID()
+	err := w.checkInChat(ctx, peer, opts.TopicID, opts.ReplyTo)
 	if err != nil {
 		return nil, err
 	}
 
-	req := &tg.MessagesSendMessageRequest{
-		Peer:     InputPeerToTG(peer),
-		Message:  text,
-		RandomID: randID,
-	}
-
-	if IsCommonMarkParseMode(opts.ParseMode) {
-		plainText, entities := ParseMarkdown(text)
-		req.Message = plainText
-
-		if len(entities) > 0 {
-			req.SetEntities(entities)
-		}
-	}
-
-	validErr := validateMessageLength(ctx, req.Message, w.MessageLengthMax)
-	if validErr != nil {
-		return nil, validErr
-	}
-
-	if reply := buildReplyTo(opts.TopicID, opts.ReplyTo); reply != nil {
-		req.ReplyTo = reply
-	}
-
-	req.Silent = opts.Silent
-	req.NoWebpage = opts.NoWebpage
-
-	if opts.ScheduleDate > 0 {
-		req.SetScheduleDate(opts.ScheduleDate)
-	}
-
-	applySendAs(opts.SendAs, req.SetSendAs)
-
-	result, err := w.api.MessagesSendMessage(ctx, req)
-	if err != nil {
-		return nil, errors.Wrap(err, "sending message")
-	}
-
-	return echoOrSubmitted(messageFromUpdate(result, peer, randID, req.Entities), 0, req.Entities), nil
+	return w.sendText(ctx, peer, text, opts)
 }
 
 // EditMessage edits an existing message.
@@ -886,6 +858,11 @@ func (w *Wrapper) EditMessage(
 	validErr := validateMessageLength(ctx, req.Message, w.MessageLengthMax)
 	if validErr != nil {
 		return nil, validErr
+	}
+
+	err := w.checkInChat(ctx, peer, msgID)
+	if err != nil {
+		return nil, err
 	}
 
 	result, err := w.api.MessagesEditMessage(ctx, req)
@@ -999,7 +976,12 @@ func (w *Wrapper) ForwardMessages(
 
 // PinMessage pins or unpins a message in a chat.
 func (w *Wrapper) PinMessage(ctx context.Context, peer InputPeer, msgID int, unpin bool) error {
-	_, err := w.api.MessagesUpdatePinnedMessage(ctx, &tg.MessagesUpdatePinnedMessageRequest{
+	err := w.checkInChat(ctx, peer, msgID)
+	if err != nil {
+		return err
+	}
+
+	_, err = w.api.MessagesUpdatePinnedMessage(ctx, &tg.MessagesUpdatePinnedMessageRequest{
 		Peer:  InputPeerToTG(peer),
 		ID:    msgID,
 		Unpin: unpin,
@@ -1028,7 +1010,12 @@ func (w *Wrapper) SendReaction(ctx context.Context, peer InputPeer, msgID int, o
 		}
 	}
 
-	_, err := w.api.MessagesSendReaction(ctx, &tg.MessagesSendReactionRequest{
+	err := w.checkInChat(ctx, peer, msgID)
+	if err != nil {
+		return err
+	}
+
+	_, err = w.api.MessagesSendReaction(ctx, &tg.MessagesSendReactionRequest{
 		Peer:     InputPeerToTG(peer),
 		MsgID:    msgID,
 		Reaction: reactions,
@@ -1086,9 +1073,9 @@ func (w *Wrapper) MarkRead(ctx context.Context, peer InputPeer, maxID int) error
 // Uses ParseMode, Silent, ScheduleDate from opts.
 // NoWebpage is not applicable to media sends.
 func (w *Wrapper) SendFile(ctx context.Context, peer InputPeer, path, caption string, opts SendOpts) (*Message, error) {
-	validErr := validateCaptionLength(ctx, renderCaption(caption, opts.ParseMode), w.CaptionLengthMax)
-	if validErr != nil {
-		return nil, validErr
+	err := w.checkBeforeUpload(ctx, peer, caption, opts)
+	if err != nil {
+		return nil, err
 	}
 
 	file, err := w.uploaderFor(opts.Progress).FromPath(ctx, path)
@@ -1138,9 +1125,9 @@ func (w *Wrapper) SendFile(ctx context.Context, peer InputPeer, path, caption st
 // Uses ParseMode (for the first item's caption), Silent, ScheduleDate.
 // NoWebpage is not applicable to media sends.
 func (w *Wrapper) SendAlbum(ctx context.Context, peer InputPeer, paths []string, caption string, opts SendOpts) ([]Message, error) {
-	validErr := validateCaptionLength(ctx, renderCaption(caption, opts.ParseMode), w.CaptionLengthMax)
-	if validErr != nil {
-		return nil, validErr
+	err := w.checkBeforeUpload(ctx, peer, caption, opts)
+	if err != nil {
+		return nil, err
 	}
 
 	peerTG := InputPeerToTG(peer)
@@ -1848,6 +1835,11 @@ func (w *Wrapper) SendSticker(
 
 // SetDraft sets a draft message in a chat.
 func (w *Wrapper) SetDraft(ctx context.Context, peer InputPeer, text string, replyTo int) error {
+	err := w.checkInChat(ctx, peer, replyTo)
+	if err != nil {
+		return err
+	}
+
 	req := &tg.MessagesSaveDraftRequest{
 		Peer:    InputPeerToTG(peer),
 		Message: text,
@@ -1857,7 +1849,7 @@ func (w *Wrapper) SetDraft(ctx context.Context, peer InputPeer, text string, rep
 		req.ReplyTo = &tg.InputReplyToMessage{ReplyToMsgID: replyTo}
 	}
 
-	_, err := w.api.MessagesSaveDraft(ctx, req)
+	_, err = w.api.MessagesSaveDraft(ctx, req)
 
 	return errors.Wrap(err, "setting draft")
 }
@@ -2092,6 +2084,11 @@ func (w *Wrapper) GetReactions(
 		limit = defaultLimit
 	}
 
+	err := w.checkInChat(ctx, peer, msgID)
+	if err != nil {
+		return nil, err
+	}
+
 	result, err := w.api.MessagesGetMessageReactionsList(
 		ctx,
 		&tg.MessagesGetMessageReactionsListRequest{
@@ -2230,13 +2227,18 @@ func (w *Wrapper) EditForumTopic(
 	topicID int,
 	title string,
 ) error {
+	err := w.checkInChat(ctx, peer, topicID)
+	if err != nil {
+		return err
+	}
+
 	req := &tg.MessagesEditForumTopicRequest{
 		Peer:    InputPeerToTG(peer),
 		TopicID: topicID,
 	}
 	req.SetTitle(title)
 
-	_, err := w.api.MessagesEditForumTopic(ctx, req)
+	_, err = w.api.MessagesEditForumTopic(ctx, req)
 
 	return errors.Wrap(err, "editing forum topic")
 }
@@ -3153,6 +3155,55 @@ func (w *Wrapper) cacheDialogPeers(dialogs []Dialog) {
 	w.cache.StoreAll(peers)
 }
 
+// sendText is SendMessage for a caller that has already read the message
+// opts replies to from peer.
+func (w *Wrapper) sendText(ctx context.Context, peer InputPeer, text string, opts SendOpts) (*Message, error) {
+	randID, err := cryptoRandID()
+	if err != nil {
+		return nil, err
+	}
+
+	req := &tg.MessagesSendMessageRequest{
+		Peer:     InputPeerToTG(peer),
+		Message:  text,
+		RandomID: randID,
+	}
+
+	if IsCommonMarkParseMode(opts.ParseMode) {
+		plainText, entities := ParseMarkdown(text)
+		req.Message = plainText
+
+		if len(entities) > 0 {
+			req.SetEntities(entities)
+		}
+	}
+
+	validErr := validateMessageLength(ctx, req.Message, w.MessageLengthMax)
+	if validErr != nil {
+		return nil, validErr
+	}
+
+	if reply := buildReplyTo(opts.TopicID, opts.ReplyTo); reply != nil {
+		req.ReplyTo = reply
+	}
+
+	req.Silent = opts.Silent
+	req.NoWebpage = opts.NoWebpage
+
+	if opts.ScheduleDate > 0 {
+		req.SetScheduleDate(opts.ScheduleDate)
+	}
+
+	applySendAs(opts.SendAs, req.SetSendAs)
+
+	result, err := w.api.MessagesSendMessage(ctx, req)
+	if err != nil {
+		return nil, errors.Wrap(err, "sending message")
+	}
+
+	return echoOrSubmitted(messageFromUpdate(result, peer, randID, req.Entities), 0, req.Entities), nil
+}
+
 func (w *Wrapper) getRawMessage(ctx context.Context, peer InputPeer, msgID int) (*tg.Message, error) {
 	found, err := w.getAnyMessage(ctx, peer, msgID)
 	if err != nil {
@@ -3202,10 +3253,62 @@ func (w *Wrapper) getAnyMessage(ctx context.Context, peer InputPeer, msgID int) 
 	return firstRawMessage(result, peer)
 }
 
+// checkBeforeUpload refuses a captioned media send that cannot succeed while
+// nothing has been uploaded for it yet.
+func (w *Wrapper) checkBeforeUpload(ctx context.Context, peer InputPeer, caption string, opts SendOpts) error {
+	err := validateCaptionLength(ctx, renderCaption(caption, opts.ParseMode), w.CaptionLengthMax)
+	if err != nil {
+		return err
+	}
+
+	return w.checkInChat(ctx, peer, opts.TopicID, opts.ReplyTo)
+}
+
+// checkInChat refuses with ErrMessageNotInChat if one of the IDs names a
+// message of another chat, at the cost of one request for the lot. Naming the
+// peer in the request is not enough: outside channels Telegram has been seen
+// to act on the ID alone. An ID that names no message passes, for Telegram to
+// answer; one that is not positive names nothing and is not asked about.
+func (w *Wrapper) checkInChat(ctx context.Context, peer InputPeer, ids ...int) error {
+	ids = slices.DeleteFunc(ids, func(id int) bool { return id <= 0 })
+	if peer.Type == PeerChannel || len(ids) == 0 {
+		return nil
+	}
+
+	_, err := w.idsInChat(ctx, peer, ids)
+
+	return err
+}
+
+// refuseForeignPage is checkInChat for a thread read, which it judges by the
+// messages that came back instead of asking first: a polling caller reads in
+// a loop, and each read would cost a second request. A page
+// with no messages passes, so the total Telegram reports beside it can still
+// be that of a thread in another chat. A channel post's comments do come from
+// another peer, the linked discussion group.
+func refuseForeignPage(result tg.MessagesMessagesClass, peer InputPeer) error {
+	if peer.Type == PeerChannel {
+		return nil
+	}
+
+	return refuseForeign(rawHistoryMessages(result), peer)
+}
+
+func refuseForeign(raw []tg.MessageClass, peer InputPeer) error {
+	for _, entry := range raw {
+		msg, ok := entry.AsNotEmpty()
+		if ok && !isPeer(extractPeerID(msg.GetPeerID()), peer) {
+			return errors.Wrapf(ErrMessageNotInChat, "message %d", msg.GetID())
+		}
+	}
+
+	return nil
+}
+
 // idsInChat returns the IDs that name a message of peer, service messages
 // included, leaving out those that name no message at all, and refuses the
 // lot with ErrMessageNotInChat if one names a message of another chat.
-// Checking before deleting does not race: a message never changes chats.
+// Checking before acting does not race: a message never changes chats.
 func (w *Wrapper) idsInChat(ctx context.Context, peer InputPeer, ids []int) ([]int, error) {
 	inputIDs := make([]tg.InputMessageClass, len(ids))
 	for idx, msgID := range ids {
@@ -3217,19 +3320,19 @@ func (w *Wrapper) idsInChat(ctx context.Context, peer InputPeer, ids []int) ([]i
 		return nil, errors.Wrap(err, "reading the messages by ID")
 	}
 
+	raw := rawHistoryMessages(result)
+
+	err = refuseForeign(raw, peer)
+	if err != nil {
+		return nil, err
+	}
+
 	kept := make([]int, 0, len(ids))
 
-	for _, raw := range rawHistoryMessages(result) {
-		msg, ok := raw.AsNotEmpty()
-		if !ok {
-			continue
+	for _, entry := range raw {
+		if msg, ok := entry.AsNotEmpty(); ok {
+			kept = append(kept, msg.GetID())
 		}
-
-		if !isPeer(extractPeerID(msg.GetPeerID()), peer) {
-			return nil, errors.Wrapf(ErrMessageNotInChat, "message %d", msg.GetID())
-		}
-
-		kept = append(kept, msg.GetID())
 	}
 
 	return kept, nil

@@ -509,6 +509,7 @@ func TestPoll_TelegramFailures(t *testing.T) {
 		"empty peer":          {resolve: telegram.ErrEmptyPeer, want: jsonrpc.CodeInvalidParams},
 		"peer record missing": {resolve: telegram.ErrPeerNotFound, want: jsonrpc.CodeInvalidParams},
 		"no such thread":      {history: tgerr.New(400, "MSG_ID_INVALID"), want: jsonrpc.CodeInvalidParams},
+		"thread elsewhere":    {history: telegram.ErrMessageNotInChat, want: jsonrpc.CodeInvalidParams},
 		"flood wait":          {history: tgerr.New(420, "FLOOD_WAIT_90"), want: jsonrpc.CodeInternalError},
 		"telegram is down":    {history: tgerr.New(500, "RPC_CALL_FAIL"), want: jsonrpc.CodeInternalError},
 	}

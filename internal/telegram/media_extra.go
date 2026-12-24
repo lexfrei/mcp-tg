@@ -92,6 +92,11 @@ type InlineResults struct {
 // SendVoice sends an audio file as a voice message, or a video file as a
 // round video note.
 func (w *Wrapper) SendVoice(ctx context.Context, peer InputPeer, path string, opts *VoiceOpts) (*Message, error) {
+	err := w.checkInChat(ctx, peer, opts.Send.TopicID, opts.Send.ReplyTo)
+	if err != nil {
+		return nil, err
+	}
+
 	file, err := w.uploaderFor(opts.Send.Progress).FromPath(ctx, path)
 	if err != nil {
 		return nil, errors.Wrap(err, "uploading file")
@@ -261,6 +266,11 @@ func (w *Wrapper) InlineQuery(
 func (w *Wrapper) SendInlineResult(
 	ctx context.Context, peer InputPeer, queryID int64, resultID string, opts SendOpts,
 ) (*Message, error) {
+	err := w.checkInChat(ctx, peer, opts.TopicID, opts.ReplyTo)
+	if err != nil {
+		return nil, err
+	}
+
 	randID, err := cryptoRandID()
 	if err != nil {
 		return nil, err

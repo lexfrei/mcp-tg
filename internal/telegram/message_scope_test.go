@@ -2,11 +2,16 @@ package telegram
 
 import (
 	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/cockroachdb/errors"
 	"github.com/gotd/td/bin"
+	"github.com/gotd/td/telegram/uploader"
 	"github.com/gotd/td/tg"
 )
 
@@ -231,5 +236,321 @@ func TestScopedCalls_FailedPreReadSendsNothing(t *testing.T) {
 		if name == "forward" && err != nil && strings.Contains(err.Error(), "delete") {
 			t.Errorf("forward error %q speaks of deleting", err)
 		}
+	}
+}
+
+var errReachedTelegram = errors.New("the request was sent")
+
+// recordingInvoker answers messages.getMessages with a fixed set of messages
+// and fails every other request with errReachedTelegram, recording them all.
+type recordingInvoker struct {
+	messages []tg.MessageClass
+	readErr  error
+	requests []string
+}
+
+func (inv *recordingInvoker) Invoke(_ context.Context, input bin.Encoder, output bin.Decoder) error {
+	inv.requests = append(inv.requests, fmt.Sprintf("%T", input))
+
+	if _, isRead := input.(*tg.MessagesGetMessagesRequest); isRead {
+		if inv.readErr != nil {
+			return inv.readErr
+		}
+
+		return encodeAndDecode(&tg.MessagesMessages{Messages: inv.messages}, output)
+	}
+
+	return errReachedTelegram
+}
+
+const getMessagesRequest = "*tg.MessagesGetMessagesRequest"
+
+func newUploadingWrapper(invoker tg.Invoker) *Wrapper {
+	wrapper := newWrapperWithInvoker(invoker)
+	wrapper.up = uploader.NewUploader(wrapper.api)
+
+	return wrapper
+}
+
+// scopedCalls is every wrapper method that names a message next to a chat
+// and reads the message first, called with message msgID.
+func scopedCalls(t *testing.T) map[string]func(wrapper *Wrapper, peer InputPeer, msgID int) error {
+	t.Helper()
+
+	ctx := t.Context()
+	path := filepath.Join(t.TempDir(), "file.txt")
+
+	err := os.WriteFile(path, []byte("content"), 0o600)
+	if err != nil {
+		t.Fatalf("WriteFile: %v", err)
+	}
+
+	calls := map[string]func(*Wrapper, InputPeer, int) error{
+		"edit": func(w *Wrapper, peer InputPeer, msgID int) error {
+			_, err := w.EditMessage(ctx, peer, msgID, "text", ParseModePlain, true)
+
+			return err
+		},
+		"react": func(w *Wrapper, peer InputPeer, msgID int) error {
+			return w.SendReaction(ctx, peer, msgID, ReactionOpts{Emojis: []string{"👍"}})
+		},
+		"remove reactions": func(w *Wrapper, peer InputPeer, msgID int) error {
+			return w.SendReaction(ctx, peer, msgID, ReactionOpts{Remove: true})
+		},
+		"get reactions": func(w *Wrapper, peer InputPeer, msgID int) error {
+			_, err := w.GetReactions(ctx, peer, msgID, 0)
+
+			return err
+		},
+		"read by": func(w *Wrapper, peer InputPeer, msgID int) error {
+			_, err := w.GetMessageReadBy(ctx, peer, msgID)
+
+			return err
+		},
+		"pin":   func(w *Wrapper, peer InputPeer, msgID int) error { return w.PinMessage(ctx, peer, msgID, false) },
+		"unpin": func(w *Wrapper, peer InputPeer, msgID int) error { return w.PinMessage(ctx, peer, msgID, true) },
+		"draft a reply": func(w *Wrapper, peer InputPeer, msgID int) error {
+			return w.SetDraft(ctx, peer, "text", msgID)
+		},
+		"rename a topic": func(w *Wrapper, peer InputPeer, msgID int) error {
+			return w.EditForumTopic(ctx, peer, msgID, "title")
+		},
+		"delete a topic": func(w *Wrapper, peer InputPeer, msgID int) error {
+			return w.DeleteForumTopic(ctx, peer, msgID)
+		},
+		"unpin a topic": func(w *Wrapper, peer InputPeer, msgID int) error {
+			return w.UnpinAllMessages(ctx, peer, msgID)
+		},
+	}
+
+	for kind, send := range map[string]func(*Wrapper, InputPeer, SendOpts) error{
+		"text": func(w *Wrapper, peer InputPeer, opts SendOpts) error {
+			_, err := w.SendMessage(ctx, peer, "text", opts)
+
+			return err
+		},
+		"a file": func(w *Wrapper, peer InputPeer, opts SendOpts) error {
+			_, err := w.SendFile(ctx, peer, path, "", opts)
+
+			return err
+		},
+		"an album": func(w *Wrapper, peer InputPeer, opts SendOpts) error {
+			_, err := w.SendAlbum(ctx, peer, []string{path}, "", opts)
+
+			return err
+		},
+		"a voice message": func(w *Wrapper, peer InputPeer, opts SendOpts) error {
+			_, err := w.SendVoice(ctx, peer, path, &VoiceOpts{Send: opts})
+
+			return err
+		},
+		"a contact": func(w *Wrapper, peer InputPeer, opts SendOpts) error {
+			_, err := w.SendContact(ctx, peer, Contact{Phone: "+15550100"}, opts)
+
+			return err
+		},
+		"an inline result": func(w *Wrapper, peer InputPeer, opts SendOpts) error {
+			_, err := w.SendInlineResult(ctx, peer, 1, "id", opts)
+
+			return err
+		},
+	} {
+		calls["reply with "+kind] = func(w *Wrapper, peer InputPeer, msgID int) error {
+			return send(w, peer, SendOpts{ReplyTo: msgID})
+		}
+		calls["send "+kind+" into a topic"] = func(w *Wrapper, peer InputPeer, msgID int) error {
+			return send(w, peer, SendOpts{TopicID: msgID})
+		}
+	}
+
+	return calls
+}
+
+// Naming one chat with the ID of a message in another refuses the call after
+// the one read that found out, with nothing uploaded or sent.
+func TestScopedCalls_RefuseAMessageOfAnotherChat(t *testing.T) {
+	for name, call := range scopedCalls(t) {
+		t.Run(name, func(t *testing.T) {
+			invoker := &recordingInvoker{messages: []tg.MessageClass{scopeForeign}}
+
+			err := call(newUploadingWrapper(invoker), scopePeer, 11)
+			if !errors.Is(err, ErrMessageNotInChat) {
+				t.Errorf("err = %v, want ErrMessageNotInChat", err)
+			}
+
+			if !slices.Equal(invoker.requests, []string{getMessagesRequest}) {
+				t.Errorf("requests = %v, want only the read", invoker.requests)
+			}
+		})
+	}
+}
+
+// A read that failed says nothing about whose message it is, so the call
+// fails with it instead of going ahead unchecked.
+func TestScopedCalls_AFailedReadStopsTheCall(t *testing.T) {
+	errRead := errors.New("server unavailable")
+
+	for name, call := range scopedCalls(t) {
+		t.Run(name, func(t *testing.T) {
+			invoker := &recordingInvoker{readErr: errRead}
+
+			err := call(newUploadingWrapper(invoker), scopePeer, 10)
+			if !errors.Is(err, errRead) {
+				t.Errorf("err = %v, want the read's error", err)
+			}
+
+			if !slices.Equal(invoker.requests, []string{getMessagesRequest}) {
+				t.Errorf("requests = %v, want only the read", invoker.requests)
+			}
+		})
+	}
+}
+
+// A message of the chat, and an ID that names no message, go on to Telegram
+// after a single read.
+func TestScopedCalls_PassOnEverythingElse(t *testing.T) {
+	for state, msg := range map[string]tg.MessageClass{"own": scopeOwn, "no such message": &tg.MessageEmpty{ID: 10}} {
+		for name, call := range scopedCalls(t) {
+			t.Run(name+"/"+state, func(t *testing.T) {
+				invoker := &recordingInvoker{messages: []tg.MessageClass{msg}}
+
+				err := call(newUploadingWrapper(invoker), scopePeer, 10)
+				if !errors.Is(err, errReachedTelegram) {
+					t.Errorf("err = %v, want the request sent", err)
+				}
+
+				if len(invoker.requests) < 2 || invoker.requests[0] != getMessagesRequest ||
+					slices.Contains(invoker.requests[1:], getMessagesRequest) {
+					t.Errorf("requests = %v, want one read and then the call", invoker.requests)
+				}
+			})
+		}
+	}
+}
+
+// A channel numbers its own messages, so nothing is read first there.
+func TestScopedCalls_AChannelIsNotReadFirst(t *testing.T) {
+	channel := InputPeer{Type: PeerChannel, ID: 9, AccessHash: 90}
+
+	for name, call := range scopedCalls(t) {
+		t.Run(name, func(t *testing.T) {
+			invoker := &recordingInvoker{messages: []tg.MessageClass{scopeForeign}}
+
+			err := call(newUploadingWrapper(invoker), channel, 11)
+			if !errors.Is(err, errReachedTelegram) || slices.Contains(invoker.requests, getMessagesRequest) {
+				t.Errorf("err = %v after %v, want the call sent with no read", err, invoker.requests)
+			}
+		})
+	}
+}
+
+// A send that names no message costs no extra request.
+func TestSendMessage_WithoutAReplyIsNotReadFirst(t *testing.T) {
+	invoker := &recordingInvoker{}
+
+	_, err := newWrapperWithInvoker(invoker).SendMessage(t.Context(), scopePeer, "text", SendOpts{})
+	if !errors.Is(err, errReachedTelegram) || len(invoker.requests) != 1 {
+		t.Errorf("err = %v after %v, want only the send", err, invoker.requests)
+	}
+}
+
+// Pressing a reply-keyboard button in a basic group replies to the message
+// that carries the keyboard, which the press has already read.
+func TestPressButton_ReadsTheMessageOnce(t *testing.T) {
+	msg := &tg.Message{ID: 10, PeerID: &tg.PeerChat{ChatID: 5}, Message: "ours"}
+	msg.SetReplyMarkup(&tg.ReplyKeyboardMarkup{
+		Rows: []tg.KeyboardButtonRow{{Buttons: []tg.KeyboardButton{{Text: "Yes", Type: &tg.ButtonTypeDefault{}}}}},
+	})
+
+	invoker := &recordingInvoker{messages: []tg.MessageClass{msg}}
+
+	_, err := newWrapperWithInvoker(invoker).PressButton(t.Context(), InputPeer{Type: PeerChat, ID: 5}, 10, 0, 0)
+	if !errors.Is(err, errReachedTelegram) {
+		t.Fatalf("PressButton: %v, want the press sent", err)
+	}
+
+	if !slices.Equal(invoker.requests, []string{getMessagesRequest, "*tg.MessagesSendMessageRequest"}) {
+		t.Errorf("requests = %v, want one read and the send", invoker.requests)
+	}
+}
+
+// pageInvoker answers a thread read or a search with a fixed page.
+type pageInvoker struct {
+	messages []tg.MessageClass
+	requests int
+}
+
+func (inv *pageInvoker) Invoke(_ context.Context, input bin.Encoder, output bin.Decoder) error {
+	inv.requests++
+
+	switch input.(type) {
+	case *tg.MessagesGetRepliesRequest, *tg.MessagesSearchRequest:
+		return encodeAndDecode(&tg.MessagesMessages{Messages: inv.messages}, output)
+	default:
+		return errors.Wrapf(errUnexpectedRequest, "%T", input)
+	}
+}
+
+func threadReads(ctx context.Context) map[string]func(*Wrapper, InputPeer) (int, error) {
+	return map[string]func(*Wrapper, InputPeer) (int, error){
+		"topic messages": func(w *Wrapper, peer InputPeer) (int, error) {
+			msgs, _, _, err := w.GetTopicMessages(ctx, peer, 11, HistoryOpts{Limit: 10})
+
+			return len(msgs), err
+		},
+		"newest page": func(w *Wrapper, peer InputPeer) (int, error) {
+			page, err := w.GetNewestPage(ctx, peer, 11)
+
+			return len(page.Messages), err
+		},
+		"search": func(w *Wrapper, peer InputPeer) (int, error) {
+			msgs, _, err := w.SearchMessages(ctx, peer, "text", SearchOpts{TopicID: 11})
+
+			return len(msgs), err
+		},
+	}
+}
+
+// A thread page is judged by what came back: one message of another chat
+// refuses the whole page, the chat's own messages on it included.
+func TestThreadReads_RefuseAPageWithAMessageOfAnotherChat(t *testing.T) {
+	for name, read := range threadReads(t.Context()) {
+		t.Run(name, func(t *testing.T) {
+			invoker := &pageInvoker{messages: []tg.MessageClass{scopeOwn, scopeForeign}}
+
+			count, err := read(newWrapperWithInvoker(invoker), scopePeer)
+			if !errors.Is(err, ErrMessageNotInChat) || count != 0 {
+				t.Errorf("%d message(s), err = %v; want none and ErrMessageNotInChat", count, err)
+			}
+		})
+	}
+}
+
+func TestThreadReads_ReturnTheChatsOwnPageInOneRequest(t *testing.T) {
+	for name, read := range threadReads(t.Context()) {
+		t.Run(name, func(t *testing.T) {
+			invoker := &pageInvoker{messages: []tg.MessageClass{scopeOwn}}
+
+			count, err := read(newWrapperWithInvoker(invoker), scopePeer)
+			if err != nil || count != 1 || invoker.requests != 1 {
+				t.Errorf("%d message(s) in %d request(s), err = %v; want one in one", count, invoker.requests, err)
+			}
+		})
+	}
+}
+
+// The comments under a channel post live in the linked discussion group, so
+// a channel's thread legitimately answers with another peer's messages.
+func TestThreadReads_AChannelPostReturnsTheDiscussionGroupsMessages(t *testing.T) {
+	channel := InputPeer{Type: PeerChannel, ID: 9, AccessHash: 90}
+	comment := &tg.Message{ID: 11, PeerID: &tg.PeerChannel{ChannelID: 8}, Message: "comment"}
+
+	for name, read := range threadReads(t.Context()) {
+		t.Run(name, func(t *testing.T) {
+			count, err := read(newWrapperWithInvoker(&pageInvoker{messages: []tg.MessageClass{comment}}), channel)
+			if err != nil || count != 1 {
+				t.Errorf("%d message(s), err = %v; want the comment", count, err)
+			}
+		})
 	}
 }

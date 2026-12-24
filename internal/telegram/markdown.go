@@ -69,6 +69,13 @@ var ErrCustomEmojiInLink = errors.New(
 	"a custom emoji cannot be part of a link text: put it before or after the link",
 )
 
+// ErrCustomEmojiNotImage is returned for a link to tg://emoji, which only
+// means something as the target of an image.
+var ErrCustomEmojiNotImage = errors.New(
+	"a tg://emoji target needs the image form ![\U0001F642](tg://emoji?id=5384247740446315685); " +
+		"to send the characters literally, escape the bracket: !\\[",
+)
+
 // ValidateMarkdown reports markup ParseMarkdown recognises but cannot
 // turn into an entity. ParseMarkdown itself never fails — it sends such
 // a span as its placeholder text alone — so a caller that wants the
@@ -85,6 +92,8 @@ func ValidateMarkdown(text string) error {
 			return errors.Wrapf(ErrCustomEmojiPlaceholder, "tg://emoji?id=%s", ent.extra)
 		case kindCustomEmojiInLink:
 			return errors.Wrapf(ErrCustomEmojiInLink, "link to %s", ent.extra)
+		case kindCustomEmojiNotImage:
+			return errors.Wrap(ErrCustomEmojiNotImage, ent.extra)
 		}
 	}
 

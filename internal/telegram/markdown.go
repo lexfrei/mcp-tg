@@ -3,6 +3,7 @@ package telegram
 import (
 	"strings"
 	"unicode/utf16"
+	"unicode/utf8"
 
 	"github.com/cockroachdb/errors"
 	"github.com/gotd/td/tg"
@@ -76,12 +77,27 @@ var ErrCustomEmojiNotImage = errors.New(
 		"to send the characters literally, escape the bracket: !\\[",
 )
 
+// MaxMarkdownSource is the longest commonmark source ValidateMarkdown
+// accepts, in characters. Telegram's own limit counts the text without its
+// markup, so a valid message may have a longer source; this one bounds the
+// work, since matching brackets takes quadratic time in the worst case.
+const MaxMarkdownSource = 4 * messageLengthFastPath
+
+// ErrMarkdownTooLong is returned for a source over MaxMarkdownSource.
+var ErrMarkdownTooLong = errors.New(
+	"the commonmark source is too long to parse: split the text into several messages",
+)
+
 // ValidateMarkdown reports markup ParseMarkdown recognises but cannot
 // turn into an entity. ParseMarkdown itself never fails — it sends such
 // a span as its placeholder text alone — so a caller that wants the
 // mistake named instead of a quietly unformatted message checks here
-// first.
+// first. It also refuses a source too long to parse in reasonable time.
 func ValidateMarkdown(text string) error {
+	if length := utf8.RuneCountInString(text); length > MaxMarkdownSource {
+		return errors.Wrapf(ErrMarkdownTooLong, "%d characters with the markup, at most %d are accepted", length, MaxMarkdownSource)
+	}
+
 	_, entities := parseMarkdown(text)
 
 	for _, ent := range entities {

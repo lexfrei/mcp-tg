@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 	"unicode/utf16"
 
 	"github.com/gotd/td/tg"
@@ -199,5 +200,48 @@ func TestParseMarkdown_ADoubledUnderscoreMayOpenAnItalic(t *testing.T) {
 		if got := describeEntities(t, plain, entities); !slices.Equal(got, []string{"italic[" + want[1:] + "]"}) {
 			t.Errorf("%q: entities = %q, want the italic", input, got)
 		}
+	}
+}
+
+func TestValidateMarkdown_CapsTheSourceLength(t *testing.T) {
+	// Characters, not bytes: the robot takes four.
+	longest := strings.Repeat(robot, MaxMarkdownSource)
+
+	err := ValidateMarkdown(longest)
+	if err != nil {
+		t.Errorf("a source of exactly the limit: ValidateMarkdown = %v, want nil", err)
+	}
+
+	err = ValidateMarkdown(longest + "a")
+	if !errors.Is(err, ErrMarkdownTooLong) {
+		t.Errorf("a source one over the limit: ValidateMarkdown = %v, want ErrMarkdownTooLong", err)
+	}
+}
+
+// The bound is far above what a quadratic search needs and below what a
+// cubic one took, so a slow machine does not fail it.
+func TestValidateMarkdown_IsNotCubicAtTheCap(t *testing.T) {
+	const target = `](\) `
+
+	count := (MaxMarkdownSource - 1) / (1 + len(target))
+	source := strings.Repeat("[", count) + strings.Repeat(target, count) + ")"
+
+	started := time.Now()
+
+	err := ValidateMarkdown(source)
+	if err != nil {
+		t.Fatalf("ValidateMarkdown = %v, want nil", err)
+	}
+
+	if elapsed := time.Since(started); elapsed > 10*time.Second {
+		t.Errorf("took %v", elapsed)
+	}
+}
+
+// The cap must leave room for the markup of a message that uses all of
+// Telegram's own limit.
+func TestMaxMarkdownSource_LeavesRoomForMarkup(t *testing.T) {
+	if MaxMarkdownSource < 2*messageLengthFastPath {
+		t.Errorf("MaxMarkdownSource = %d, too close to the message limit %d", MaxMarkdownSource, messageLengthFastPath)
 	}
 }

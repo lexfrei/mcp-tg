@@ -42,11 +42,11 @@ func TestResolveReplyParents_ParentInBatch(t *testing.T) {
 }
 
 func TestResolveReplyParents_ParentOutsideBatch(t *testing.T) {
+	peer := telegram.InputPeer{Type: telegram.PeerChannel, ID: 555}
 	msgs := []telegram.Message{
-		{ID: 11, Text: "punchline", FromName: "Bob", ReplyTo: replyToInfo(10)},
+		{ID: 11, PeerID: peer, Text: "punchline", FromName: "Bob", ReplyTo: replyToInfo(10)},
 	}
 	items := messagesToItems(msgs)
-	peer := telegram.InputPeer{Type: telegram.PeerChannel, ID: 555}
 
 	mock := &mockClient{
 		parentMessages: []telegram.Message{{ID: 10, Text: testSetupLine, FromName: "Alice"}},
@@ -85,8 +85,9 @@ func TestResolveReplyParents_SamePeerIgnoresAccessHash(t *testing.T) {
 
 	msgs := []telegram.Message{
 		{
-			ID:   11,
-			Text: "reply",
+			ID:     11,
+			PeerID: samePeerNoHash,
+			Text:   "reply",
 			ReplyTo: &telegram.ReplyToInfo{
 				MessageID:  10,
 				FromPeerID: &samePeerNoHash,
@@ -115,10 +116,12 @@ func TestResolveReplyParents_SamePeerIgnoresAccessHash(t *testing.T) {
 
 func TestResolveReplyParents_CrossChatSkipped(t *testing.T) {
 	otherPeer := telegram.InputPeer{Type: telegram.PeerChannel, ID: 999}
+	currentPeer := telegram.InputPeer{Type: telegram.PeerChannel, ID: 555}
 	msgs := []telegram.Message{
 		{
-			ID:   11,
-			Text: "cross-chat",
+			ID:     11,
+			PeerID: currentPeer,
+			Text:   "cross-chat",
 			ReplyTo: &telegram.ReplyToInfo{
 				MessageID:  10,
 				FromPeerID: &otherPeer,
@@ -126,7 +129,6 @@ func TestResolveReplyParents_CrossChatSkipped(t *testing.T) {
 		},
 	}
 	items := messagesToItems(msgs)
-	currentPeer := telegram.InputPeer{Type: telegram.PeerChannel, ID: 555}
 
 	mock := &mockClient{
 		parentMessages: []telegram.Message{{ID: 10, Text: "whatever"}},
@@ -152,8 +154,9 @@ func TestResolveReplyParents_CrossChatSameIDDifferentType(t *testing.T) {
 
 	msgs := []telegram.Message{
 		{
-			ID:   11,
-			Text: "cross",
+			ID:     11,
+			PeerID: currentPeer,
+			Text:   "cross",
 			ReplyTo: &telegram.ReplyToInfo{
 				MessageID:  10,
 				FromPeerID: &otherPeer,
@@ -187,10 +190,11 @@ func TestResolveReplyParents_CrossChatNotAttachedEvenIfIDCollides(t *testing.T) 
 
 	msgs := []telegram.Message{
 		// Coincidentally shares ID=10 with the cross-chat reply's parent.
-		{ID: 10, Text: "unrelated message from current chat", FromName: testAliceName},
+		{ID: 10, PeerID: currentPeer, Text: "unrelated message from current chat", FromName: testAliceName},
 		{
-			ID:   11,
-			Text: "cross-chat",
+			ID:     11,
+			PeerID: currentPeer,
+			Text:   "cross-chat",
 			ReplyTo: &telegram.ReplyToInfo{
 				MessageID:  10,
 				FromPeerID: &otherPeer,

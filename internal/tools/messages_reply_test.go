@@ -78,6 +78,7 @@ func TestMessagesListHandler_ResolveReplies_FetchesMissingParent(t *testing.T) {
 		messages: []telegram.Message{
 			{
 				ID:      26154,
+				PeerID:  telegram.InputPeer{Type: telegram.PeerChannel, ID: 1},
 				Text:    testPunchline,
 				ReplyTo: &telegram.ReplyToInfo{MessageID: 26150},
 			},
@@ -194,6 +195,7 @@ func TestMessagesContextHandler_ResolveReplies_FetchesMissingParent(t *testing.T
 		messages: []telegram.Message{
 			{
 				ID:      26154,
+				PeerID:  telegram.InputPeer{Type: telegram.PeerChannel, ID: 1},
 				Text:    testPunchline,
 				ReplyTo: &telegram.ReplyToInfo{MessageID: 26150},
 			},
@@ -234,6 +236,7 @@ func TestMessagesGetHandler_ResolveReplies_FetchesMissingParent(t *testing.T) {
 		messages: []telegram.Message{
 			{
 				ID:      26154,
+				PeerID:  telegram.InputPeer{Type: telegram.PeerChannel, ID: 1},
 				Text:    testPunchline,
 				ReplyTo: &telegram.ReplyToInfo{MessageID: 26150},
 			},
@@ -350,6 +353,7 @@ func TestMessagesSearchHandler_ResolveReplies_FetchesMissingParent(t *testing.T)
 	primary := []telegram.Message{
 		{
 			ID:      26154,
+			PeerID:  telegram.InputPeer{Type: telegram.PeerChannel, ID: 1},
 			Text:    testPunchline,
 			ReplyTo: &telegram.ReplyToInfo{MessageID: 26150},
 		},
@@ -436,6 +440,7 @@ func TestMessagesListHandler_ResolveReplies_OutputUnchanged(t *testing.T) {
 		messages: []telegram.Message{
 			{
 				ID:      26154,
+				PeerID:  telegram.InputPeer{Type: telegram.PeerChannel, ID: 1},
 				Text:    testPunchline,
 				ReplyTo: &telegram.ReplyToInfo{MessageID: 26150},
 			},
@@ -579,6 +584,7 @@ func replyBatch(count int) ([]telegram.Message, func(ids []int) []telegram.Messa
 	for idx := range count {
 		msgs = append(msgs, telegram.Message{
 			ID:      firstReplyID + idx,
+			PeerID:  telegram.InputPeer{Type: telegram.PeerChannel, ID: 555},
 			Text:    "a reply",
 			ReplyTo: &telegram.ReplyToInfo{MessageID: idx + 1},
 		})

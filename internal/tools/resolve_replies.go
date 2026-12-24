@@ -1,7 +1,9 @@
 package tools
 
 import (
+	"cmp"
 	"context"
+	"maps"
 	"slices"
 
 	"github.com/gotd/td/tgerr"
@@ -61,15 +63,31 @@ const getMessagesMaxIDs = 200
 // only need reply context.
 const replyParentTextLimit = 200
 
+// messageKey names a message. Message IDs are numbered per chat, so one alone
+// can name a different message in every chat.
+type messageKey struct {
+	chatType telegram.PeerType
+	chatID   int64
+	id       int
+}
+
+func newMessageKey(chat telegram.InputPeer, id int) messageKey {
+	return messageKey{chatType: chat.Type, chatID: chat.ID, id: id}
+}
+
 // resolveReplyParents fills MessageItem.ReplyToMessage for every item
-// whose parent is reachable. Parents already present in msgs cost no
-// request; the ones missing from it are fetched in batched GetMessages
-// calls of at most getMessagesMaxIDs ids each. Parents from another peer
-// (cross-chat reply) are skipped. Errors are swallowed — the resolver is
-// best-effort, and a failed chunk costs only its own parents.
+// whose parent is reachable. A parent is looked up in the chat its reply
+// lives in, which is not always peer: the comments under a channel post are
+// read through the channel and live in its discussion group.
+//
+// Parents already present in msgs cost no request; the ones missing from it
+// are fetched in batched GetMessages calls of at most getMessagesMaxIDs ids
+// each. Parents from another peer (cross-chat reply) are skipped. Errors are
+// swallowed — the resolver is best-effort, and a failed chunk costs only its
+// own parents.
 func resolveReplyParents(
 	ctx context.Context,
-	client telegram.MessageClient,
+	client telegram.Client,
 	peer telegram.InputPeer,
 	items []MessageItem,
 	msgs []telegram.Message,
@@ -78,60 +96,59 @@ func resolveReplyParents(
 		return
 	}
 
-	inBatch := indexMessagesByID(msgs)
-	missingIDs := collectMissingParentIDs(items, inBatch, peer)
-	fetched := fetchMissingParents(ctx, client, peer, missingIDs)
+	inBatch := indexMessages(msgs)
+	missing := collectMissingParents(items, inBatch)
+	fetched := fetchMissingParents(ctx, client, peer, missing)
 
-	attachReplyParents(items, msgs, peer, inBatch, fetched)
+	attachReplyParents(items, msgs, inBatch, fetched)
 }
 
-func indexMessagesByID(msgs []telegram.Message) map[int]*telegram.Message {
-	index := make(map[int]*telegram.Message, len(msgs))
+func indexMessages(msgs []telegram.Message) map[messageKey]*telegram.Message {
+	index := make(map[messageKey]*telegram.Message, len(msgs))
 	for idx := range msgs {
-		index[msgs[idx].ID] = &msgs[idx]
+		index[newMessageKey(msgs[idx].PeerID, msgs[idx].ID)] = &msgs[idx]
 	}
 
 	return index
 }
 
-func collectMissingParentIDs(
-	items []MessageItem,
-	inBatch map[int]*telegram.Message,
-	peer telegram.InputPeer,
-) []int {
-	seen := make(map[int]bool)
-
-	var ids []int
-
-	for idx := range items {
-		reply := items[idx].ReplyTo
-		if reply == nil || reply.MessageID == 0 {
-			continue
-		}
-
-		if isCrossChatReply(reply, peer) {
-			continue
-		}
-
-		if _, ok := inBatch[reply.MessageID]; ok {
-			continue
-		}
-
-		if seen[reply.MessageID] {
-			continue
-		}
-
-		seen[reply.MessageID] = true
-		ids = append(ids, reply.MessageID)
+// parentKeyOf names the message item answers. It reports false when item
+// answers nothing or its parent is in another chat.
+func parentKeyOf(item *MessageItem) (messageKey, bool) {
+	reply := item.ReplyTo
+	if reply == nil || reply.MessageID == 0 || isCrossChatReply(reply, item.PeerID) {
+		return messageKey{}, false
 	}
 
-	return ids
+	return newMessageKey(item.PeerID, reply.MessageID), true
+}
+
+// collectMissingParents returns the IDs of the parents not in the batch, by
+// the chat they are in.
+func collectMissingParents(
+	items []MessageItem, inBatch map[messageKey]*telegram.Message,
+) map[telegram.InputPeer][]int {
+	seen := make(map[messageKey]bool)
+	missing := make(map[telegram.InputPeer][]int)
+
+	for idx := range items {
+		key, ok := parentKeyOf(&items[idx])
+		if !ok || seen[key] || inBatch[key] != nil {
+			continue
+		}
+
+		seen[key] = true
+		chat := telegram.InputPeer{Type: key.chatType, ID: key.chatID}
+		missing[chat] = append(missing[chat], key.id)
+	}
+
+	return missing
 }
 
 // isCrossChatReply reports whether reply points to another peer than
-// the one whose history we are currently paging through. AccessHash is
-// ignored because it is not carried on the MTProto PeerClass inside
-// MessageReplyHeader — identity is Type+ID only.
+// the chat the reply itself is in. AccessHash is ignored because it is not
+// carried on the MTProto PeerClass inside MessageReplyHeader — identity is
+// Type+ID only.
 func isCrossChatReply(reply *telegram.ReplyToInfo, peer telegram.InputPeer) bool {
 	if reply.FromPeerID == nil {
 		return false
@@ -142,32 +159,68 @@ func isCrossChatReply(reply *telegram.ReplyToInfo, peer telegram.InputPeer) bool
 	return other.Type != peer.Type || other.ID != peer.ID
 }
 
-// fetchMissingParents fetches parents in chunks of at most
-// getMessagesMaxIDs, since Telegram rejects a longer id list outright.
-// A failed chunk costs only its own parents rather than the whole batch:
-// the resolver is best-effort either way, and a partial enrichment beats
-// discarding parents that were fetched successfully.
+// fetchMissingParents fetches the missing parents of every chat. A chat that
+// cannot be addressed costs only its own parents.
 func fetchMissingParents(
 	ctx context.Context,
-	client telegram.MessageClient,
+	client telegram.Client,
 	peer telegram.InputPeer,
-	ids []int,
-) map[int]*telegram.Message {
-	if len(ids) == 0 {
-		return nil
+	missing map[telegram.InputPeer][]int,
+) map[messageKey]*telegram.Message {
+	fetched := make(map[messageKey]*telegram.Message)
+
+	chats := slices.SortedFunc(maps.Keys(missing), func(left, right telegram.InputPeer) int {
+		return cmp.Or(cmp.Compare(left.Type, right.Type), cmp.Compare(left.ID, right.ID))
+	})
+
+	for _, chat := range chats {
+		address, err := addressChat(ctx, client, peer, chat)
+		if err == nil {
+			err = fetchParents(ctx, client, address, missing[chat], fetched)
+		}
+
+		if _, isFlood := tgerr.AsFloodWait(err); isFlood {
+			break
+		}
 	}
 
-	result := make(map[int]*telegram.Message, len(ids))
+	return fetched
+}
 
+// addressChat returns chat with the access hash a request needs: a message
+// names its chat without one.
+func addressChat(
+	ctx context.Context, client telegram.Client, peer, chat telegram.InputPeer,
+) (telegram.InputPeer, error) {
+	if chat.Type == peer.Type && chat.ID == peer.ID {
+		return peer, nil
+	}
+
+	return client.ResolvePeer(ctx, FormatPeer(chat)) //nolint:wrapcheck // classified by the caller, never surfaced.
+}
+
+// fetchParents adds the messages ids name in chat to fetched, in chunks of at
+// most getMessagesMaxIDs, since Telegram rejects a longer id list outright.
+// A failed chunk costs only its own parents rather than the whole batch:
+// the resolver is best-effort either way, and a partial enrichment beats
+// discarding parents that were fetched successfully. The error is non-nil
+// only when it stopped the remaining chunks.
+func fetchParents(
+	ctx context.Context,
+	client telegram.MessageClient,
+	chat telegram.InputPeer,
+	ids []int,
+	fetched map[messageKey]*telegram.Message,
+) error {
 	for chunk := range slices.Chunk(ids, getMessagesMaxIDs) {
 		// Chunking multiplies the cost of a dead context: without this
 		// check a cancelled call would pay for every remaining chunk
 		// before returning what it already has.
 		if ctx.Err() != nil {
-			break
+			return ctx.Err() //nolint:wrapcheck // never surfaced.
 		}
 
-		parents, err := client.GetMessages(ctx, peer, chunk)
+		parents, err := client.GetMessages(ctx, chat, chunk)
 		if err != nil {
 			// FLOOD_WAIT is singled out on COST, not category. Plenty of
 			// errors here are equally certain to repeat on every later
@@ -182,7 +235,7 @@ func fetchMissingParents(
 			// sets a deadline. Chunking is what made the multiplication
 			// possible, so it carries the bound.
 			if _, isFlood := tgerr.AsFloodWait(err); isFlood {
-				break
+				return err //nolint:wrapcheck // classified by the caller, never surfaced.
 			}
 
 			// Anything else costs only its own parents.
@@ -190,53 +243,38 @@ func fetchMissingParents(
 		}
 
 		for idx := range parents {
-			result[parents[idx].ID] = &parents[idx]
+			fetched[newMessageKey(chat, parents[idx].ID)] = &parents[idx]
 		}
 	}
 
-	return result
+	return nil
 }
 
 func attachReplyParents(
 	items []MessageItem,
 	msgs []telegram.Message,
-	peer telegram.InputPeer,
-	inBatch map[int]*telegram.Message,
-	fetched map[int]*telegram.Message,
+	inBatch map[messageKey]*telegram.Message,
+	fetched map[messageKey]*telegram.Message,
 ) {
 	refByID := buildSenderLookup(msgs, fetched)
 
 	for idx := range items {
-		reply := items[idx].ReplyTo
-		if reply == nil || reply.MessageID == 0 {
+		key, ok := parentKeyOf(&items[idx])
+		if !ok {
 			continue
 		}
 
-		if isCrossChatReply(reply, peer) {
-			continue
+		parent := inBatch[key]
+		if parent == nil {
+			parent = fetched[key]
 		}
 
-		parent := lookupParent(reply.MessageID, inBatch, fetched)
 		if parent == nil {
 			continue
 		}
 
 		items[idx].ReplyToMessage = buildReplyToMessage(parent, refByID)
 	}
-}
-
-func lookupParent(
-	parentID int, inBatch, fetched map[int]*telegram.Message,
-) *telegram.Message {
-	if parent, ok := inBatch[parentID]; ok {
-		return parent
-	}
-
-	if parent, ok := fetched[parentID]; ok {
-		return parent
-	}
-
-	return nil
 }
 
 func buildReplyToMessage(parent *telegram.Message, refByID map[senderKey]senderRef) *ReplyToMessage {
@@ -288,7 +326,7 @@ type senderRef struct {
 // The key is keyed on {FromType, FromID} rather than bare FromID — same
 // reason participantsFromMessages does: a user with ID 500 and a channel
 // posting under its own identity with ID 500 must not stomp each other.
-func buildSenderLookup(msgs []telegram.Message, fetched map[int]*telegram.Message) map[senderKey]senderRef {
+func buildSenderLookup(msgs []telegram.Message, fetched map[messageKey]*telegram.Message) map[senderKey]senderRef {
 	lookup := make(map[senderKey]senderRef, len(msgs)+len(fetched))
 
 	// last-wins-among-non-empty: a later non-empty value overrides an
@@ -324,18 +362,17 @@ func buildSenderLookup(msgs []telegram.Message, fetched map[int]*telegram.Messag
 	// sharing the same {FromType, FromID} but disagreeing on
 	// FromName/FromUsername always tie-break the same way across runs
 	// (Go map iteration order is randomized).
-	ids := make([]int, 0, len(fetched))
-	for parentID := range fetched {
-		ids = append(ids, parentID)
-	}
+	keys := slices.SortedFunc(maps.Keys(fetched), func(left, right messageKey) int {
+		return cmp.Or(
+			cmp.Compare(left.chatType, right.chatType),
+			cmp.Compare(left.chatID, right.chatID),
+			cmp.Compare(left.id, right.id),
+		)
+	})
 
-	slices.Sort(ids)
-
-	for _, parentID := range ids {
-		parent := fetched[parentID]
-		if parent != nil {
-			mergeRef(parent.FromType, parent.FromID, parent.FromName, parent.FromUsername)
-		}
+	for _, key := range keys {
+		parent := fetched[key]
+		mergeRef(parent.FromType, parent.FromID, parent.FromName, parent.FromUsername)
 	}
 
 	return lookup

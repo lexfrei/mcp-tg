@@ -3,6 +3,7 @@ package telegram
 import (
 	"cmp"
 	"context"
+	"slices"
 
 	"github.com/cockroachdb/errors"
 	"github.com/gotd/td/tg"
@@ -16,6 +17,11 @@ var errStickersNotModified = errors.New("telegram answered that a list this clie
 // for. Telegram's method page names no maximum; TDLib marks the same number
 // as a server-side limit.
 const MaxCustomEmojiSearch = 100
+
+// MaxCustomEmojiIDs is the most IDs one messages.getCustomEmojiDocuments
+// request carries. Telegram's method page names no maximum; TDLib marks the
+// same number as a server-side limit.
+const MaxCustomEmojiIDs = 200
 
 // ListStickerSets lists the sticker sets of one kind the account has
 // installed, or the ones Telegram features.
@@ -90,4 +96,16 @@ func (w *Wrapper) SearchCustomEmoji(ctx context.Context, search CustomEmojiSearc
 	}
 
 	return CustomEmojiPage{Emoji: convertStickers(found.Stickers), NextOffset: found.NextOffset}, nil
+}
+
+// GetCustomEmoji looks custom emoji up by document ID. An ID is left out when
+// Telegram returns no document for it, or one that is not a custom emoji.
+func (w *Wrapper) GetCustomEmoji(ctx context.Context, ids []int64) ([]Sticker, error) {
+	documents, err := w.api.MessagesGetCustomEmojiDocuments(ctx, ids)
+	if err != nil {
+		return nil, errors.Wrap(err, "getting custom emoji")
+	}
+
+	// Free is set only from the custom emoji attribute.
+	return slices.DeleteFunc(convertStickers(documents), func(sticker Sticker) bool { return sticker.Free == nil }), nil
 }

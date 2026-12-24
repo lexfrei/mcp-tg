@@ -192,3 +192,69 @@ func TestSearchStickerSets_RefusesAReplyWithoutSets(t *testing.T) {
 		}
 	}
 }
+
+// A pack referred to by ID and access hash has no name to report, and the ID
+// must not take its place.
+func TestGetCustomEmoji_NamesThePackOnlyFromAShortName(t *testing.T) {
+	var sent []int64
+
+	emoji := func(id int64, set tg.InputStickerSetClass) tg.DocumentClass {
+		return &tg.Document{ID: id, Attributes: []tg.DocumentAttributeClass{
+			&tg.DocumentAttributeCustomEmoji{Alt: "🤖", Free: true, Stickerset: set},
+		}}
+	}
+
+	invoker := &scriptedInvoker{reply: func(_ int, input bin.Encoder) (bin.Encoder, error) {
+		req, ok := input.(*tg.MessagesGetCustomEmojiDocumentsRequest)
+		if !ok {
+			return nil, errUnexpectedRequest
+		}
+
+		sent = req.DocumentID
+
+		return &tg.DocumentClassVector{Elems: []tg.DocumentClass{
+			emoji(stickerDocID, &tg.InputStickerSetID{ID: 7, AccessHash: 8}),
+			emoji(2, &tg.InputStickerSetShortName{ShortName: "mascot"}),
+			&tg.DocumentEmpty{ID: 3},
+		}}, nil
+	}}
+
+	got, err := newWrapperWithInvoker(invoker).GetCustomEmoji(t.Context(), []int64{stickerDocID, 2, 3})
+	if err != nil {
+		t.Fatalf("GetCustomEmoji: %v", err)
+	}
+
+	if !slices.Equal(sent, []int64{stickerDocID, 2, 3}) {
+		t.Errorf("sent ids = %v", sent)
+	}
+
+	want := []Sticker{
+		{ID: stickerDocID, FileID: stickerDocID, Emoji: "🤖", Free: new(true)},
+		{ID: 2, FileID: 2, Emoji: "🤖", Free: new(true), PackName: "mascot"},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("custom emoji = %+v, want %+v", got, want)
+	}
+}
+
+func TestGetCustomEmoji_LeavesOutAnOrdinarySticker(t *testing.T) {
+	invoker := &scriptedInvoker{reply: func(int, bin.Encoder) (bin.Encoder, error) {
+		return &tg.DocumentClassVector{Elems: []tg.DocumentClass{
+			&tg.Document{ID: 1, Attributes: []tg.DocumentAttributeClass{
+				&tg.DocumentAttributeSticker{Alt: "🤖", Stickerset: &tg.InputStickerSetEmpty{}},
+			}},
+			&tg.Document{ID: 2, Attributes: []tg.DocumentAttributeClass{
+				&tg.DocumentAttributeCustomEmoji{Alt: "👾", Stickerset: &tg.InputStickerSetEmpty{}},
+			}},
+		}}, nil
+	}}
+
+	got, err := newWrapperWithInvoker(invoker).GetCustomEmoji(t.Context(), []int64{1, 2})
+	if err != nil {
+		t.Fatalf("GetCustomEmoji: %v", err)
+	}
+
+	if want := []Sticker{{ID: 2, FileID: 2, Emoji: "👾", Free: new(false)}}; !reflect.DeepEqual(got, want) {
+		t.Errorf("custom emoji = %+v, want %+v", got, want)
+	}
+}

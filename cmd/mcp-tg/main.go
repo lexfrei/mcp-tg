@@ -764,6 +764,7 @@ func registerTools(
 	tools.AddTool(server, registry, gate, tools.StickersSearchTool(), tools.NewStickersSearchHandler(client))
 	tools.AddTool(server, registry, gate, tools.StickersListSetsTool(), tools.NewStickersListSetsHandler(client))
 	tools.AddTool(server, registry, gate, tools.CustomEmojiSearchTool(), tools.NewCustomEmojiSearchHandler(client))
+	tools.AddTool(server, registry, gate, tools.CustomEmojiGetTool(), tools.NewCustomEmojiGetHandler(client))
 	tools.AddTool(server, registry, gate, tools.StickersGetSetTool(), tools.NewStickersGetSetHandler(client))
 	tools.AddTool(server, registry, gate, tools.StickersSendTool(), tools.NewStickersSendHandler(client))
 	tools.AddTool(server, registry, gate, tools.DraftsSetTool(), tools.NewDraftsSetHandler(client))

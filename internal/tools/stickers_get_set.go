@@ -57,12 +57,16 @@ func NewStickersGetSetHandler(client telegram.Client) mcp.ToolHandlerFor[Sticker
 
 func writeStickers(buf *strings.Builder, stickers []telegram.Sticker) {
 	for idx := range stickers {
-		free := ""
+		details := stickers[idx].Emoji
 		if deref(stickers[idx].Free) {
-			free = ", free"
+			details += ", free"
 		}
 
-		fmt.Fprintf(buf, "  fileID:%d (emoji: %s%s)\n", stickers[idx].FileID, stickers[idx].Emoji, free)
+		if stickers[idx].PackName != "" {
+			details += ", pack: " + stickers[idx].PackName
+		}
+
+		fmt.Fprintf(buf, "  fileID:%d (emoji: %s)\n", stickers[idx].FileID, details)
 	}
 }
 

@@ -211,6 +211,10 @@ func (NoopClient) SearchCustomEmoji(_ context.Context, _ telegram.CustomEmojiSea
 	return telegram.CustomEmojiPage{}, nil
 }
 
+func (NoopClient) GetCustomEmoji(_ context.Context, _ []int64) ([]telegram.Sticker, error) {
+	return nil, nil
+}
+
 func (NoopClient) GetStickerSet(_ context.Context, _ string) (*telegram.StickerSetFull, error) {
 	return &telegram.StickerSetFull{}, nil
 }

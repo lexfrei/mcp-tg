@@ -347,7 +347,7 @@ func telegramError(err error) error {
 		tgerr.Is(err, "CHANNEL_PRIVATE"),
 		isRPC && rpcErr.Code == http.StatusForbidden:
 		code = codeForbidden
-	case errors.IsAny(err, telegram.ErrPeerNotFound, telegram.ErrEmptyPeer),
+	case errors.IsAny(err, telegram.ErrPeerNotFound, telegram.ErrEmptyPeer, telegram.ErrMessageNotInChat),
 		isRPC && rpcErr.Code == http.StatusBadRequest:
 		code = jsonrpc.CodeInvalidParams
 	}

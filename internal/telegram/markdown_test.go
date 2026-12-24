@@ -277,6 +277,30 @@ func TestParseMarkdown_Emoji(t *testing.T) {
 	}
 }
 
+// Escape removal mapped offsets by rune while entities count UTF-16 units,
+// so the map was one slot short per astral rune: an entity ending at the
+// end of the text fell off it and kept the length it had before its
+// escape was removed.
+func TestParseMarkdown_AstralRuneBeforeAnEscape(t *testing.T) {
+	plain, entities := ParseMarkdown("\U0001f389 **a\\*b**")
+	if want := "\U0001f389 a*b"; plain != want {
+		t.Fatalf("plain = %q, want %q", plain, want)
+	}
+
+	if len(entities) != 1 {
+		t.Fatalf("got %d entities, want 1", len(entities))
+	}
+
+	bold, ok := entities[0].(*tg.MessageEntityBold)
+	if !ok {
+		t.Fatalf("got %T, want bold", entities[0])
+	}
+
+	if bold.Offset != 3 || bold.Length != 3 {
+		t.Errorf("bold at offset=%d length=%d, want offset=3 length=3", bold.Offset, bold.Length)
+	}
+}
+
 func TestParseMarkdown_PlainText(t *testing.T) {
 	text, entities := ParseMarkdown("no formatting")
 	if text != "no formatting" {

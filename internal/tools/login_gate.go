@@ -16,13 +16,6 @@ import (
 // elicitation in favour of input requests returned from the handler.
 const multiRoundTripVersion = "2026-07-28"
 
-// ErrLoginInProgress is returned on the elicitation branch to a caller that
-// arrives while another call is already prompting, since that branch holds the
-// prompt open for the length of the call. The input-request branch needs no
-// such claim: it answers immediately, and a stale step is dropped when it
-// comes back.
-var ErrLoginInProgress = errors.New("a telegram login is already in progress in another call, retry once it finishes")
-
 // ErrLoginDeclined is returned when the client refuses a login prompt or
 // answers it with nothing.
 var ErrLoginDeclined = errors.New("the telegram login prompt was declined or left empty")
@@ -42,7 +35,10 @@ var ErrCannotPrompt = errors.New(
 // that on results returned from callTool, deeper than any middleware, and the
 // field that says so is unexported.
 type LoginGate struct {
-	login     *telegram.Login
+	login *telegram.Login
+	// prompting is claimed on the elicitation branch only, since that branch
+	// holds the prompt open for the length of the call. The input-request
+	// branch asks and returns, and a stale step is dropped when it comes back.
 	prompting atomic.Bool
 }
 
@@ -107,10 +103,21 @@ func (gate *LoginGate) admitByInputRequest(ctx context.Context, req *mcp.CallToo
 // admitByElicitation drives the whole login inside this one call, which is
 // what clients before 2026-07-28 support.
 func (gate *LoginGate) admitByElicitation(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-	// Claimed before anything else, so a second caller is told what is actually
-	// happening rather than why this one cannot ask.
+	// Asked before the claim: a saved session or a rate limit settles the call
+	// with no prompt, and then a parallel call gets the same answer.
+	prompt, err := gate.login.Next(ctx, "", "")
+	if err != nil {
+		return nil, loginErr(err)
+	}
+
+	if prompt == nil {
+		return nil, nil //nolint:nilnil // authorized: run the tool.
+	}
+
+	// Claimed before the session is looked at, so a second caller is told what
+	// is actually happening rather than why this one cannot ask.
 	if !gate.prompting.CompareAndSwap(false, true) {
-		return nil, ErrLoginInProgress
+		return nil, telegram.ErrLoginInProgress
 	}
 	defer gate.prompting.Store(false)
 
@@ -118,6 +125,11 @@ func (gate *LoginGate) admitByElicitation(ctx context.Context, req *mcp.CallTool
 		return nil, ErrCannotPrompt
 	}
 
+	return gate.elicitLogin(ctx, req.Session)
+}
+
+// elicitLogin asks for one step after another until the login is done.
+func (gate *LoginGate) elicitLogin(ctx context.Context, session *mcp.ServerSession) (*mcp.CallToolResult, error) {
 	answer := ""
 
 	for step := telegram.LoginStep(""); ; {
@@ -130,7 +142,7 @@ func (gate *LoginGate) admitByElicitation(ctx context.Context, req *mcp.CallTool
 			return nil, nil //nolint:nilnil // authorized: run the tool.
 		}
 
-		result, err := req.Session.Elicit(ctx, elicitParams(prompt))
+		result, err := session.Elicit(ctx, elicitParams(prompt))
 		if err != nil {
 			// A dead context says nothing about the client; telling its owner to
 			// go run a terminal login would be advice for a problem they do not

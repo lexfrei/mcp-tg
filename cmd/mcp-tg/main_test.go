@@ -184,13 +184,10 @@ func TestHeadlessServer_RevokedSessionBlocksToolsOverMCP(t *testing.T) {
 }
 
 // TestHeadlessLoginRequired_ActionableMessage pins that a headless startup
-// login failure is reported with the interactive-login fix rather than the
-// bare "needs the phone", which reads like a request for one more environment
-// variable on a daemon that cannot be prompted at all.
+// login failure is reported with the interactive-login fix, since the daemon
+// cannot be prompted at all.
 func TestHeadlessLoginRequired_ActionableMessage(t *testing.T) {
-	cause := errors.Mark(
-		errors.New("telegram login needs the phone and nothing configured supplies it"),
-		tgclient.ErrLoginInputRequired)
+	cause := tgclient.ErrLoginInputRequired
 
 	err := headlessLoginRequired(cause)
 

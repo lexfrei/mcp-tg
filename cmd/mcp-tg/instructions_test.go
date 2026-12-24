@@ -20,7 +20,8 @@ func TestServerInstructions_FollowThePolicy(t *testing.T) {
 		{
 			name:    "no restrictions",
 			policy:  tools.ToolPolicy{},
-			present: []string{"t.me/+invite_hash", "tg_messages_search_global", "parseMode"},
+			present: []string{"t.me/+invite_hash", "tg_messages_search_global", "parseMode", "tg_inline_query"},
+			absent:  []string{"safe to call freely"},
 		},
 		{
 			name:    "allowed peers",
@@ -31,8 +32,14 @@ func TestServerInstructions_FollowThePolicy(t *testing.T) {
 		{
 			name:    "read-only",
 			policy:  tools.NewToolPolicy(true, nil, nil, false),
-			present: []string{"t.me/+invite_hash", "tg_messages_search_global"},
+			present: []string{"t.me/+invite_hash", "tg_messages_search_global", "tg_inline_query sends its query text to the bot"},
 			absent:  []string{"parseMode", "entitiesParsed"},
+		},
+		{
+			name:    "inline queries disabled",
+			policy:  tools.NewToolPolicy(true, nil, []string{"tg_inline_query"}, false),
+			present: []string{"Read-only tools leave the account unchanged. "},
+			absent:  []string{"tg_inline_query", "bot it names"},
 		},
 		{
 			name:    "tools list without a text tool",

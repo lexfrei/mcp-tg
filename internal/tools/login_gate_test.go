@@ -5,6 +5,8 @@ import (
 	"log/slog"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/cockroachdb/errors"
 	"github.com/gotd/td/telegram/auth"
@@ -296,9 +298,47 @@ func TestLoginGate_RefusesAConcurrentLogin(t *testing.T) {
 	gate.prompting.Store(true) // another call is prompting right now
 
 	_, err := gate.Admit(context.Background(), callWithVersion("2025-11-25", nil))
-	if !errors.Is(err, ErrLoginInProgress) {
+	if !errors.Is(err, telegram.ErrLoginInProgress) {
 		t.Fatalf("got %v, want ErrLoginInProgress", err)
 	}
+}
+
+// slowSavedSession is a logged-in account whose session probe takes a second.
+type slowSavedSession struct {
+	pendingAuth
+}
+
+func (*slowSavedSession) Status(context.Context) (*auth.Status, error) {
+	time.Sleep(time.Second)
+
+	return &auth.Status{Authorized: true}, nil
+}
+
+// Nobody is prompted while a saved session is being checked, so calls sent in
+// parallel right after connecting all wait for the check and run.
+func TestLoginGate_ParallelElicitationCallsWaitForTheSessionCheck(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		gate := NewLoginGate(telegram.NewLogin(&slowSavedSession{}, telegram.Credentials{},
+			slog.New(slog.DiscardHandler), func() {}))
+		results := make(chan error, 2)
+
+		for range cap(results) {
+			go func() {
+				req := callWithVersion("2025-11-25", nil)
+				req.Session = &mcp.ServerSession{}
+
+				_, err := gate.Admit(t.Context(), req)
+				results <- err
+			}()
+		}
+
+		for range cap(results) {
+			err := <-results
+			if err != nil {
+				t.Errorf("a call during the session check must wait for it, got %v", err)
+			}
+		}
+	})
 }
 
 // A client that cannot be elicited cannot answer an input request either, so

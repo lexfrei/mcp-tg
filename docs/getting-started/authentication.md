@@ -13,7 +13,7 @@ The server logs in on the first tool call that needs an account. Each credential
 
 **Subsequent runs:** the stored session is loaded automatically, no login needed. The server checks it as soon as it starts, so nothing is asked and no client has to be connected.
 
-A one-time code is worth setting only when you can start the server within its lifetime. Each of `TELEGRAM_PHONE`, `TELEGRAM_AUTH_CODE` and `TELEGRAM_PASSWORD` is tried once, and a rejected value falls through to the prompt rather than being retried — so after three wrong codes you are asked for the phone again, even when the environment holds one.
+A one-time code is worth setting only when you can start the server within its lifetime. Each of `TELEGRAM_PHONE`, `TELEGRAM_AUTH_CODE` and `TELEGRAM_PASSWORD` is tried once, and a rejected value falls through to the prompt rather than being retried — so after three wrong codes you are asked for the phone again, even when the environment holds one. The headless daemon uses none of the three: it needs a session saved by `mcp-tg login`.
 
 How the prompt reaches you depends on your client's MCP protocol revision, and the server picks the way that revision allows. Before `2026-07-28` it asks mid-call, the way it always has. From `2026-07-28` the call returns asking for one value, your client supplies it and repeats the call, until the login is done. Either way you answer in the client and the tool then runs. The one exception is a client on a revision before `2026-07-28` connected over HTTP: the HTTP transport is stateless and has no way to ask it mid-call, so the tool call fails with a message telling you to run `mcp-tg login`.
 

@@ -516,9 +516,9 @@ func wrapTelegramError(err error) error {
 	// A query the middleware refused to resend was sent ONCE, so the message
 	// below would report retries that never ran and invite a repeat of the very
 	// call the refusal exists to protect. The reason for the refusal stays in
-	// safeToResend: it holds back a request TYPE, and one of those types also
-	// serves the idempotent folder edit and delete, so any sentence here about
-	// what the call does would be false for some of its callers.
+	// safeToResend: it holds back several kinds of request for different
+	// reasons, so any sentence here about what the call does would be false
+	// for some of them.
 	if errors.Is(err, telegram.ErrNotResent) {
 		//nolint:wrapcheck // Mark adds the sentinel category; Wrap supplies the readable explanation.
 		return errors.Mark(errors.Wrap(err,

@@ -134,7 +134,7 @@ func list(registry *tools.Registry, params *ListParams) (*ListResult, error) {
 				Name:  MessageReceived,
 				Title: "Message received",
 				Description: "Fires when a message from someone else arrives in a Telegram chat, group or channel. " +
-					"Messages this account sent are not events. " + polling,
+					"What Telegram marks as this account's own is not an event. " + polling,
 				Delivery:      []string{deliveryPoll},
 				InputSchema:   argumentsSchema(),
 				PayloadSchema: messageSchema(registry),
@@ -143,7 +143,7 @@ func list(registry *tools.Registry, params *ListParams) (*ListResult, error) {
 				Name:  ServiceMessageReceived,
 				Title: "Service message received",
 				Description: "Fires when Telegram records in a chat, group or channel something that someone else did there: " +
-					"a join, a pin, a change of the title, a call. What this account did is not an event. " + polling,
+					"a join, a pin, a change of the title, a call. What Telegram marks as this account's own is not an event. " + polling,
 				Delivery:      []string{deliveryPoll},
 				InputSchema:   argumentsSchema(),
 				PayloadSchema: serviceMessageSchema(registry),

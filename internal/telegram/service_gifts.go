@@ -123,6 +123,8 @@ func starGiftAction(raw *tg.MessageActionStarGift) *ServiceAction {
 }
 
 // starGiftPrice is what the sender paid, counted the way Telegram Desktop does.
+// Telegram's documentation describes PrepaidUpgrade and UpgradeSeparate the
+// other way round; TDLib and Telegram Desktop agree on this reading.
 func starGiftPrice(raw *tg.MessageActionStarGift) int64 {
 	if raw.PrepaidUpgrade {
 		return raw.UpgradeStars

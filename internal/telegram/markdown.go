@@ -136,14 +136,11 @@ func parseMarkdown(text string) (string, []rawEntity) {
 	return substituteCodeBlocks(plain, entities, blocks)
 }
 
-// sanitizePlaceholders removes any stray preHolder runes from user input so
-// that substituteCodeBlocks cannot confuse them with real fenced blocks.
+// sanitizePlaceholders removes any stray preHolder and bulletHolder runes
+// from user input, so that they are not taken for real fenced blocks or
+// list markers.
 func sanitizePlaceholders(text string) string {
-	if !strings.ContainsRune(text, preHolder) {
-		return text
-	}
-
-	return strings.ReplaceAll(text, string(preHolder), "")
+	return strings.NewReplacer(string(preHolder), "", string(bulletHolder), "").Replace(text)
 }
 
 // utf16Len returns the number of UTF-16 code units in a string.

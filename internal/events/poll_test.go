@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -17,6 +18,7 @@ import (
 
 	"github.com/lexfrei/mcp-tg/v2/internal/telegram"
 	"github.com/lexfrei/mcp-tg/v2/internal/testutil"
+	"github.com/lexfrei/mcp-tg/v2/internal/tools"
 )
 
 const (
@@ -122,7 +124,7 @@ func (c *scriptedClient) receive(from int64, ids ...int) {
 	}
 }
 
-// join adds service messages, which take IDs and are never events.
+// join adds service messages, which take IDs like any other message.
 func (c *scriptedClient) join(ids ...int) {
 	c.receive(friendID, ids...)
 
@@ -134,6 +136,13 @@ func (c *scriptedClient) join(ids ...int) {
 
 func pollParams(cursor string) *PollParams {
 	return &PollParams{Name: MessageReceived, Arguments: json.RawMessage(chatArgs), Cursor: &cursor}
+}
+
+func servicePollParams(cursor string) *PollParams {
+	params := pollParams(cursor)
+	params.Name = ServiceMessageReceived
+
+	return params
 }
 
 func at(id int) string { return fmt.Sprintf("%s:%d", chatPeer, id) }
@@ -158,7 +167,14 @@ func checkPoll(t *testing.T, got *PollResult, wantIDs []int, cursor int, truncat
 
 	ids := make([]int, 0, len(got.Events))
 	for _, event := range got.Events {
-		ids = append(ids, event.Data.MessageID)
+		switch data := event.Data.(type) {
+		case MessageData:
+			ids = append(ids, data.MessageID)
+		case ServiceMessageData:
+			ids = append(ids, data.MessageID)
+		default:
+			t.Errorf("event %s carries %T", event.EventID, event.Data)
+		}
 	}
 
 	if fmt.Sprint(ids) != fmt.Sprint(wantIDs) {
@@ -172,6 +188,17 @@ func checkPoll(t *testing.T, got *PollResult, wantIDs []int, cursor int, truncat
 	if got.Truncated != truncated || got.HasMore != hasMore {
 		t.Errorf("truncated, hasMore = %v, %v; want %v, %v", got.Truncated, got.HasMore, truncated, hasMore)
 	}
+}
+
+func messageData(t *testing.T, event Occurrence) MessageData {
+	t.Helper()
+
+	data, ok := event.Data.(MessageData)
+	if !ok {
+		t.Fatalf("event %s carries %T, want MessageData", event.EventID, event.Data)
+	}
+
+	return data
 }
 
 func TestPoll_NullCursorStartsFromNow(t *testing.T) {
@@ -271,7 +298,7 @@ func TestPoll_GapAboveTheCursorIsNotTruncated(t *testing.T) {
 	checkPoll(t, mustPoll(t, poll, pollParams(at(500+page))), []int{501 + page}, 501+page, false, false)
 }
 
-// Joins are never events, so a page of them has none to return, but what
+// Joins are not events of this type, so a page of them has none to return, but what
 // follows them must still be reached.
 func TestPoll_PageOfServiceMessagesIsReadPast(t *testing.T) {
 	const page = telegram.PageAfterLimit
@@ -319,6 +346,85 @@ func TestPoll_FullPageOfServiceMessagesIsTruncatedOnce(t *testing.T) {
 
 	checkPoll(t, mustPoll(t, poll, pollParams(at(10))), nil, last, true, false)
 	checkPoll(t, mustPoll(t, poll, pollParams(at(last))), nil, last, false, false)
+}
+
+// Both types walk the same history, each past what the other one reports.
+func TestPoll_EachTypeReturnsItsOwnKind(t *testing.T) {
+	client := newScriptedClient(10, 11)
+	client.join(12)
+	client.receive(friendID, 13)
+
+	poll := newPoller(client)
+
+	checkPoll(t, mustPoll(t, poll, pollParams(at(10))), []int{11, 13}, 13, false, false)
+	checkPoll(t, mustPoll(t, poll, servicePollParams(at(10))), []int{12}, 13, false, false)
+	checkPoll(t, mustPoll(t, poll, servicePollParams(at(13))), nil, 13, false, false)
+}
+
+// A page with nothing of the polled type is not the end: the poll reports no
+// events, and the client has to come back for the join above it.
+func TestPoll_ServiceEventBeyondAPageOfOrdinaryMessages(t *testing.T) {
+	client := newScriptedClient(10)
+	last := 10 + telegram.PageAfterLimit
+	client.receive(friendID, intRange(11, last)...)
+	client.join(last + 1)
+
+	poll := newPoller(client)
+
+	checkPoll(t, mustPoll(t, poll, servicePollParams(at(10))), nil, last, false, true)
+	checkPoll(t, mustPoll(t, poll, servicePollParams(at(last))), []int{last + 1}, last+1, false, false)
+}
+
+func TestPoll_EveryServiceActionIsAnEvent(t *testing.T) {
+	client := newScriptedClient(10)
+	want := make([]int, 0, len(telegram.ServiceActions()))
+
+	for idx, action := range telegram.ServiceActions() {
+		client.join(11 + idx)
+		client.history[0].Service.Action = action
+		want = append(want, 11+idx)
+	}
+
+	checkPoll(t, mustPoll(t, newPoller(client), servicePollParams(at(10))), want, want[len(want)-1], false, false)
+}
+
+func TestPoll_OwnServiceActionsAdvanceTheCursorOnly(t *testing.T) {
+	client := newScriptedClient(10)
+	client.join(11, 12, 13)
+	client.history[0].FromID = selfID
+	client.history[1].Out, client.history[1].FromID, client.history[1].FromType = true, chatID, telegram.PeerChannel
+
+	checkPoll(t, mustPoll(t, newPoller(client), servicePollParams(at(10))), []int{11}, 13, false, false)
+}
+
+func TestPoll_ServiceEventShape(t *testing.T) {
+	client := newScriptedClient(10)
+	client.join(11)
+	client.history[0].Date = 1700000000
+	client.history[0].TopicID = 5
+	client.history[0].Service = &telegram.ServiceAction{
+		Action: telegram.ServiceMembersAdded,
+		Users: []telegram.PeerRef{
+			{Peer: telegram.InputPeer{Type: telegram.PeerUser, ID: 5, AccessHash: 99}, Name: "Bob", Username: "bob"},
+			{Peer: telegram.InputPeer{Type: telegram.PeerChannel, ID: 6}},
+		},
+	}
+
+	event := mustPoll(t, newPoller(client), servicePollParams(at(10))).Events[0]
+
+	want := Occurrence{
+		EventID: at(11), Name: ServiceMessageReceived, Timestamp: "2023-11-14T22:13:20Z",
+		Data: ServiceMessageData{
+			MessageID: 11, Peer: chatPeer, TopicID: 5, Action: "members_added",
+			From: &tools.ParticipantItem{ID: friendID, Type: "user", Name: "Ann", Username: "ann"},
+			Users: []tools.PeerRefItem{
+				{ID: 5, Type: "user", Name: "Bob", Username: "bob"}, {ID: 6, Type: "channel"},
+			},
+		},
+	}
+	if !reflect.DeepEqual(event, want) {
+		t.Errorf("event = %+v, want %+v", onTheWire(t, event), onTheWire(t, want))
+	}
 }
 
 func TestPoll_NowCountsAServiceMessage(t *testing.T) {
@@ -381,8 +487,8 @@ func TestPoll_CommentNamesItsOwnChat(t *testing.T) {
 	checkPoll(t, result, []int{11}, 11, false, false)
 
 	const group = "-1000000000078"
-	if event := result.Events[0]; event.Data.Peer != group || event.EventID != group+":11" {
-		t.Errorf("peer = %q, eventId = %q; want both to name %s", event.Data.Peer, event.EventID, group)
+	if event := result.Events[0]; messageData(t, event).Peer != group || event.EventID != group+":11" {
+		t.Errorf("event = %+v, want peer and eventId to name %s", event, group)
 	}
 }
 
@@ -398,7 +504,7 @@ func TestPoll_EventShape(t *testing.T) {
 		t.Errorf("unexpected envelope: %+v", event)
 	}
 
-	data := event.Data
+	data := messageData(t, event)
 	if data.Peer != chatPeer || data.TopicID != 5 || data.Type != "text" || data.From == nil {
 		t.Fatalf("unexpected data: %+v", data)
 	}
@@ -416,7 +522,7 @@ func TestPoll_NoSenderIsOmitted(t *testing.T) {
 	client := newScriptedClient(10, 11)
 	client.history[0].FromID = 0
 
-	if from := mustPoll(t, newPoller(client), pollParams(at(10))).Events[0].Data.From; from != nil {
+	if from := messageData(t, mustPoll(t, newPoller(client), pollParams(at(10))).Events[0]).From; from != nil {
 		t.Errorf("a message without a sender carries from = %+v", from)
 	}
 }

@@ -63,10 +63,10 @@ type PollResult struct {
 
 // Occurrence is one event.
 type Occurrence struct {
-	EventID   string      `json:"eventId"`
-	Name      string      `json:"name"`
-	Timestamp string      `json:"timestamp"`
-	Data      MessageData `json:"data"`
+	EventID   string `json:"eventId"`
+	Name      string `json:"name"`
+	Timestamp string `json:"timestamp"`
+	Data      any    `json:"data"` // MessageData or ServiceMessageData, by Name
 }
 
 // poller answers events/poll. What it keeps between polls is a cache: every
@@ -119,7 +119,7 @@ func (poll *poller) handle(ctx context.Context, _ *mcp.ServerSession, params *Po
 		return newResult(nil, position(peer, newest), params.Cursor != nil), nil
 	}
 
-	filter, err := poll.othersOnly(ctx)
+	filter, err := poll.othersOnly(ctx, params.Name)
 	if err != nil {
 		return nil, telegramError(err)
 	}
@@ -136,7 +136,7 @@ func (poll *poller) validate(params *PollParams) (Arguments, error) {
 	switch {
 	case params == nil:
 		return Arguments{}, invalidParams("missing params")
-	case params.Name != MessageReceived:
+	case params.Name != MessageReceived && params.Name != ServiceMessageReceived:
 		return Arguments{}, unknownEvent(params.Name)
 	case params.MaxAgeMs != nil && *params.MaxAgeMs < 0:
 		return Arguments{}, invalidParams("maxAgeMs must not be negative")
@@ -218,9 +218,10 @@ func (poll *poller) remember(identifier string, resolved resolvedPeer) {
 	poll.peers[identifier] = resolved
 }
 
-// othersOnly is a filter that drops the account's own messages. The account
-// cannot change while the process runs, so its ID is read once.
-func (poll *poller) othersOnly(ctx context.Context) (*tools.NewMessageFilter, error) {
+// othersOnly is a filter that keeps the messages the named event type reports
+// and drops the account's own. The account cannot change while the process
+// runs, so its ID is read once.
+func (poll *poller) othersOnly(ctx context.Context, name string) (*tools.NewMessageFilter, error) {
 	if poll.selfID.Load() == 0 {
 		self, err := poll.client.GetSelf(ctx)
 		if err != nil {
@@ -232,7 +233,12 @@ func (poll *poller) othersOnly(ctx context.Context) (*tools.NewMessageFilter, er
 		}
 	}
 
-	return &tools.NewMessageFilter{SelfID: poll.selfID.Load()}, nil
+	filter := &tools.NewMessageFilter{SelfID: poll.selfID.Load()}
+	if name == ServiceMessageReceived {
+		filter.ServiceActions = telegram.ServiceActions()
+	}
+
+	return filter, nil
 }
 
 func buildResult(peer telegram.InputPeer, after int, page *tools.NewMessagePage, params *PollParams) *PollResult {
@@ -256,7 +262,7 @@ func buildResult(peer telegram.InputPeer, after int, page *tools.NewMessagePage,
 
 	events := make([]Occurrence, len(msgs))
 	for idx := range msgs {
-		events[idx] = occurrence(peer, &msgs[idx])
+		events[idx] = occurrence(params.Name, peer, &msgs[idx])
 	}
 
 	result := newResult(events, position(peer, next), truncated)
@@ -275,34 +281,43 @@ func newResult(events []Occurrence, cursor string, truncated bool) *PollResult {
 	}
 }
 
-func occurrence(watched telegram.InputPeer, msg *telegram.Message) Occurrence {
+func occurrence(name string, watched telegram.InputPeer, msg *telegram.Message) Occurrence {
 	// The comments under a channel post belong to its discussion group.
 	peer := msg.PeerID
 	if peer.ID == 0 {
 		peer = watched
 	}
 
+	return Occurrence{
+		EventID:   position(peer, msg.ID),
+		Name:      name,
+		Timestamp: time.Unix(int64(msg.Date), 0).UTC().Format(time.RFC3339),
+		Data:      payload(tools.FormatPeer(peer), msg),
+	}
+}
+
+// payload goes by the message: the filter admits service messages for one
+// event type and ordinary ones for the other.
+func payload(peer string, msg *telegram.Message) any {
 	item := tools.MessageToItem(msg)
 
-	data := MessageData{
-		MessageID: item.ID,
-		Peer:      tools.FormatPeer(peer),
-		TopicID:   item.TopicID,
-		Type:      item.Type,
-		Text:      tools.TruncateText(item.Text, textLimit),
-	}
-
+	var from *tools.ParticipantItem
 	if item.FromID != 0 {
-		data.From = &tools.ParticipantItem{
+		from = &tools.ParticipantItem{
 			ID: item.FromID, Type: item.FromType, Name: item.FromName, Username: item.FromUsername,
 		}
 	}
 
-	return Occurrence{
-		EventID:   position(peer, msg.ID),
-		Name:      MessageReceived,
-		Timestamp: time.Unix(int64(msg.Date), 0).UTC().Format(time.RFC3339),
-		Data:      data,
+	if msg.Service == nil {
+		return MessageData{
+			MessageID: item.ID, Peer: peer, TopicID: item.TopicID, From: from,
+			Type: item.Type, Text: tools.TruncateText(item.Text, textLimit),
+		}
+	}
+
+	return ServiceMessageData{
+		MessageID: item.ID, Peer: peer, TopicID: item.TopicID, From: from,
+		Action: msg.Service.Action, Users: tools.PeerRefsToItems(msg.Service.Users),
 	}
 }
 

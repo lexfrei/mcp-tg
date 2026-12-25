@@ -212,3 +212,18 @@ func TestParseMarkdown_ADoubledMarkerThatIsNoPairStillCloses(t *testing.T) {
 		{"three asterisks", "*a ***b*** c*", "a b* c*", []string{"italic[a ]", "bold[b]"}},
 	})
 }
+
+func TestParseMarkdown_AQuoteMarkerInsideCodeOrALinkTextIsNoQuote(t *testing.T) {
+	checkMarkerCases(t, []markerCase{
+		{"code", "`> a`", "> a", []string{"code[> a]"}},
+		{"code that is only the marker", "`>`", ">", []string{"code[>]"}},
+		{"code without a space", "x\n`>= 1`", "x\n>= 1", []string{"code[>= 1]"}},
+		{"code in bold", "**`> a` b**", "> a b", []string{"code[> a]", "bold[> a b]"}},
+		{"code after an emoji line", "\U0001f642\n`> a`", "\U0001f642\n> a", []string{"code[> a]"}},
+		{"code beside a spoiler", "`> a` ||b||", "> a b", []string{"code[> a]", "spoiler[b]"}},
+		{"code after a quote", "> a\n`> b`", "a\n> b", []string{"quote[a]", "code[> b]"}},
+		{"code in a quote", "> `> a`", "> a", []string{"code[> a]", "quote[> a]"}},
+		{"code over two quoted lines", "> `a\n> b`", "a\nb", []string{"code[a\nb]", "quote[a\nb]"}},
+		{"link text", "[> a](https://example.com)", "> a", []string{"url[> a]https://example.com"}},
+	})
+}

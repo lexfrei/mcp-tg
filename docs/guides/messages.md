@@ -94,7 +94,7 @@ On a change of the chat photo, `tg_media_view`, `tg_media_download` and `tg_medi
 
 Actions: `chat_created`, `channel_created`, `member_joined`, `member_joined_by_link`, `member_joined_by_request`, `members_added`, `member_left`, `member_removed`, `title_changed`, `photo_changed`, `photo_removed`, `message_pinned`, `migrated_to`, `migrated_from`, `topic_created`, `topic_edited`, `phone_call`, `conference_call`, `group_call_started`, `group_call_ended`, `auto_delete_changed`, `gift`, `giveaway_started`, `giveaway_ended`, `giveaway_prize`, `payment_sent`, `payment_refunded`, `message_price_changed`, `theme_changed`, `wallpaper_changed`, `other`. Everything without a value of its own comes as `other`, with `rawType` such as `messageActionBoostApply`.
 
-For `message_pinned` the object does not say which message was pinned. When Telegram names a message in the reply header, it is in [`replyTo`](#reply-metadata) as for any other message; whether it does so for pins has not been checked against a live account.
+For `message_pinned` the object does not say which message was pinned. The reply header does: `replyTo.messageId` is the ID of the pinned message, and [`resolveReplies: true`](#resolving-parent-messages) puts its text in `replyToMessage.text`. Checked on a live account in a private supergroup.
 
 `users`, `inviter`, `chat`, `giftFrom` and `autoSettingFrom` have the shape of `forward.from`: `peer`, `name`, `username`.
 

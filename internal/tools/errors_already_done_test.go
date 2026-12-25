@@ -74,6 +74,21 @@ func alreadyDoneCalls() map[string]alreadyDoneCall {
 
 			return res, out.Output, err
 		},
+		"tg_folders_invite_link_revoke": func(c telegram.Client) (*mcp.CallToolResult, string, error) {
+			res, out, err := NewFoldersInviteLinkRevokeHandler(c)(ctx, nil, FoldersInviteLinkRevokeParams{FolderID: 5, Link: "abc"})
+
+			return res, out.Output, err
+		},
+		"tg_folders_leave": func(c telegram.Client) (*mcp.CallToolResult, string, error) {
+			res, out, err := NewFoldersLeaveHandler(c)(ctx, nil, FoldersLeaveParams{FolderID: 5})
+
+			return res, out.Output, err
+		},
+		"tg_folders_leave with chats": func(c telegram.Client) (*mcp.CallToolResult, string, error) {
+			res, out, err := NewFoldersLeaveHandler(c)(ctx, nil, FoldersLeaveParams{FolderID: 5, LeavePeers: []string{"@grp"}})
+
+			return res, out.Output, err
+		},
 		"tg_messages_react": func(c telegram.Client) (*mcp.CallToolResult, string, error) {
 			res, out, err := NewMessagesReactHandler(c)(ctx, nil, MessagesReactParams{Peer: "@grp", MessageID: 7, Emoji: "👍"})
 
@@ -138,6 +153,12 @@ func TestAlreadyDone_RefusalStatingThePostconditionIsSuccess(t *testing.T) {
 		{"tg_chats_delete_photo", "CHAT_NOT_MODIFIED", "@grp has no chat photo"},
 		{"tg_chats_set_username", "USERNAME_NOT_MODIFIED", "Public username of @grp is @same"},
 		{"tg_chats_set_username", "CHAT_NOT_MODIFIED", "Public username of @grp is @same"},
+		{"tg_folders_invite_link_revoke", "INVITE_SLUG_EXPIRED", "Link abc to folder 5 is revoked"},
+		{"tg_folders_leave", "FILTER_ID_INVALID", "Shared folder 5 is deleted"},
+		{
+			"tg_folders_leave with chats", "FILTER_ID_INVALID", "Shared folder 5 is deleted; " +
+				"Telegram did not say whether the chats in leavePeers were left, so check them",
+		},
 		// The invite read-back fails in this harness too, so the reply names
 		// the link; TestGroupsJoinInvite_AlreadyMemberNamesTheChat covers the rest.
 		{"tg_groups_join_invite", "USER_ALREADY_PARTICIPANT", "Already a member of the chat behind +abc"},
@@ -192,6 +213,9 @@ func TestAlreadyDone_OtherRefusalsStillFail(t *testing.T) {
 		{"tg_chats_set_username", "USERNAME_OCCUPIED"},
 		{"tg_chats_set_username", "CHAT_ADMIN_REQUIRED"},
 		{"tg_groups_join_invite", "CHAT_NOT_MODIFIED"},
+		{"tg_folders_invite_link_revoke", "FILTER_ID_INVALID"},
+		{"tg_folders_leave", "INVITE_SLUG_EXPIRED"},
+		{"tg_folders_leave with chats", "INVITE_SLUG_EXPIRED"},
 	}
 
 	calls := alreadyDoneCalls()

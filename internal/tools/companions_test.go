@@ -68,10 +68,14 @@ func TestToolErrors_NameTheCompanionOnlyWhenRegistered(t *testing.T) {
 		"tg_groups_invite_link_create": {
 			telegram.ErrNoPrimaryInviteLink, telegram.ErrInviteLinkIsJoinRequestOnly,
 		},
-		"tg_media_download":     {telegram.ErrViewTooLarge},
-		"tg_dialogs_list":       {telegram.ErrNoChatInReply, ErrFromUnresolved},
-		"tg_privacy_get":        {ErrPrivacyExceptionUnresolved},
-		"tg_groups_members_add": {ErrChannelWithUsers},
+		"tg_groups_upgrade":           {telegram.ErrFolderLinkBasicGroup},
+		"tg_folders_invite_link_list": {telegram.ErrFolderLinkNotFound, telegram.ErrFolderLinkNotRevoked},
+		"tg_folders_delete":           {telegram.ErrFolderNotShared},
+		"tg_folders_invite_check":     {ErrChatNotInFolderLink},
+		"tg_media_download":           {telegram.ErrViewTooLarge},
+		"tg_dialogs_list":             {telegram.ErrNoChatInReply, ErrFromUnresolved},
+		"tg_privacy_get":              {ErrPrivacyExceptionUnresolved},
+		"tg_groups_members_add":       {ErrChannelWithUsers},
 		"tg_chats_get_send_as": {
 			ErrSendAsUnresolved,
 			sendErr("failed to send", errors.New("rpc error code 400: CHAT_ADMIN_REQUIRED"), &identity),

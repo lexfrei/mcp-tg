@@ -239,6 +239,8 @@ func TestServerError_DoesNotResendCreatingRequests(t *testing.T) {
 		"button press": &tg.MessagesGetBotCallbackAnswerRequest{Peer: &tg.InputPeerUser{UserID: 1, AccessHash: 1}},
 		// Creates a supergroup reported only to the attempt that created it.
 		"supergroup upgrade": &tg.MessagesMigrateChatRequest{ChatID: 1},
+		"folder link":        &tg.ChatlistsExportChatlistInviteRequest{Peers: []tg.InputPeerClass{&tg.InputPeerSelf{}}},
+		"folder join":        &tg.ChatlistsJoinChatlistInviteRequest{Slug: "example"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			var buf bytes.Buffer

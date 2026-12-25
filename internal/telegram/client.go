@@ -20,6 +20,7 @@ type Client interface {
 	StickerClient
 	DraftClient
 	FolderClient
+	FolderLinkClient
 	StatusClient
 	SendAsClient
 	BotClient
@@ -179,6 +180,17 @@ type FolderClient interface {
 	EditFolder(ctx context.Context, folderID int, title string, peers []InputPeer) error
 	DeleteFolder(ctx context.Context, folderID int) error
 	ReorderFolders(ctx context.Context, folderIDs []int) error
+}
+
+// FolderLinkClient handles folder invite links and the shared folders behind them.
+type FolderLinkClient interface {
+	CreateFolderLink(ctx context.Context, folderID int, title string, peers []InputPeer) (*FolderLink, error)
+	ListFolderLinks(ctx context.Context, folderID int) ([]FolderLink, error)
+	EditFolderLink(ctx context.Context, folderID int, link string, title *string, peers []InputPeer) (*FolderLink, error)
+	RevokeFolderLink(ctx context.Context, folderID int, link string) error
+	CheckFolderLink(ctx context.Context, link string) (*FolderInvite, error)
+	JoinFolderLink(ctx context.Context, link string, peers []InputPeer) (int, error)
+	LeaveFolder(ctx context.Context, folderID int, leave []InputPeer) error
 }
 
 // StatusClient handles presence and typing operations.

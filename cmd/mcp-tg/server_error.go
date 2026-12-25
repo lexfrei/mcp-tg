@@ -146,6 +146,11 @@ func newServerErrorMiddleware(logger *slog.Logger, baseDelay time.Duration) tele
 // resend finds the basic group already migrated and answers with an error, so
 // the caller loses the new supergroup's ID to a request that succeeded.
 //
+// exportChatlistInvite creates a second folder link, out of the few a folder
+// may have, that the caller never sees. joinChatlistInvite adds a folder whose
+// ID the server picks, and nothing documents that a second copy of the request
+// finds the first one's folder rather than adding another.
+//
 // This is a DENY-LIST of what has been found, not a proof that nothing else
 // qualifies: MTProto marks no request as non-idempotent, so nothing here can be
 // derived, and a new tool wrapping another creating method has to be added by
@@ -174,7 +179,9 @@ func safeToResend(input bin.Encoder) bool {
 		*tg.MessagesExportChatInviteRequest,
 		*tg.MessagesEditExportedChatInviteRequest,
 		*tg.MessagesGetBotCallbackAnswerRequest,
-		*tg.MessagesMigrateChatRequest:
+		*tg.MessagesMigrateChatRequest,
+		*tg.ChatlistsExportChatlistInviteRequest,
+		*tg.ChatlistsJoinChatlistInviteRequest:
 		return false
 	default:
 		return true

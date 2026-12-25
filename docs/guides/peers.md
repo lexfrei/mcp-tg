@@ -31,6 +31,8 @@ This applies uniformly across:
 | `chats[]` of `tg_chats_search_public`, `chat` of `tg_groups_join_invite`, `supergroup` of `tg_groups_upgrade` | `{peer, title, username, about, type}`, `peer` being the object above | `"user"`, `"bot"`, `"chat"` (basic group), `"supergroup"` or `"channel"` |
 | `users[]` of member and contact listings, `admins[]` of `tg_chats_get_admins` | `{id, firstName, lastName, username}` | none |
 | `peers`, `pinnedPeers` and `excludePeers` in `folders[]` of `tg_folders_list` | arrays of bot-API IDs as strings | none |
+| `peers` of a folder link (`links[]` of `tg_folders_invite_link_list`, and the result of its create and edit tools), `joined` of `tg_folders_join_invite` | an array of bot-API IDs as strings | none |
+| `missing[]` and `already[]` of `tg_folders_invite_check` | `{peer, name, username, accessible}`, `peer` being the bot-API ID as a string | none |
 | `reactions[]` of `tg_messages_get_reactions` | `{userId, type, name, username, emoji}` | a kind label |
 | `statuses[]` of `tg_contacts_get_statuses`, `users[]` of `tg_messages_get_read_by`, `imported[]` of `tg_contacts_import`, `events[]` of `tg_groups_admin_log` | a `userId` among the fields of the entry | none |
 

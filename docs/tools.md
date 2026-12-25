@@ -2,7 +2,7 @@
 
 Every tool that takes a `peer` accepts the identifier formats described in [Peers](guides/peers.md). Tools that send or edit text require `parseMode` — see [Messages](guides/messages.md).
 
-## Tools (116)
+## Tools (123)
 
 ### Messages (21)
 
@@ -143,13 +143,20 @@ A sticker is addressed by three numbers, not one: an id, an access hash and a fi
 - `tg_messages_clear_all_drafts` — Clear all drafts across every chat
 - `tg_drafts_list` — List the drafts saved in every chat
 
-### Folders (5)
+### Folders (12)
 
 - `tg_folders_list` — List chat folders
 - `tg_folders_create` — Create a folder
 - `tg_folders_edit` — Edit a folder
-- `tg_folders_delete` — Delete a folder
+- `tg_folders_delete` — Delete a folder that is not shared
 - `tg_folders_reorder` — Set the order of chat folders
+- `tg_folders_invite_link_create` — Create an invite link that shares chats of a folder (see [Shared Folders](guides/folders.md))
+- `tg_folders_invite_link_list` — List a folder's invite links
+- `tg_folders_invite_link_edit` — Change a folder link's name or the chats it shares
+- `tg_folders_invite_link_revoke` — Revoke a folder's invite link
+- `tg_folders_invite_check` — Preview the chats behind a folder link
+- `tg_folders_join_invite` — Join chosen chats behind a folder link and add the folder
+- `tg_folders_leave` — Delete a shared folder, and leave the chats of it you name
 
 ### Status (2)
 
@@ -175,7 +182,7 @@ Every tool carries MCP annotations so a client can reason about its effects befo
 
 | Bucket | Count | Meaning |
 | --- | --- | --- |
-| read-only | 50 | Only reads data |
-| idempotent | 34 | Modifies state, safe to retry |
-| write | 17 | Creates new entities, not idempotent |
-| destructive | 15 | Deletes or removes things |
+| read-only | 52 | Only reads data |
+| idempotent | 37 | Modifies state, safe to retry |
+| write | 18 | Creates new entities, not idempotent |
+| destructive | 16 | Deletes or removes things |

@@ -22,7 +22,7 @@ Uses [gotd/td](https://github.com/gotd/td) for MTProto protocol — this is a **
 | Elicitation | Login prompts (phone, code, 2FA password), by elicitation or input requests depending on the client's protocol revision; over HTTP only by input requests (`2026-07-28`) |
 | Progress | File uploads, media albums, message search |
 | Subscriptions | `resources/updated` on new messages in a subscribed chat |
-| Events | `message.received` by poll, for clients on `2026-07-28` |
+| Events | `message.received` and `service_message.received` by poll, for clients on `2026-07-28` |
 | Transports | stdio + Streamable HTTP |
 | HTTP sessions | None: the HTTP transport is stateless |
 | Middleware | Auth guard, session guard, request logging, bool coercion, events protocol guard |
@@ -46,7 +46,7 @@ Uses [gotd/td](https://github.com/gotd/td) for MTProto protocol — this is a **
 - [Peers](guides/peers.md) — identifier shape and resolution
 - [Search](guides/search.md) — server-side filters and cursor pagination
 - [Resources and prompts](guides/resources.md) — including chat subscriptions
-- [Events](guides/events.md) — new messages by poll, through the MCP Events extension
+- [Events](guides/events.md) — new messages and service messages by poll, through the MCP Events extension
 - [Posting as a channel](guides/send-as.md) — the `sendAs` identity
 - [Reactions](guides/reactions.md) — standard and custom-emoji encoding
 - [Building](building.md) — requirements, building from source, transport modes

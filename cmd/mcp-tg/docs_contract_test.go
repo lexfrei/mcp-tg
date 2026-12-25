@@ -27,6 +27,7 @@ import (
 	"github.com/lexfrei/mcp-tg/v2/internal/telegram"
 	"github.com/lexfrei/mcp-tg/v2/internal/testutil"
 	"github.com/lexfrei/mcp-tg/v2/internal/tools"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"golang.org/x/text/unicode/norm"
 	"gopkg.in/yaml.v3"
 )
@@ -1999,37 +2000,60 @@ func TestDocsWaitPage_MatchesTheCode(t *testing.T) {
 	}
 }
 
-// TestDocsEvents_MatchTheRegisteredEvent pins the event a client is told about
-// on the page to the one events/list returns.
+// eventPayloadHeadings are the sections of the events page that describe the
+// payload of each event type.
+var eventPayloadHeadings = map[string]string{
+	events.MessageReceived:        "### Message payload",
+	events.ServiceMessageReceived: "### Service message payload",
+}
+
+var docsEventLine = regexp.MustCompile("(?m)^- Name: `([^`]+)`\n- Delivery: `([^`]+)`$")
+
+// TestDocsEvents_MatchTheRegisteredEvent pins the events a client is told
+// about on the page to the ones events/list returns, both ways.
 func TestDocsEvents_MatchTheRegisteredEvent(t *testing.T) {
 	body := readDocsPage(t, docsEventsPage)
 	chat := &eventsChat{history: []telegram.Message{{ID: 10, FromID: 7}, {ID: 9, FromID: 7, Text: strings.Repeat("x", 5000)}}}
 	session := connectEventsInMemory(t, eventsServer(t, chat, loggedIn()), newestProtocol)
-
 	types := listEvents(t, session)
-	if len(types) != 1 {
-		t.Fatalf("the page describes one event type, the server lists %d", len(types))
+
+	lines := docsEventLine.FindAllStringSubmatch(body, -1)
+	documented := make([][]string, len(lines))
+
+	for idx, match := range lines {
+		documented[idx] = match[1:]
 	}
 
-	event := types[0]
+	registered := make([][]string, len(types))
+	for idx, event := range types {
+		registered[idx] = []string{event.Name, strings.Join(event.Delivery, "`, `")}
+	}
 
-	for _, claim := range []string{"- Name: `" + event.Name + "`", "- Delivery: `" + strings.Join(event.Delivery, "`, `") + "`"} {
-		if !strings.Contains(body, claim+"\n") {
-			t.Errorf("%s does not state %q", docsEventsPage, claim)
+	if !reflect.DeepEqual(documented, registered) {
+		t.Errorf("%s documents events %v, the server lists %v", docsEventsPage, documented, registered)
+	}
+
+	required := regexp.MustCompile("(?m)^\\| `([a-zA-Z]+)` \\| yes \\|").FindAllStringSubmatch(body, -1)
+
+	for _, event := range types {
+		checkDocumentedProperties(t, docsFieldTable(t, body, "### Arguments"), event.InputSchema)
+		checkDocumentedProperties(t, docsFieldTable(t, body, eventPayloadHeadings[event.Name]), event.PayloadSchema)
+
+		if len(required) != 1 || !slices.Equal(event.InputSchema.Required, required[0][1:]) {
+			t.Errorf("%s marks %v required, the schema of %s %v", docsEventsPage, required, event.Name, event.InputSchema.Required)
 		}
 	}
 
-	checkDocumentedProperties(t, docsFieldTable(t, body, "### Arguments"), event.InputSchema)
-	checkDocumentedProperties(t, docsFieldTable(t, body, "### Payload"), event.PayloadSchema)
-
-	required := regexp.MustCompile("(?m)^\\| `([a-zA-Z]+)` \\| yes \\|").FindAllStringSubmatch(body, -1)
-	if len(required) != 1 || !slices.Equal(event.InputSchema.Required, required[0][1:]) {
-		t.Errorf("%s marks %v required, the schema %v", docsEventsPage, required, event.InputSchema.Required)
+	row := "| Events | `" + strings.Join(eventNames(types), "` and `") + "` by poll,"
+	if !strings.Contains(readDocsPage(t, docsIndexPage), row) {
+		t.Errorf("%s does not state %q", docsIndexPage, row)
 	}
 
-	if !strings.Contains(readDocsPage(t, docsIndexPage), "| Events | `"+event.Name+"` by "+strings.Join(event.Delivery, ", ")) {
-		t.Errorf("%s does not state the event and its delivery", docsIndexPage)
-	}
+	checkDocumentedPolling(t, body, session)
+}
+
+func checkDocumentedPolling(t *testing.T, body string, session *mcp.ClientSession) {
+	t.Helper()
 
 	source, err := os.ReadFile("../../internal/events/poll.go")
 	if err != nil {
@@ -2047,9 +2071,11 @@ func TestDocsEvents_MatchTheRegisteredEvent(t *testing.T) {
 		t.Fatalf("poll: %v", err)
 	}
 
+	text, _ := eventField(t, result.Events[0], "text").(string)
+
 	for _, claim := range []string{
 		fmt.Sprintf("`nextPollMs` suggests %d milliseconds", result.NextPollMs),
-		fmt.Sprintf("The first %d characters", utf8.RuneCountInString(strings.TrimSuffix(result.Events[0].Data.Text, "…"))),
+		fmt.Sprintf("The first %d characters", utf8.RuneCountInString(strings.TrimSuffix(text, "…"))),
 		fmt.Sprintf("the newest %d messages", telegram.DefaultLimit),
 		fmt.Sprintf("the next %d messages", telegram.PageAfterLimit),
 	} {

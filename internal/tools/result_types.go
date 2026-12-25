@@ -115,6 +115,18 @@ type ParticipantItem struct {
 // peer takes in results.
 type PeerRefItem = ParticipantItem
 
+// PeerRefsToItems labels the kind of each peer, which a PeerRef carries as a number.
+func PeerRefsToItems(refs []telegram.PeerRef) []PeerRefItem {
+	items := make([]PeerRefItem, len(refs))
+	for idx, ref := range refs {
+		items[idx] = PeerRefItem{
+			ID: ref.Peer.ID, Type: participantTypeLabel(ref.Peer.Type), Name: ref.Name, Username: ref.Username,
+		}
+	}
+
+	return items
+}
+
 // InviteLinkItem is one exported chat invite as the tool surface renders it.
 // The domain type already carries the JSON shape a caller wants, so this is an
 // alias rather than a copy: there is no peer to renumber and no type label to

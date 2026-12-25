@@ -9,17 +9,18 @@ import (
 
 // MessagesSearchParams defines the parameters for the tg_messages_search tool.
 type MessagesSearchParams struct {
-	Peer           string `json:"peer"                     jsonschema:"@username, t.me/ link, or numeric ID"`
-	Query          string `json:"query,omitempty"          jsonschema:"Search query (optional when filter or from is set)"`
-	TopicID        *int   `json:"topicId,omitempty"        jsonschema:"Forum topic ID to search within"`
-	From           string `json:"from,omitempty"           jsonschema:"Only messages from this sender (@username, t.me/ link, or numeric ID)"`
-	Filter         string `json:"filter,omitempty"         jsonschema:"Server-side kind filter (photos, video, document, url, voice, ...)"`
-	MinDate        *int   `json:"minDate,omitempty"        jsonschema:"Only messages sent after this unix timestamp"`
-	MaxDate        *int   `json:"maxDate,omitempty"        jsonschema:"Only messages sent before this unix timestamp"`
-	Limit          *int   `json:"limit,omitempty"          jsonschema:"Max results (default 100)"`
-	OffsetID       *int   `json:"offsetId,omitempty"       jsonschema:"Message ID to start search from (for pagination)"`
-	Format         string `json:"format,omitempty"         jsonschema:"Output shape: full (default), json (messages only), text (output only)"`
-	ResolveReplies *bool  `json:"resolveReplies,omitempty" jsonschema:"Fetch parent message text for replies (default false, extra API call)"`
+	Peer     string `json:"peer"               jsonschema:"@username, t.me/ link, or numeric ID"`
+	Query    string `json:"query,omitempty"    jsonschema:"Search query (optional when filter or from is set)"`
+	TopicID  *int   `json:"topicId,omitempty"  jsonschema:"Forum topic ID to search within"`
+	From     string `json:"from,omitempty"     jsonschema:"Only messages from this sender (@username, t.me/ link, or numeric ID)"`
+	Filter   string `json:"filter,omitempty"   jsonschema:"Server-side kind filter (photos, video, document, url, voice, ...)"`
+	MinDate  *int   `json:"minDate,omitempty"  jsonschema:"Only messages sent after this unix timestamp"`
+	MaxDate  *int   `json:"maxDate,omitempty"  jsonschema:"Only messages sent before this unix timestamp"`
+	Limit    *int   `json:"limit,omitempty"    jsonschema:"Max results (default 100)"`
+	OffsetID *int   `json:"offsetId,omitempty" jsonschema:"Message ID to start search from (for pagination)"`
+	Format   string `json:"format,omitempty"   jsonschema:"Output shape: full (default), json (messages only), text (output only)"`
+	//nolint:lll // the description is the only account of the cost a caller gets.
+	ResolveReplies *bool `json:"resolveReplies,omitempty" jsonschema:"Fetch reply parent text (default false; one call per 200 unseen, plus one to find a channel's discussion group)"`
 }
 
 // MessagesSearchResult is the output of the tg_messages_search tool.

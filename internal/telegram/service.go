@@ -29,6 +29,10 @@ const (
 	ServiceGiftOffer             = "gift_offer"
 	ServiceGiftOfferDeclined     = "gift_offer_declined"
 	ServiceGiftOnchainOffer      = "gift_onchain_offer"
+	ServiceSuggestedPostApproved = "suggested_post_approved"
+	ServiceSuggestedPostRejected = "suggested_post_rejected"
+	ServiceSuggestedPostPaid     = "suggested_post_paid"
+	ServiceSuggestedPostRefunded = "suggested_post_refunded"
 	ServiceGiveawayStarted       = "giveaway_started"
 	ServiceGiveawayEnded         = "giveaway_ended"
 	ServiceGiveawayPrize         = "giveaway_prize"
@@ -68,6 +72,10 @@ func ServiceActions() []string {
 		ServiceGiftOffer,
 		ServiceGiftOfferDeclined,
 		ServiceGiftOnchainOffer,
+		ServiceSuggestedPostApproved,
+		ServiceSuggestedPostRejected,
+		ServiceSuggestedPostPaid,
+		ServiceSuggestedPostRefunded,
 		ServiceGiveawayStarted,
 		ServiceGiveawayEnded,
 		ServiceGiveawayPrize,
@@ -108,7 +116,7 @@ type ServiceAction struct {
 	Number   int      `json:"number,omitempty"`   // of a collectible within its series
 	Stars    int64    `json:"stars,omitempty"`    // given, not paid
 	Days     int      `json:"days,omitempty"`     // of Telegram Premium
-	Message  string   `json:"message,omitempty"`  // the giver's own words
+	Message  string   `json:"message,omitempty"`  // the giver's own words, or why a suggested post was rejected
 	Refunded bool     `json:"refunded,omitempty"`
 	// Amount is in the smallest unit of Currency; one XTR is one Star.
 	Amount   int64  `json:"amount,omitempty"`
@@ -126,6 +134,10 @@ type ServiceAction struct {
 	ForBoth        bool   `json:"forBoth,omitempty"`
 	State          string `json:"state,omitempty"`     // one of ServiceOfferStates; empty for an offer marked neither accepted nor declined
 	ExpiresAt      int    `json:"expiresAt,omitempty"` // Unix time
+	// ScheduleDate is the Unix time an approved suggested post is scheduled for.
+	ScheduleDate   int  `json:"scheduleDate,omitempty"`
+	BalanceTooLow  bool `json:"balanceTooLow,omitempty"`  // approved, but the user cannot pay for the post yet
+	PayerInitiated bool `json:"payerInitiated,omitempty"` // the payer refunded the Stars; otherwise the post was deleted
 
 	RawType string `json:"rawType,omitempty"` // TL constructor behind ServiceOther
 }

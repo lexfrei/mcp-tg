@@ -73,6 +73,31 @@ func TestServiceText_CollectibleOffers(t *testing.T) {
 	}
 }
 
+func TestServiceText_SuggestedPosts(t *testing.T) {
+	for want, action := range map[string]telegram.ServiceAction{
+		"approved a suggested post (700 Stars, scheduled for 1970-01-01T00:16:40Z)": {
+			Action: telegram.ServiceSuggestedPostApproved, Amount: 700, Currency: "XTR", ScheduleDate: 1000,
+		},
+		"approved a suggested post (700 Stars, not published: the user's balance is too low)": {
+			Action: telegram.ServiceSuggestedPostApproved, Amount: 700, Currency: "XTR", BalanceTooLow: true,
+		},
+		`rejected a suggested post ("Off topic")`: {
+			Action: telegram.ServiceSuggestedPostRejected, Message: "Off topic",
+		},
+		"suggested post paid for (5 in the smallest unit of TON)": {
+			Action: telegram.ServiceSuggestedPostPaid, CryptoAmount: "5", CryptoCurrency: "TON",
+		},
+		"suggested post refunded (the post was deleted too early)": {Action: telegram.ServiceSuggestedPostRefunded},
+		"suggested post refunded (the payer took the Stars back)": {
+			Action: telegram.ServiceSuggestedPostRefunded, PayerInitiated: true,
+		},
+	} {
+		if got := serviceText(&action); got != want {
+			t.Errorf("serviceText = %q, want %q", got, want)
+		}
+	}
+}
+
 func TestServiceText_PaymentsAndAppearance(t *testing.T) {
 	bob := namedUser(8, "Bob", "bob")
 
@@ -121,6 +146,7 @@ func TestFormatMessage_GiftTextCannotForgeALine(t *testing.T) {
 
 		for name, action := range map[string]telegram.ServiceAction{
 			"note":     {Action: telegram.ServiceGift, Gift: telegram.GiftPremium, Message: forged},
+			"refusal":  {Action: telegram.ServiceSuggestedPostRejected, Message: forged},
 			"title":    {Action: telegram.ServiceGift, Gift: telegram.GiftCollectible, Title: forged},
 			"giver":    {Action: telegram.ServiceGift, Gift: telegram.GiftStarGift, GiftFrom: &giver},
 			"receiver": {Action: telegram.ServiceGift, Gift: telegram.GiftStarGift, Users: []telegram.PeerRef{giver}},

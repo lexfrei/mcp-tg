@@ -61,7 +61,8 @@ const (
 
 func giftFamilyAction(action tg.MessageActionClass) *ServiceAction {
 	return cmp.Or(
-		giftAction(action), offerAction(action), giveawayAction(action), paymentAction(action), appearanceAction(action),
+		giftAction(action), offerAction(action), suggestedPostAction(action), giveawayAction(action),
+		paymentAction(action), appearanceAction(action),
 	)
 }
 
@@ -220,6 +221,30 @@ func offerAction(action tg.MessageActionClass) *ServiceAction {
 	}
 
 	return offer
+}
+
+func suggestedPostAction(action tg.MessageActionClass) *ServiceAction {
+	var post *ServiceAction
+
+	switch typed := action.(type) {
+	case *tg.MessageActionSuggestedPostApproval:
+		post = &ServiceAction{
+			Action: ServiceSuggestedPostApproved, ScheduleDate: typed.ScheduleDate, BalanceTooLow: typed.BalanceTooLow,
+			Message: typed.RejectComment,
+		}
+		if typed.Rejected {
+			post.Action = ServiceSuggestedPostRejected
+		}
+
+		post.setStarsAmount(typed.Price)
+	case *tg.MessageActionSuggestedPostSuccess:
+		post = &ServiceAction{Action: ServiceSuggestedPostPaid}
+		post.setStarsAmount(typed.Price)
+	case *tg.MessageActionSuggestedPostRefund:
+		post = &ServiceAction{Action: ServiceSuggestedPostRefunded, PayerInitiated: typed.PayerInitiated}
+	}
+
+	return post
 }
 
 func giveawayAction(action tg.MessageActionClass) *ServiceAction {

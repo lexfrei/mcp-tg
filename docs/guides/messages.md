@@ -79,7 +79,7 @@ On a change of the chat photo, `tg_media_view`, `tg_media_download` and `tg_medi
 | `number` | Number of a collectible within its series |
 | `stars` | Telegram Stars given or raffled; what was paid is in `amount` |
 | `days` | Length of the gifted Telegram Premium subscription |
-| `message` | The note the giver attached, in their own words |
+| `message` | The note the giver attached, or the comment a suggested post was rejected with, in that person's own words |
 | `refunded` | The gift, or its upgrade to a collectible, was refunded; absent otherwise |
 | `amount` / `currency` | A price or payment as an integer in the smallest unit of the currency: `145` with `USD` is $1.45, and one unit of `XTR` is one Telegram Star |
 | `cryptoAmount` / `cryptoCurrency` | The same for a cryptocurrency, with the amount as a decimal string |
@@ -92,9 +92,12 @@ On a change of the chat photo, `tg_media_view`, `tg_media_download` and `tg_medi
 | `forBoth` | The wallpaper was set for both sides of the chat; absent otherwise |
 | `state` | What became of an offer to buy a collectible, see [Offers for collectibles](#offers-for-collectibles) |
 | `expiresAt` | Unix time at which such an offer expires and the buyer gets the money back |
+| `scheduleDate` | Unix time an approved suggested post is scheduled for |
+| `balanceTooLow` | The suggested post was approved, but the user's balance does not cover its price; absent otherwise |
+| `payerInitiated` | The payer refunded the Stars a suggested post was paid with; absent when the post was deleted too early instead |
 | `rawType` | Telegram's own name of the action, only with `other` |
 
-Actions: `chat_created`, `channel_created`, `member_joined`, `member_joined_by_link`, `member_joined_by_request`, `members_added`, `member_left`, `member_removed`, `title_changed`, `photo_changed`, `photo_removed`, `message_pinned`, `migrated_to`, `migrated_from`, `topic_created`, `topic_edited`, `phone_call`, `conference_call`, `group_call_started`, `group_call_ended`, `auto_delete_changed`, `gift`, `gift_offer`, `gift_offer_declined`, `gift_onchain_offer`, `giveaway_started`, `giveaway_ended`, `giveaway_prize`, `payment_sent`, `payment_refunded`, `message_price_changed`, `theme_changed`, `wallpaper_changed`, `other`. Everything without a value of its own comes as `other`, with `rawType` such as `messageActionBoostApply`.
+Actions: `chat_created`, `channel_created`, `member_joined`, `member_joined_by_link`, `member_joined_by_request`, `members_added`, `member_left`, `member_removed`, `title_changed`, `photo_changed`, `photo_removed`, `message_pinned`, `migrated_to`, `migrated_from`, `topic_created`, `topic_edited`, `phone_call`, `conference_call`, `group_call_started`, `group_call_ended`, `auto_delete_changed`, `gift`, `gift_offer`, `gift_offer_declined`, `gift_onchain_offer`, `suggested_post_approved`, `suggested_post_rejected`, `suggested_post_paid`, `suggested_post_refunded`, `giveaway_started`, `giveaway_ended`, `giveaway_prize`, `payment_sent`, `payment_refunded`, `message_price_changed`, `theme_changed`, `wallpaper_changed`, `other`. Everything without a value of its own comes as `other`, with `rawType` such as `messageActionBoostApply`.
 
 For `message_pinned` the object does not say which message was pinned. The reply header does: `replyTo.messageId` is the ID of the pinned message, and [`resolveReplies: true`](#resolving-parent-messages) puts its text in `replyToMessage.text`. Checked on a live account in a private supergroup.
 
@@ -114,7 +117,7 @@ The value of a gift code is never returned, because it is what redeems the subsc
 
 When `giftFrom` is absent, Telegram did not name the giver in the gift itself. Who the sender of the message is then, for an anonymous gift or a gift to a channel, has not been checked against a live account.
 
-Suggested posts, boosts and wallet transfers have no action of their own and come as `other`.
+Boosts and wallet transfers have no action of their own and come as `other`.
 
 ### Offers for collectibles
 
@@ -123,6 +126,17 @@ Suggested posts, boosts and wallet transfers have no action of their own and com
 Offer states: `accepted`, `declined`, `expired`. A `gift_offer` without `state` is one Telegram does not mark as answered; compare `expiresAt` with the current time to see whether it can still be.
 
 `gift_onchain_offer` is an offer made on the blockchain. It names only the collectible, because Telegram's API reference does not describe the other fields: read the state, the amount and the deadline in a Telegram app.
+
+### Suggested posts
+
+A [suggested post](https://core.telegram.org/api/suggested-posts) is one suggested for publication in a channel, for a price or for free: by a user to the channel, or by the channel to a user.
+
+- `suggested_post_approved`: it was approved. With `balanceTooLow` it is neither published nor scheduled: the user has to top up, and then it has to be approved again.
+- `suggested_post_rejected`: it was rejected, with the comment in `message` when there is one.
+- `suggested_post_paid`: it was published and the payment went through.
+- `suggested_post_refunded`: the payment was returned, because the channel deleted the post too early or, with `payerInitiated`, because the payer refunded the Stars.
+
+The price, when Telegram sends one, is in `amount` or `cryptoAmount`. `suggested_post_refunded` never carries one, and Telegram does not document one for a rejection, so its absence there does not mean the post was free. Telegram documents an approval, a rejection and the refund of a deleted post as replies to the suggestion while that still exists, so `replyTo.messageId` is where to look for the suggestion's ID.
 
 ## Reply Metadata
 

@@ -24,7 +24,9 @@ func giftFamily(action string) bool {
 	case telegram.ServiceGift, telegram.ServiceGiveawayStarted, telegram.ServiceGiveawayEnded,
 		telegram.ServiceGiveawayPrize, telegram.ServicePaymentSent, telegram.ServicePaymentRefunded,
 		telegram.ServiceMessagePriceChanged, telegram.ServiceThemeChanged, telegram.ServiceWallpaperChanged,
-		telegram.ServiceGiftOffer, telegram.ServiceGiftOfferDeclined, telegram.ServiceGiftOnchainOffer:
+		telegram.ServiceGiftOffer, telegram.ServiceGiftOfferDeclined, telegram.ServiceGiftOnchainOffer,
+		telegram.ServiceSuggestedPostApproved, telegram.ServiceSuggestedPostRejected,
+		telegram.ServiceSuggestedPostPaid, telegram.ServiceSuggestedPostRefunded:
 		return true
 	default:
 		return false
@@ -64,8 +66,9 @@ func giftFamilyText(phrase string, action *telegram.ServiceAction) string {
 	details := append(giftDetails(action), priceDetails(action)...)
 	details = append(details, settingDetails(action)...)
 	details = append(details, offerDetails(action)...)
+	details = append(details, suggestedPostDetails(action)...)
 
-	// The giver's words come last, so they cannot pass for a detail after them.
+	// The words of a person come last, so they cannot pass for a detail after them.
 	if action.Message != "" {
 		details = append(details, `"`+singleLine(action.Message)+`"`)
 	}
@@ -181,6 +184,28 @@ func offerDetails(action *telegram.ServiceAction) []string {
 		details = append(details, action.State)
 	case action.ExpiresAt != 0:
 		details = append(details, "expires "+formatTimestamp(action.ExpiresAt))
+	}
+
+	return details
+}
+
+func suggestedPostDetails(action *telegram.ServiceAction) []string {
+	var details []string
+
+	if action.ScheduleDate != 0 {
+		details = append(details, "scheduled for "+formatTimestamp(action.ScheduleDate))
+	}
+
+	if action.BalanceTooLow {
+		details = append(details, "not published: the user's balance is too low")
+	}
+
+	if action.Action == telegram.ServiceSuggestedPostRefunded {
+		if action.PayerInitiated {
+			return append(details, "the payer took the Stars back")
+		}
+
+		return append(details, "the post was deleted too early")
 	}
 
 	return details

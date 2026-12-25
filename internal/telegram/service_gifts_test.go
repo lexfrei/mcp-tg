@@ -221,6 +221,49 @@ func TestConvertServiceMessage_CollectibleOffers(t *testing.T) {
 	})
 }
 
+func TestConvertServiceMessage_SuggestedPosts(t *testing.T) {
+	stars, ton := &tg.StarsAmount{Amount: 700}, &tg.StarsTonAmount{Amount: 9007199254740993}
+
+	approved := &tg.MessageActionSuggestedPostApproval{}
+	approved.SetPrice(stars)
+	approved.SetScheduleDate(1700000000)
+
+	unfunded := &tg.MessageActionSuggestedPostApproval{BalanceTooLow: true}
+	unfunded.SetPrice(ton)
+
+	rejected := &tg.MessageActionSuggestedPostApproval{Rejected: true}
+	rejected.SetRejectComment("Off topic")
+
+	checkServiceCases(t, map[string]serviceCase{
+		"approved": {
+			action: approved,
+			want:   withPrice(ServiceAction{Action: ServiceSuggestedPostApproved, ScheduleDate: 1700000000}, 700),
+		},
+		"approved for free": {
+			action: &tg.MessageActionSuggestedPostApproval{}, want: ServiceAction{Action: ServiceSuggestedPostApproved},
+		},
+		"approved without the money for it": {
+			action: unfunded,
+			want: withCrypto(
+				ServiceAction{Action: ServiceSuggestedPostApproved, BalanceTooLow: true}, "9007199254740993"),
+		},
+		"rejected": {
+			action: rejected, want: ServiceAction{Action: ServiceSuggestedPostRejected, Message: "Off topic"},
+		},
+		"paid": {
+			action: &tg.MessageActionSuggestedPostSuccess{Price: stars},
+			want:   withPrice(ServiceAction{Action: ServiceSuggestedPostPaid}, 700),
+		},
+		"refunded after the post was deleted": {
+			action: &tg.MessageActionSuggestedPostRefund{}, want: ServiceAction{Action: ServiceSuggestedPostRefunded},
+		},
+		"refunded by the payer": {
+			action: &tg.MessageActionSuggestedPostRefund{PayerInitiated: true},
+			want:   ServiceAction{Action: ServiceSuggestedPostRefunded, PayerInitiated: true},
+		},
+	})
+}
+
 func TestConvertServiceMessage_Giveaways(t *testing.T) {
 	checkServiceCases(t, map[string]serviceCase{
 		"premium started": {
@@ -329,6 +372,10 @@ func giftFamilyActions() []tg.MessageActionClass {
 		&tg.MessageActionStarGiftPurchaseOffer{Gift: collectible()},
 		&tg.MessageActionStarGiftPurchaseOfferDeclined{Gift: collectible()},
 		&tg.MessageActionStarGiftOnchainOffer{Gift: collectible()},
+		&tg.MessageActionSuggestedPostApproval{},
+		&tg.MessageActionSuggestedPostApproval{Rejected: true},
+		&tg.MessageActionSuggestedPostSuccess{},
+		&tg.MessageActionSuggestedPostRefund{},
 		&tg.MessageActionGiveawayLaunch{},
 		&tg.MessageActionGiveawayResults{},
 		&tg.MessageActionPrizeStars{},
@@ -377,7 +424,10 @@ func leaks(text, marker string) bool {
 // A gift code's slug redeems the subscription, and a received payment carries
 // the payer's address: a field is public only once it is on this list.
 func TestConvertServiceMessage_SurfacesNoOtherSourceText(t *testing.T) {
-	public := []string{".Currency", ".CryptoCurrency", ".Message.Text", ".Theme.Emoticon", ".Gift.Title", ".Theme.Gift.Title"}
+	public := []string{
+		".Currency", ".CryptoCurrency", ".Message.Text", ".Theme.Emoticon", ".Gift.Title", ".Theme.Gift.Title",
+		".RejectComment",
+	}
 	secrets := map[string]bool{
 		".Slug": false, ".Payload": false, ".Info.Phone": false, ".Charge.ID": false, ".Charge.ProviderChargeID": false,
 		".TransactionID": false, ".InvoiceSlug": false, ".PrepaidUpgradeHash": false,
@@ -421,9 +471,6 @@ func TestConvertServiceMessage_SurfacesNoOtherSourceText(t *testing.T) {
 
 func TestConvertServiceMessage_UnmappedMoneyActionsKeepTheirRawType(t *testing.T) {
 	for _, action := range []tg.MessageActionClass{
-		&tg.MessageActionSuggestedPostApproval{},
-		&tg.MessageActionSuggestedPostSuccess{},
-		&tg.MessageActionSuggestedPostRefund{},
 		&tg.MessageActionBoostApply{},
 		&tg.MessageActionGramTransfer{},
 		&tg.MessageActionWalletTonConnectRequest{},

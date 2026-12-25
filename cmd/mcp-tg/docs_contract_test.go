@@ -2000,6 +2000,24 @@ func TestDocsWaitPage_MatchesTheCode(t *testing.T) {
 	}
 }
 
+var waitLastLookGraceDecl = regexp.MustCompile(`(?m)^\s*waitLastLookGrace = (\d+) \* time\.Second$`)
+
+// TestDocsWaitGrace_MatchesTheCode pins how far past its timeout the page says
+// a wait may run.
+func TestDocsWaitGrace_MatchesTheCode(t *testing.T) {
+	const source = "../../internal/tools/messages_wait.go"
+
+	match := waitLastLookGraceDecl.FindStringSubmatch(readRepoFile(t, source))
+	if match == nil {
+		t.Fatalf("%s no longer declares waitLastLookGrace in seconds", source)
+	}
+
+	claim := "gets up to " + match[1] + " more seconds"
+	if !strings.Contains(readDocsPage(t, docsResourcesPage), claim) {
+		t.Errorf("%s does not state %q", docsResourcesPage, claim)
+	}
+}
+
 // eventPayloadHeadings are the sections of the events page that describe the
 // payload of each event type.
 var eventPayloadHeadings = map[string]string{

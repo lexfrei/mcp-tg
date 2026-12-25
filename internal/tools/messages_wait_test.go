@@ -825,6 +825,8 @@ func TestWaiter_TimeoutInsideABacklogSaysSo(t *testing.T) {
 	for name, readTime := range map[string]time.Duration{"quick reads": 0, "slow reads": 2 * waitMinReadGap} {
 		t.Run(name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
+				defer time.Sleep(readTime) // the bubble must outlive a read the wait gave up on
+
 				script := &historyScript{}
 				for id := 1; id <= 10*telegram.PageAfterLimit; id++ {
 					script.add(waitMessage(id, waitOtherID))
@@ -840,7 +842,7 @@ func TestWaiter_TimeoutInsideABacklogSaysSo(t *testing.T) {
 
 				wait := waiter{
 					client: mock, peer: mock.peer, filter: &NewMessageFilter{From: &mock.peer}, signal: make(chan struct{}),
-					timeout: 5 * time.Second, poll: time.Hour, minGap: waitMinReadGap,
+					timeout: 11 * time.Second, poll: time.Hour, minGap: waitMinReadGap,
 				}
 
 				started := time.Now()
@@ -854,7 +856,7 @@ func TestWaiter_TimeoutInsideABacklogSaysSo(t *testing.T) {
 					t.Errorf("read %d pages, output = %q; want at least 2 and how to read on", pages, result.Output)
 				}
 
-				if elapsed := time.Since(started); elapsed > wait.timeout+2*readTime {
+				if elapsed := time.Since(started); elapsed > wait.timeout+waitLastLookGrace {
 					t.Errorf("a %v wait took %v", wait.timeout, elapsed)
 				}
 			})
@@ -893,16 +895,17 @@ func TestMessagesWait_OutputDoesNotClaimWhatItCannotKnow(t *testing.T) {
 	}
 }
 
-// slowSetup delays one of the calls a wait makes before it starts waiting,
-// and gives the call up when the context ends, as the RPC would.
-type slowSetup struct {
+// slowClient delays one of the calls a wait makes and gives the call up when the
+// context ends, or linger later, as an RPC does on a connection gone silent.
+type slowClient struct {
 	*mockClient
 
-	call  string
-	delay time.Duration
+	call   string
+	delay  time.Duration
+	linger time.Duration
 }
 
-func (slow slowSetup) ResolvePeer(ctx context.Context, ref string) (telegram.InputPeer, error) {
+func (slow slowClient) ResolvePeer(ctx context.Context, ref string) (telegram.InputPeer, error) {
 	err := slow.stall(ctx, "ResolvePeer")
 	if err != nil {
 		return telegram.InputPeer{}, err
@@ -911,7 +914,7 @@ func (slow slowSetup) ResolvePeer(ctx context.Context, ref string) (telegram.Inp
 	return slow.mockClient.ResolvePeer(ctx, ref)
 }
 
-func (slow slowSetup) GetSelf(ctx context.Context) (*telegram.User, error) {
+func (slow slowClient) GetSelf(ctx context.Context) (*telegram.User, error) {
 	err := slow.stall(ctx, "GetSelf")
 	if err != nil {
 		return nil, err
@@ -920,7 +923,7 @@ func (slow slowSetup) GetSelf(ctx context.Context) (*telegram.User, error) {
 	return slow.mockClient.GetSelf(ctx)
 }
 
-func (slow slowSetup) GetNewestPage(
+func (slow slowClient) GetNewestPage(
 	ctx context.Context, peer telegram.InputPeer, topicID int,
 ) (telegram.NewestPage, error) {
 	err := slow.stall(ctx, "GetNewestPage")
@@ -931,18 +934,31 @@ func (slow slowSetup) GetNewestPage(
 	return slow.mockClient.GetNewestPage(ctx, peer, topicID)
 }
 
-func (slow slowSetup) stall(ctx context.Context, call string) error {
+func (slow slowClient) GetPageAfter(
+	ctx context.Context, peer telegram.InputPeer, topicID, after int,
+) (telegram.PageAfter, error) {
+	err := slow.stall(ctx, "GetPageAfter")
+	if err != nil {
+		return telegram.PageAfter{}, err
+	}
+
+	return slow.mockClient.GetPageAfter(ctx, peer, topicID, after)
+}
+
+func (slow slowClient) stall(ctx context.Context, call string) error {
 	if call != slow.call {
 		return nil
 	}
 
 	_, bounded := ctx.Deadline()
 	if bounded {
-		return errors.New("a setup request carries a deadline")
+		return errors.New("the request carries a deadline")
 	}
 
 	select {
 	case <-ctx.Done():
+		time.Sleep(slow.linger)
+
 		return errors.Wrap(ctx.Err(), call)
 	case <-time.After(slow.delay):
 		return nil
@@ -965,7 +981,12 @@ func TestMessagesWait_TimeoutCoversTheSetup(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
-				client := slowSetup{mockClient: newWaitMock(&historyScript{}), call: setup.call, delay: setup.delay}
+				client := slowClient{
+					mockClient: newWaitMock(&historyScript{}), call: setup.call, delay: setup.delay, linger: time.Minute,
+				}
+
+				defer time.Sleep(client.linger) // the bubble must outlive a request the wait gave up on
+
 				started := time.Now()
 
 				result, got, err := NewMessagesWaitHandler(client, newFakeListener())(context.Background(), nil,
@@ -984,4 +1005,89 @@ func TestMessagesWait_TimeoutCoversTheSetup(t *testing.T) {
 			})
 		})
 	}
+}
+
+func TestMessagesWait_TimeoutCoversALook(t *testing.T) {
+	for name, tt := range map[string]struct {
+		after int
+		want  string
+	}{
+		"position given": {after: 7, want: moreFollow},
+		"empty chat":     {want: "a next call without afterMessageId starts from the newest message"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				client := slowClient{
+					mockClient: newWaitMock(&historyScript{}), call: "GetPageAfter", delay: time.Hour, linger: time.Minute,
+				}
+
+				defer time.Sleep(client.linger)
+
+				started := time.Now()
+
+				_, got, err := NewMessagesWaitHandler(client, newFakeListener())(t.Context(), nil,
+					MessagesWaitParams{Peer: "@friend", AfterMessageID: tt.after, TimeoutSeconds: 20})
+				if err != nil || !got.TimedOut || got.HasMore != (tt.after != 0) || got.LastMessageID != tt.after {
+					t.Fatalf("got %+v, err = %v; want a timeout at %d, with hasMore only where a position can be read on from", got, err, tt.after)
+				}
+
+				if !strings.Contains(got.Output, "cut off") || !strings.Contains(got.Output, tt.want) {
+					t.Errorf("output = %q, want the cut-off read and %q in it", got.Output, tt.want)
+				}
+
+				if waited := time.Since(started); waited != 20*time.Second+waitLastLookGrace {
+					t.Errorf("the call took %v, want the timeout and %v", waited, waitLastLookGrace)
+				}
+			})
+		})
+	}
+}
+
+// The look owed at the timeout starts when the time is already up.
+func TestMessagesWait_LastLookGetsTheGrace(t *testing.T) {
+	for name, tt := range map[string]struct {
+		delay time.Duration
+		found bool
+	}{
+		"within the grace": {delay: waitLastLookGrace / 2, found: true},
+		"past the grace":   {delay: 2 * waitLastLookGrace},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				script := &historyScript{}
+				script.add(waitMessage(10, waitFriendID))
+
+				client := slowClient{mockClient: newWaitMock(script), call: "GetPageAfter", delay: tt.delay}
+				signal := make(chan struct{}, 1)
+
+				wait := waiter{
+					client: client, peer: client.peer, filter: &NewMessageFilter{}, signal: signal,
+					timeout: time.Second, poll: time.Hour, minGap: time.Minute,
+				}
+
+				script.add(waitMessage(11, waitFriendID))
+				signal <- struct{}{}
+
+				result, err := wait.run(t.Context(), 10, time.Now())
+				if err != nil || result.TimedOut == tt.found || (result.Count == 1) != tt.found {
+					t.Errorf("result = %+v, err = %v; want found = %v", result, err, tt.found)
+				}
+			})
+		})
+	}
+}
+
+func TestMessagesWait_CallerCancellationDuringALookIsNotATimeout(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		client := slowClient{mockClient: newWaitMock(&historyScript{}), call: "GetPageAfter", delay: time.Hour}
+		ctx, cancel := context.WithCancel(t.Context())
+
+		defer time.AfterFunc(5*time.Second, cancel).Stop()
+
+		_, _, err := NewMessagesWaitHandler(client, newFakeListener())(ctx, nil,
+			MessagesWaitParams{Peer: "@friend", AfterMessageID: 7, TimeoutSeconds: 20})
+		if !errors.Is(err, context.Canceled) {
+			t.Errorf("err = %v, want context.Canceled", err)
+		}
+	})
 }

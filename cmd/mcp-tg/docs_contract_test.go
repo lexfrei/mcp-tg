@@ -1966,6 +1966,15 @@ func TestDocsResourcesAndPrompts_NameTheRegisteredOnes(t *testing.T) {
 
 var docsFilterValues = regexp.MustCompile(`Values: ([^.]+)\.`)
 
+// TestDocsWaitPage_MatchesTheCode pins how many messages the page says one read
+// of tg_messages_wait takes.
+func TestDocsWaitPage_MatchesTheCode(t *testing.T) {
+	claim := fmt.Sprintf("normally read oldest first, up to %d at a time", telegram.PageAfterLimit)
+	if !strings.Contains(readDocsPage(t, docsResourcesPage), claim) {
+		t.Errorf("%s does not state %q", docsResourcesPage, claim)
+	}
+}
+
 // TestDocsEvents_MatchTheRegisteredEvent pins the event a client is told about
 // on the page to the one events/list returns.
 func TestDocsEvents_MatchTheRegisteredEvent(t *testing.T) {
@@ -2018,6 +2027,7 @@ func TestDocsEvents_MatchTheRegisteredEvent(t *testing.T) {
 		fmt.Sprintf("`nextPollMs` suggests %d milliseconds", result.NextPollMs),
 		fmt.Sprintf("The first %d characters", utf8.RuneCountInString(strings.TrimSuffix(result.Events[0].Data.Text, "…"))),
 		fmt.Sprintf("the newest %d messages", telegram.DefaultLimit),
+		fmt.Sprintf("the next %d messages", telegram.PageAfterLimit),
 	} {
 		if !strings.Contains(body, claim) {
 			t.Errorf("%s does not state %q", docsEventsPage, claim)

@@ -13,7 +13,7 @@ const PageAfterLimit = maxHistoryPage - 1
 
 // Why a forward read was not used.
 const (
-	reasonNoPosition   = "no position to read from"
+	reasonNoPosition   = "no usable position to read from"
 	reasonNoAnchor     = "nothing at or below the position on the page"
 	reasonNothingAbove = "only older messages on the page"
 )

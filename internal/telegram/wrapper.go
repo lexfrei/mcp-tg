@@ -61,6 +61,7 @@ type Wrapper struct {
 	warmSF         singleflight.Group
 	cfg            atomic.Pointer[cachedServerConfig]
 	cfgSF          singleflight.Group
+	self           atomic.Pointer[InputPeer] // the account itself, set by its first lookup
 	// folderMu serializes the folder writes. A create picks a free id from
 	// the list it read, and updateDialogFilter on an id another create took
 	// meanwhile is an edit, not an error. An edit writes back the filter it
@@ -2698,10 +2699,10 @@ func (w *Wrapper) serverConfig(ctx context.Context) (*cachedServerConfig, error)
 // account may address — one round trip, and authoritative in a way no
 // local cache is.
 //
-// Users have none. users.getUsers rejects a zero access hash
-// (PEER_ID_INVALID) even for a user this account has an open dialog with,
-// and so does messages.getPeerDialogs, so the dialog list is the only
-// client-side source of a user's hash. It costs a full paginated scan,
+// Users other than the account itself have none. users.getUsers rejects a
+// zero access hash (PEER_ID_INVALID) even for a user this account has an
+// open dialog with, and so does messages.getPeerDialogs, so the dialog list
+// is the only client-side source of their hash. It costs a full paginated scan,
 // hence the throttle inside warmDialogsCache; a miss unlatches it so the
 // next call rescans rather than answering from a stale scan.
 //
@@ -2711,9 +2712,6 @@ func (w *Wrapper) serverConfig(ctx context.Context) (*cachedServerConfig, error)
 // and swallowing it would hide the actionable error behind a second doomed
 // request. Those propagate.
 func (w *Wrapper) resolveByID(ctx context.Context, peer InputPeer) (InputPeer, bool, error) {
-	// Whether the answer below rests on a scan this call did NOT run.
-	stale := false
-
 	switch peer.Type {
 	case PeerChannel:
 		err := w.fetchChannelByID(ctx, peer.ID)
@@ -2722,14 +2720,7 @@ func (w *Wrapper) resolveByID(ctx context.Context, peer InputPeer) (InputPeer, b
 		}
 
 	case PeerUser:
-		stale = w.warmThrottled()
-
-		// Whatever pages did land are cached, so a failed scan matters only
-		// when the user is not among them.
-		err := w.warmDialogsCache(ctx)
-		if _, hit := w.cache.Lookup(PeerUser, peer.ID); !hit && operational(ctx, err) {
-			return InputPeer{}, false, err
-		}
+		return w.resolveUserByID(ctx, peer.ID)
 
 	case PeerChat:
 		// Basic groups carry no access hash by design.
@@ -2737,6 +2728,31 @@ func (w *Wrapper) resolveByID(ctx context.Context, peer InputPeer) (InputPeer, b
 	}
 
 	cached, hit := w.cache.Lookup(peer.Type, peer.ID)
+
+	return cached, hit, nil
+}
+
+func (w *Wrapper) resolveUserByID(ctx context.Context, userID int64) (InputPeer, bool, error) {
+	self, err := w.selfPeer(ctx)
+	if err != nil {
+		return InputPeer{}, false, err
+	}
+
+	if self.ID == userID && self.AccessHash != 0 {
+		return self, true, nil
+	}
+
+	// Whether the answer below rests on a scan this call did NOT run.
+	stale := w.warmThrottled()
+
+	// Whatever pages did land are cached, so a failed scan matters only when
+	// the user is not among them.
+	err = w.warmDialogsCache(ctx)
+	if _, hit := w.cache.Lookup(PeerUser, userID); !hit && operational(ctx, err) {
+		return InputPeer{}, false, err
+	}
+
+	cached, hit := w.cache.Lookup(PeerUser, userID)
 
 	// A miss drawn from a scan the throttle skipped proves nothing — a user
 	// first messaged on another device since would stay unresolvable for the
@@ -2749,6 +2765,32 @@ func (w *Wrapper) resolveByID(ctx context.Context, peer InputPeer) (InputPeer, b
 	}
 
 	return cached, hit, nil
+}
+
+// selfPeer returns the account's own user, keeping the first answer that
+// holds it. inputUserSelf needs no access hash, so naming the own ID needs no
+// dialog scan. It returns the zero peer when the answer holds none, and an error
+// only for an operational failure.
+func (w *Wrapper) selfPeer(ctx context.Context) (InputPeer, error) {
+	if self := w.self.Load(); self != nil {
+		return *self, nil
+	}
+
+	users, err := w.api.UsersGetUsers(ctx, []tg.InputUserClass{&tg.InputUserSelf{}})
+	if operational(ctx, err) {
+		return InputPeer{}, errors.Wrap(err, "identifying the account")
+	}
+
+	for _, entry := range users {
+		if user, ok := entry.(*tg.User); ok && user.Self {
+			self := peerOfUser(user)
+			w.self.Store(&self)
+
+			return self, nil
+		}
+	}
+
+	return InputPeer{}, nil
 }
 
 // fetchChannelByID caches the channel's access hash, asking the server for

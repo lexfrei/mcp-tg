@@ -2721,13 +2721,9 @@ func TestDocsToolParams_NameRealProperties(t *testing.T) {
 // in the tool's own schema. Nothing else reaches the caller — the guide is
 // a website, and a caller budgeting round-trips reads the schema.
 //
-// tg_messages_list is the only tool whose enrichment can exceed one
-// request (limit 1000 → up to five chunks); the rest stop at 100 messages,
-// so a single call remains true for them and their wording stays put. The
-// description said "extra API call", singular, which was exactly right
-// until the lookup was chunked — the change that made it wrong is the one
-// that introduced the batching, so the number comes from the same constant
-// the chunking uses.
+// tg_messages_list and tg_messages_search both take a thread of a channel, and
+// replies in the discussion group's messages are looked up there, so both
+// describe that lookup. The others keep "extra API call".
 func TestResolveRepliesDescription_StatesItsCost(t *testing.T) {
 	source, err := os.ReadFile(resolveRepliesSource)
 	if err != nil {
@@ -2745,10 +2741,14 @@ func TestResolveRepliesDescription_StatesItsCost(t *testing.T) {
 	// pin meant to catch exactly that.
 	perChunk := "per " + string(decl[1]) + " unseen"
 
+	pinned := 0
+
 	for _, tool := range listRegisteredTools(t) {
-		if tool.Name != "tg_messages_list" {
+		if tool.Name != "tg_messages_list" && tool.Name != "tg_messages_search" {
 			continue
 		}
+
+		pinned++
 
 		raw, err := json.Marshal(tool.InputSchema)
 		if err != nil {
@@ -2779,11 +2779,11 @@ func TestResolveRepliesDescription_StatesItsCost(t *testing.T) {
 
 		if strings.Contains(got, "extra API call)") {
 			t.Errorf("%s: %s still promises a single %q — true before the lookup was chunked, "+
-				"and up to five requests off now", tool.Name, resolveRepliesParam, "extra API call")
+				"and more than that now", tool.Name, resolveRepliesParam, "extra API call")
 		}
-
-		return
 	}
 
-	t.Fatal("tg_messages_list is not registered — this pin now watches nothing")
+	if pinned != 2 {
+		t.Fatalf("%d of tg_messages_list and tg_messages_search registered — this pin now watches less", pinned)
+	}
 }

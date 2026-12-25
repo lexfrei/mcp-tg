@@ -1306,3 +1306,79 @@ func TestWarmDialogsThrottleIsPositive(t *testing.T) {
 		t.Errorf("throttle %v is suspiciously short", warmDialogsThrottle)
 	}
 }
+
+const (
+	ownUserID   int64 = 5550100
+	ownUserHash int64 = 0x5E1F
+)
+
+// selfInvoker answers users.getUsers(self) and an empty dialog list.
+type selfInvoker struct {
+	lookups atomic.Int32
+	scans   atomic.Int32
+	err     error
+}
+
+func (s *selfInvoker) Invoke(_ context.Context, input bin.Encoder, output bin.Decoder) error {
+	switch input.(type) {
+	case *tg.UsersGetUsersRequest:
+		s.lookups.Add(1)
+
+		if s.err != nil {
+			return s.err
+		}
+
+		return encodeAndDecode(&tg.UserClassVector{
+			Elems: []tg.UserClass{&tg.User{ID: ownUserID, AccessHash: ownUserHash, Self: true}},
+		}, output)
+	case *tg.MessagesGetDialogsRequest:
+		s.scans.Add(1)
+
+		return encodeAndDecode(&tg.MessagesDialogs{}, output)
+	default:
+		return errUnexpectedRequest
+	}
+}
+
+func TestResolvePeer_OwnIDNeedsNoDialogScan(t *testing.T) {
+	invoker := &selfInvoker{}
+	wrap := newWrapperWithInvoker(invoker)
+	want := InputPeer{Type: PeerUser, ID: ownUserID, AccessHash: ownUserHash}
+
+	for range 2 {
+		peer, err := wrap.ResolvePeer(context.Background(), "5550100")
+		if err != nil || peer != want {
+			t.Fatalf("peer = %+v, err = %v; want %+v", peer, err, want)
+		}
+	}
+
+	if lookups, scans := invoker.lookups.Load(), invoker.scans.Load(); lookups != 1 || scans != 0 {
+		t.Errorf("self lookups = %d, dialog pages = %d; want 1 and 0", lookups, scans)
+	}
+}
+
+func TestResolvePeer_AnotherUserIDStillScans(t *testing.T) {
+	invoker := &selfInvoker{}
+	wrap := newWrapperWithInvoker(invoker)
+
+	for range 2 {
+		peer, err := wrap.ResolvePeer(context.Background(), "42")
+		if err != nil || peer.AccessHash != 0 {
+			t.Fatalf("peer = %+v, err = %v; want the hash-0 peer", peer, err)
+		}
+	}
+
+	if lookups, scans := invoker.lookups.Load(), invoker.scans.Load(); lookups != 1 || scans == 0 {
+		t.Errorf("self lookups = %d, dialog pages = %d; want one lookup and a scan", lookups, scans)
+	}
+}
+
+func TestResolvePeer_FloodedSelfLookupDoesNotScan(t *testing.T) {
+	invoker := &selfInvoker{err: tgerr.New(420, "FLOOD_WAIT_30")}
+	wrap := newWrapperWithInvoker(invoker)
+
+	_, err := wrap.ResolvePeer(context.Background(), "42")
+	if _, flood := tgerr.AsFloodWait(err); !flood || invoker.scans.Load() != 0 {
+		t.Errorf("err = %v, dialog pages = %d; want the FLOOD_WAIT and no scan", err, invoker.scans.Load())
+	}
+}

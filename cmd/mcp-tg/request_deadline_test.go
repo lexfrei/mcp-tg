@@ -34,6 +34,8 @@ func TestRequestDeadline_HeldBackRequestsWaitWithoutOne(t *testing.T) {
 		&tg.MessagesGetBotCallbackAnswerRequest{},
 		&tg.MessagesMigrateChatRequest{},
 		&tg.MessagesEditExportedChatInviteRequest{},
+		&tg.ChatlistsExportChatlistInviteRequest{},
+		&tg.ChatlistsJoinChatlistInviteRequest{},
 	} {
 		if safeToResend(input) {
 			t.Fatalf("%s: expected safeToResend to hold it back", requestName(input))

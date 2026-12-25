@@ -424,6 +424,42 @@ func (*PeerAllowlist) ReorderFolders(context.Context, []int) error {
 	return ErrAccountWideDisabled
 }
 
+// CreateFolderLink is refused along with the rest of the folder surface.
+func (*PeerAllowlist) CreateFolderLink(context.Context, int, string, []InputPeer) (*FolderLink, error) {
+	return nil, ErrAccountWideDisabled
+}
+
+// ListFolderLinks is refused: a link lists chats the caller never named.
+func (*PeerAllowlist) ListFolderLinks(context.Context, int) ([]FolderLink, error) {
+	return nil, ErrAccountWideDisabled
+}
+
+// EditFolderLink is refused: it answers with every chat the link shares.
+func (*PeerAllowlist) EditFolderLink(context.Context, int, string, *string, []InputPeer) (*FolderLink, error) {
+	return nil, ErrAccountWideDisabled
+}
+
+// RevokeFolderLink is refused along with the rest of the folder surface.
+func (*PeerAllowlist) RevokeFolderLink(context.Context, int, string) error {
+	return ErrAccountWideDisabled
+}
+
+// CheckFolderLink is refused: like CheckInvite, it previews chats outside the
+// list.
+func (*PeerAllowlist) CheckFolderLink(context.Context, string) (*FolderInvite, error) {
+	return nil, ErrAccountWideDisabled
+}
+
+// JoinFolderLink is refused: like JoinByInvite, it joins chats through a link.
+func (*PeerAllowlist) JoinFolderLink(context.Context, string, []InputPeer) (int, error) {
+	return 0, ErrAccountWideDisabled
+}
+
+// LeaveFolder is refused along with the rest of the folder surface.
+func (*PeerAllowlist) LeaveFolder(context.Context, int, []InputPeer) error {
+	return ErrAccountWideDisabled
+}
+
 // GetAllDrafts is refused: it lists the drafts of every chat.
 func (*PeerAllowlist) GetAllDrafts(context.Context) ([]Draft, error) {
 	return nil, ErrAccountWideDisabled

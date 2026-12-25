@@ -6,7 +6,7 @@ site_url: https://mcp-tg.lexfrei.dev
 site_author: Aleksei Sviridkin
 site_description: >-
   MCP server for the Telegram Client API (MTProto).
-  116 tools, 4 resources and 3 prompts for managing a Telegram user account.
+  123 tools, 4 resources and 3 prompts for managing a Telegram user account.
 
 # Repository
 repo_name: lexfrei/mcp-tg
@@ -179,5 +179,6 @@ nav:
       - Posting as a channel: guides/send-as.md
       - Reactions: guides/reactions.md
       - Privacy: guides/privacy.md
+      - Shared Folders: guides/folders.md
       - Bots and Polls: guides/bots.md
   - Building: building.md

@@ -45,7 +45,7 @@ var ErrServerError = errors.New("telegram server error")
 // bring an answer either — or was withheld, for a request whose repeat could
 // create a duplicate. Without the marker the failure reads as "context
 // canceled", which a caller takes for its own doing and never retries. It also
-// marks a query that ran into one of gotd's own timeouts.
+// marks a query that ran out of time.
 var ErrConnectionLost = errors.New("telegram connection lost")
 
 // ErrPeerRequired is returned when a peer parameter is missing.
@@ -109,6 +109,19 @@ var ErrNameRequired = errors.New("name is required")
 
 // ErrFolderIDRequired is returned when a folder ID parameter is missing.
 var ErrFolderIDRequired = errors.New("folder ID is required")
+
+// ErrPeersRequired is returned when a list of chats is missing or empty.
+var ErrPeersRequired = errors.New("peers must name at least one chat")
+
+// ErrFolderLinkNothingToEdit is returned for a folder link edit that changes nothing.
+var ErrFolderLinkNothingToEdit = errors.New("nothing to change: pass title, peers or both")
+
+// ErrChatNotInFolderLink is returned when a join names a chat the link does not share.
+var ErrChatNotInFolderLink = errors.New("the folder link does not share this chat, so nothing was joined")
+
+// ErrFolderLinkChatClosed is returned when a join names a chat that is not accessible.
+var ErrFolderLinkChatClosed = errors.New(
+	"telegram reports this chat closed to this account or does not describe it, so nothing was joined; leave it out")
 
 // ErrStickerFileIDRequired is returned when a sticker file ID parameter is missing.
 var ErrStickerFileIDRequired = errors.New("sticker file ID is required")
@@ -315,7 +328,9 @@ func validationErr(err error) error {
 func telegramErr(msg string, err error) error {
 	if errors.IsAny(err, telegram.ErrNotAUser, telegram.ErrNotAGroup, telegram.ErrChannelOnly,
 		telegram.ErrBasicGroupOnly, telegram.ErrChannelHistory, telegram.ErrMessageLinkUnsupported,
-		telegram.ErrNotAnImage) {
+		telegram.ErrNotAnImage, telegram.ErrFolderLinkInvalid, telegram.ErrFolderLinkBasicGroup,
+		telegram.ErrFolderLinkUser, telegram.ErrFolderLinkNotFound, telegram.ErrFolderNotShared,
+		telegram.ErrChatNotInFolder) {
 		return validationErr(err)
 	}
 
@@ -416,6 +431,23 @@ func explainMTProtoCode(raw string) string {
 		return "this account cannot post as the requested identity here; " +
 			"list the send-as identities of the destination for the allowed ones"
 	default:
+		return explainFolderCode(raw)
+	}
+}
+
+func explainFolderCode(raw string) string {
+	switch {
+	case strings.Contains(raw, "CHATLISTS_TOO_MUCH"):
+		return "this account has reached its limit of shared folders, which is higher with Telegram Premium"
+	case strings.Contains(raw, "INVITES_TOO_MUCH"):
+		return "this folder has reached its limit of invite links, which is higher with Telegram Premium; " +
+			"revoke one or edit an existing link instead"
+	case strings.Contains(raw, "FILTER_NOT_SUPPORTED"):
+		return "telegram cannot use this folder here; a shared folder lists its chats one by one, " +
+			"with no chat-kind rules and no excluded chats"
+	case strings.Contains(raw, "INVITE_SLUG_EXPIRED"):
+		return "telegram does not accept this folder link; it may be revoked or mistyped"
+	default:
 		return ""
 	}
 }
@@ -464,11 +496,11 @@ func wrapTelegramError(err error) error {
 				"resend was lost too"+nextStep(err, "; retry the same call")), ErrConnectionLost)
 	}
 
-	// Tool calls carry no deadline, so this is one of gotd's own timeouts. The
-	// request deadline is the one that matters here: it passed, gotd resent
-	// the query, and it passed again, so either copy may have run and a
-	// repeated send carries a fresh random_id. A DC migration timeout ends the
-	// same way without any resend, hence the wording names no mechanism.
+	// The request deadline is the usual cause: it passed, gotd resent the
+	// query, and it passed again, so either copy may have run and a repeated
+	// send carries a fresh random_id. A DC migration timeout and the client's
+	// own limit on folder-link writes end the same way without that resend,
+	// hence the wording names no mechanism.
 	if errors.Is(err, context.DeadlineExceeded) {
 		//nolint:wrapcheck // Mark adds the sentinel category; Wrap supplies the readable explanation.
 		return errors.Mark(errors.Wrap(err,
@@ -484,9 +516,9 @@ func wrapTelegramError(err error) error {
 	// A query the middleware refused to resend was sent ONCE, so the message
 	// below would report retries that never ran and invite a repeat of the very
 	// call the refusal exists to protect. The reason for the refusal stays in
-	// safeToResend: it holds back a request TYPE, and one of those types also
-	// serves the idempotent folder edit and delete, so any sentence here about
-	// what the call does would be false for some of its callers.
+	// safeToResend: it holds back several kinds of request for different
+	// reasons, so any sentence here about what the call does would be false
+	// for some of them.
 	if errors.Is(err, telegram.ErrNotResent) {
 		//nolint:wrapcheck // Mark adds the sentinel category; Wrap supplies the readable explanation.
 		return errors.Mark(errors.Wrap(err,

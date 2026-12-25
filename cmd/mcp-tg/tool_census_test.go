@@ -23,11 +23,11 @@ import (
 //
 // When a tool is added, update these numbers AND the two documents.
 const (
-	wantToolsTotal       = 116
-	wantReadOnlyTools    = 50
-	wantIdempotentTools  = 34
-	wantWriteTools       = 17
-	wantDestructiveTools = 15
+	wantToolsTotal       = 123
+	wantReadOnlyTools    = 52
+	wantIdempotentTools  = 37
+	wantWriteTools       = 18
+	wantDestructiveTools = 16
 
 	// The docs advertise these beside the tool total, so they are pinned
 	// the same way. A resource template counts as a resource: the docs

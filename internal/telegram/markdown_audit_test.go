@@ -296,6 +296,8 @@ func TestAudit_AsteriskPairsAcrossCodeAndItemsKnownLimitation(t *testing.T) {
 	checkMarkerCases(t, []markerCase{
 		{"into a code span", "* see *.go, not `*_test.go`", "* see .go, not `_test.go`", []string{"italic[.go, not `]"}},
 		{"into a code span, dash list", "- see *.go, not `*_test.go`", "- see .go, not `_test.go`", []string{"italic[.go, not `]"}},
+		{"into bold", "* 2*3 is **six**", "* 23 is six*", []string{"italic[3 is ]", "italic[six]"}},
+		{"into bold, dash list", "- 2*3 is **six**", "- 23 is six*", []string{"italic[3 is ]", "italic[six]"}},
 		{"into a later item", "* 5*x one\n* 5*x two", "* 5x one\n* 5x two", []string{"italic[x one\n* 5]"}},
 	})
 }

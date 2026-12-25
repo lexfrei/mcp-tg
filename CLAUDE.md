@@ -65,6 +65,7 @@ A page that moves must take its pin with it: each test names the path it read, s
 ```text
 cmd/mcp-tg/main.go          Entry point: `--version`/`login` dispatch (via flags.go), else telegram client → MCP server → transports; mcpDevice/headlessLoginRequired helpers
 cmd/mcp-tg/login.go         `mcp-tg login` — interactive TTY login (writes the session, keychain or file), credential-safe, no MCP surface
+cmd/mcp-tg/login_qr.go      `mcp-tg login --qr` — gotd's QR login with the token drawn in the terminal; 2FA through the same no-echo read
 cmd/mcp-tg/storage.go       Session backend factory: OS keychain (lexfrei/keychain) by default, plaintext file on --insecure-storage/TELEGRAM_SESSION_INSECURE
 cmd/mcp-tg/flood_wait.go    FLOOD_WAIT auto-retry middleware for gotd/td (WARN log per retry; surfaces as tools.ErrFloodWait after exhaustion, or at once for a delay above maxFloodSleep outside the startup login)
 cmd/mcp-tg/server_error.go  500-class internal-error retry middleware for gotd/td (exponential backoff; surfaces as tools.ErrServerError after exhaustion)
@@ -196,6 +197,8 @@ Both are handled transparently. Wrapper checks `peer.Type == PeerChannel` and us
 ### Auth flow
 
 Two entry points. `mcp-tg login` (`login.go`) is an interactive TTY login (phone/code/2FA read from the terminal, no MCP surface) with its own staged session storage. The server logs in lazily, from the first tool call that needs an account.
+
+`mcp-tg login --qr` replaces phone and code with gotd's `qrlogin`: `auth.exportLoginToken`, shown as a QR code until `updateLoginToken` says another device accepted it. The update needs a `tg.UpdateDispatcher`, so only that path sets `Options.UpdateHandler`. `qrOptions` hands gotd the no-echo `Password` for `SESSION_PASSWORD_NEEDED` and `client.MigrateTo` for an account on another DC, and the session goes through the same `freshLoginStorage`. The code is drawn by `writeQR` over `rsc.io/qr`, which gotd's `qrlogin` already imports, so the terminal rendering adds no module; `TestWriteQR_DrawsEveryModule` reads the drawing back into modules.
 
 `mcp-tg login` also answers the email steps of `auth.Session`: the code sent to the login email (`auth.sentCodeTypeEmailCode`, which signs in through `email_verification`, not `phone_code`) and the login-email setup Telegram may ask for first (`auth.sentCodeTypeSetUpEmailRequired`). `ttyAuthenticator` implements `auth.EmailAuthenticator` for them, reading both as plain trimmed lines. `Flow` looks for that interface with a run-time type assertion and fails with `auth.ErrEmailNotProvided` when it is missing, so the compile-time `var _ auth.EmailAuthenticator` turns a gotd signature change into a build error rather than a test failure. The server's machine has the same two steps of its own, below.
 
@@ -519,6 +522,7 @@ Strict config in `.golangci.yml`:
 - `golang.org/x/net` — the SOCKS5 dialer behind `TELEGRAM_PROXY` (`proxy.SOCKS5`, used through its `ContextDialer` so gotd can cancel a dial)
 - `golang.org/x/sync` — errgroup for concurrent transports
 - `golang.org/x/term` — no-echo TTY password read in `mcp-tg login`
+- `rsc.io/qr` — QR encoding for `mcp-tg login --qr`; already in the graph through gotd's `qrlogin`
 - `golang.org/x/text` — NFKD fold in `slugifyHeading` (`docs_contract_test.go`), so the docs-link pin slugs headings exactly as python-markdown does. Test-only, but a direct dependency
 - `gopkg.in/yaml.v3` — parses the docs workflows in `docs_contract_test.go`. Test-only, and load-bearing: the gate once shipped structurally invalid because a text-level check could not tell a mapping from a list
 - `go.uber.org/zap` + `github.com/gotd/log/logzap` — the zap logger gotd wants for its connection/migration trace, bridged to the DEBUG tier

@@ -12,6 +12,7 @@ import (
 	"github.com/cockroachdb/errors"
 	"github.com/gotd/td/telegram"
 	"github.com/gotd/td/telegram/auth"
+	"github.com/gotd/td/telegram/auth/qrlogin"
 	"github.com/gotd/td/tg"
 	"golang.org/x/term"
 
@@ -48,6 +49,8 @@ type ttyAuthenticator struct {
 	in       *bufio.Reader
 	out      io.Writer
 	readPass func() (string, error)
+	// redraw clears the terminal before a QR code, set when out is one.
+	redraw bool
 }
 
 var (
@@ -166,6 +169,7 @@ func runLogin() error {
 
 			return string(raw), err
 		},
+		redraw: term.IsTerminal(int(os.Stderr.Fd())),
 	}
 
 	resolver, err := newResolver(cfg.Proxy)
@@ -173,15 +177,26 @@ func runLogin() error {
 		return err
 	}
 
-	client := telegram.NewClient(cfg.AppID, cfg.AppHash, telegram.Options{
+	opts := telegram.Options{
 		SessionStorage: staged,
 		Device:         mcpDevice(),
 		Resolver:       resolver,
-	})
+	}
+
+	// The accepted QR token arrives as an update, so only that login needs a
+	// dispatcher.
+	var loggedIn qrlogin.LoggedIn
+
+	if hasQRFlag(os.Args) {
+		dispatcher := tg.NewUpdateDispatcher()
+		loggedIn = qrlogin.OnLoginToken(dispatcher)
+		opts.UpdateHandler = dispatcher
+	}
+
+	client := telegram.NewClient(cfg.AppID, cfg.AppHash, opts)
 
 	return errors.Wrap(client.Run(context.Background(), func(ctx context.Context) error {
-		flow := auth.NewFlow(authenticator, auth.SendCodeOptions{})
-		if authErr := client.Auth().IfNecessary(ctx, flow); authErr != nil {
+		if authErr := authenticate(ctx, client, cfg, authenticator, loggedIn); authErr != nil {
 			return errors.Wrap(authErr, "authentication failed")
 		}
 
@@ -201,6 +216,20 @@ func runLogin() error {
 
 		return nil
 	}), "login")
+}
+
+// authenticate signs the fresh client in: by a QR code when loggedIn is set,
+// otherwise by phone and code.
+func authenticate(
+	ctx context.Context, client *telegram.Client, cfg *config.Config, aut *ttyAuthenticator, loggedIn qrlogin.LoggedIn,
+) error {
+	if loggedIn != nil {
+		login := qrlogin.NewQR(client.API(), cfg.AppID, cfg.AppHash, qrOptions(aut, client.MigrateTo))
+
+		return qrAuth(ctx, login, loggedIn, aut)
+	}
+
+	return errors.Wrap(client.Auth().IfNecessary(ctx, auth.NewFlow(aut, auth.SendCodeOptions{})), "phone login")
 }
 
 // sessionDestination describes where the session was written, for the login

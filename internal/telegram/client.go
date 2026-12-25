@@ -34,6 +34,7 @@ type MessageClient interface {
 	GetHistory(ctx context.Context, peer InputPeer, opts HistoryOpts) ([]Message, int, bool, error)
 	GetTopicMessages(ctx context.Context, peer InputPeer, topicID int, opts HistoryOpts) ([]Message, int, bool, error)
 	GetNewestPage(ctx context.Context, peer InputPeer, topicID int) (NewestPage, error)
+	GetPageAfter(ctx context.Context, peer InputPeer, topicID, after int) (PageAfter, error)
 	SearchMessages(ctx context.Context, peer InputPeer, query string, opts SearchOpts) ([]Message, int, error)
 	SearchGlobal(ctx context.Context, query string, opts *SearchGlobalOpts) (SearchGlobalPage, error)
 	GetScheduledMessages(ctx context.Context, peer InputPeer) ([]Message, error)

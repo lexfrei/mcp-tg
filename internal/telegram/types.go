@@ -373,6 +373,17 @@ type NewestPage struct {
 	HasMore        bool // older messages remain below Oldest
 }
 
+// PageAfter is what one read found after a position in a chat: the page right
+// above it, or the newest page when that one could not be used. Its bounds and
+// Messages are as in NewestPage, and Messages can hold some at or below the
+// position.
+type PageAfter struct {
+	Messages       []Message
+	Oldest, Newest int
+	HasMore        bool // more messages may follow above Newest
+	Truncated      bool // messages between the position and Oldest may have been skipped
+}
+
 // HistoryOpts configures message history retrieval.
 //
 // Limit may exceed the 100-message server page size: GetHistory and

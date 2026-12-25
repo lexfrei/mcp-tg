@@ -164,3 +164,51 @@ func TestParseMarkdown_WhichBarsCountAsSpoilerMarkers(t *testing.T) {
 		{"in a code span, no bullets", "a `x || y || z` b", "a x || y || z b", []string{"code[x || y || z]"}},
 	})
 }
+
+func TestParseMarkdown_AMarkerDoesNotCloseInsideCodeOrBold(t *testing.T) {
+	checkMarkerCases(t, []markerCase{
+		{"italic around code", "*a `*` b*", "a * b", []string{"italic[a * b]", "code[*]"}},
+		{"bold around code", "**use `a**b` now**", "use a**b now", []string{"bold[use a**b now]", "code[a**b]"}},
+		{"strike around code", "~~a `~~` b~~", "a ~~ b", []string{"strike[a ~~ b]", "code[~~]"}},
+		{"underline around code", "__a `__` b__", "a __ b", []string{"underline[a __ b]", "code[__]"}},
+		{"glob before code", "* see *.go, not `*_test.go`", "* see *.go, not *_test.go", []string{"code[*_test.go]"}},
+		{"glob before code, dash list", "- see *.go, not `*_test.go`", "- see *.go, not *_test.go", []string{"code[*_test.go]"}},
+		{
+			"glob before an autolink", "*.go and <https://example.com/a*b>", "*.go and https://example.com/a*b",
+			[]string{"url[https://example.com/a*b]https://example.com/a*b"},
+		},
+		{"product before bold", "* 2*3 is **six**", "* 2*3 is six", []string{"bold[six]"}},
+		{"product before bold, dash list", "- 2*3 is **six**", "- 2*3 is six", []string{"bold[six]"}},
+		{"bold inside an italic", "*a **b** c*", "a b c", []string{"italic[a b c]", "bold[b]"}},
+		{"bold at the end of an italic", "*a **b***", "a b", []string{"italic[a b]", "bold[b]"}},
+		{"bold inside a word", "*a**b**c*", "abc", []string{"italic[abc]", "bold[b]"}},
+		{"underline inside an italic", "_a __b__ c_", "a b c", []string{"italic[a b c]", "underline[b]"}},
+		{
+			"bold around a backtick in a target", "**see [docs](https://example.com/`x) now** and `code`", "see docs now and code",
+			[]string{"bold[see docs now]", "url[docs]https://example.com/`x", "code[code]"},
+		},
+		{
+			"italic around a backtick in a target", "*see [docs](https://example.com/`x) now* and `code`", "see docs now and code",
+			[]string{"italic[see docs now]", "url[docs]https://example.com/`x", "code[code]"},
+		},
+		{
+			"glob before a link", "* see *.go in [x*](https://example.com/a*b)", "* see *.go in x*",
+			[]string{"url[x*]https://example.com/a*b"},
+		},
+		{"glob before a custom emoji", "*.go ![*\ufe0f\u20e3](tg://emoji?id=5)", "*.go *\ufe0f\u20e3", []string{"emoji[*\ufe0f\u20e3]5"}},
+		{"code inside the bold", "*a **b `**` c** d*", "a b ** c d", []string{"italic[a b ** c d]", "bold[b ** c]", "code[**]"}},
+	})
+}
+
+// A doubled marker that CommonMark would not read as one half of a pair
+// still closes a single one.
+func TestParseMarkdown_ADoubledMarkerThatIsNoPairStillCloses(t *testing.T) {
+	checkMarkerCases(t, []markerCase{
+		{"no second half", "*Note**: x", "Note*: x", []string{"italic[Note]"}},
+		{"second half opens", "*Note**: x **y**", "Note*: x y", []string{"italic[Note]", "bold[y]"}},
+		{"punctuation after the first half", "*a**, *b**", "a, b**", []string{"italic[a]", "italic[, ]"}},
+		{"punctuation before the second half", "*a **b.**c", "a b.*c", []string{"italic[a ]", "italic[b.]"}},
+		{"space after the first half", "*a** b*c** d", "a bc** d", []string{"italic[a]", "italic[ b]"}},
+		{"three asterisks", "*a ***b*** c*", "a b* c*", []string{"italic[a ]", "bold[b]"}},
+	})
+}

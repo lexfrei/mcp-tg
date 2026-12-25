@@ -463,6 +463,34 @@ func TestValidateMarkdown_NoRepeatedTargetIsCubic(t *testing.T) {
 	}
 }
 
+// The search for a closing marker steps over a link that is refused. Were
+// the markers inside it parsed, each would start such a search, and every
+// search would read the brackets behind it again.
+func TestValidateMarkdown_MarkersInRefusedLinksAreNotCubic(t *testing.T) {
+	const (
+		length = MaxMarkdownSource / 3
+		factor = 8
+	)
+
+	budget := factor * parseTime(t, strings.Repeat("[", length)+")", 0)
+
+	for _, units := range [][]string{
+		{"[**](tg://emoji?", "[)"},
+		{"[**!](tg://emoji?id=5", "<[)"},
+		{"**![", ")](tg://emoji?id=5", "["},
+		{"[_](tg://emoji?id=5)", "]"},
+	} {
+		source := ""
+		for _, unit := range units {
+			source += strings.Repeat(unit, length/len(units)/len(unit))
+		}
+
+		if elapsed := parseTime(t, source, budget); elapsed > budget {
+			t.Errorf("%q took %v, budget %v", units, elapsed, budget)
+		}
+	}
+}
+
 func TestValidateMarkdown_IsNotCubicAtTheCap(t *testing.T) {
 	const unit = `](\) `
 

@@ -270,6 +270,7 @@ func TestCustomEmojiInsideALinkIsRefused(t *testing.T) {
 		"[a [b " + emoji + "](https://example.org) c](https://example.com)",
 		"[" + emojiMarkup(robot, "x") + "](https://example.com)",
 		"![" + emoji + "](https://example.com/a.png)",
+		"_[" + emoji + "_](https://example.com)",
 		"![a " + emoji + "](tg://emoji?id=6)",
 		"[" + emojiMarkup(robot, "]") + " a](https://example.com)",
 	} {
@@ -280,12 +281,8 @@ func TestCustomEmojiInsideALinkIsRefused(t *testing.T) {
 	}
 
 	plain, entities := ParseMarkdown("[" + emoji + "](https://example.com)")
-	if want := "[" + robot + "](https://example.com)"; plain != want {
-		t.Errorf("plain = %q, want %q", plain, want)
-	}
-
-	if got := describeEntities(t, plain, entities); !slices.Equal(got, []string{"emoji[" + robot + "]5"}) {
-		t.Errorf("entities = %q, want the emoji alone", got)
+	if want := "[" + emoji + "](https://example.com)"; plain != want || len(entities) != 0 {
+		t.Errorf("ParseMarkdown = %q with %d entities, want %q with none", plain, len(entities), want)
 	}
 }
 

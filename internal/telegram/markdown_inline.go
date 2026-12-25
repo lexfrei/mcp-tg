@@ -77,9 +77,10 @@ func mayHoldSpoiler(text string) bool {
 }
 
 // parseInline processes text character by character for inline markers.
-// keepWords leaves the underscores inside words of any script and those of
-// a blank to fill in alone.
-func parseInline(text string, keepWords bool) (string, []rawEntity) {
+// noSpoiler leaves the underscores inside words of any script and those of
+// a blank to fill in alone, and looks for closing markers with
+// findPairClose.
+func parseInline(text string, noSpoiler bool) (string, []rawEntity) {
 	var result strings.Builder
 
 	var entities []rawEntity
@@ -106,13 +107,13 @@ func parseInline(text string, keepWords bool) (string, []rawEntity) {
 			continue
 		}
 
-		if handled, newPos := tryLink(text, pos, &result, &entities); handled {
+		if handled, newPos := tryLink(text, pos, noSpoiler, &result, &entities); handled {
 			pos = newPos
 
 			continue
 		}
 
-		handled, newPos := tryMarker(text, pos, keepWords, &result, &entities)
+		handled, newPos := tryMarker(text, pos, noSpoiler, &result, &entities)
 		if handled {
 			pos = newPos
 
@@ -347,6 +348,19 @@ func skipVerbatim(text string, pos int) int {
 	return pos
 }
 
+// linkRefusal returns the mark for a link around a custom emoji, or to one,
+// and "" for any other.
+func linkRefusal(link bracketLink) string {
+	switch {
+	case link.holdsEmoji:
+		return kindCustomEmojiInLink
+	case strings.HasPrefix(link.target, customEmojiURL):
+		return kindCustomEmojiNotImage
+	default:
+		return ""
+	}
+}
+
 // tryLink attempts to parse a [text](url) link at position. A link around
 // a custom emoji, or to one, is left unparsed and marked for
 // ValidateMarkdown. One with no text has nothing to click and is left as
@@ -354,7 +368,7 @@ func skipVerbatim(text string, pos int) int {
 //
 //nolint:gocritic // unnamedResult conflicts with nonamedreturns linter.
 func tryLink(
-	text string, pos int,
+	text string, pos int, noSpoiler bool,
 	result *strings.Builder, entities *[]rawEntity,
 ) (bool, int) {
 	if text[pos] != '[' {
@@ -368,14 +382,16 @@ func tryLink(
 
 	start := utf16Len(result.String())
 
-	if link.holdsEmoji {
-		*entities = append(*entities, rawEntity{start: start, kind: kindCustomEmojiInLink, extra: link.target})
+	if refusal := linkRefusal(link); refusal != "" {
+		*entities = append(*entities, rawEntity{start: start, kind: refusal, extra: link.target})
 
-		return false, pos
-	}
+		// skipLink steps over the link, so nothing in it may be parsed: each
+		// marker there would search the rest of the text for its other half.
+		if noSpoiler {
+			result.WriteString(text[pos:link.end])
 
-	if strings.HasPrefix(link.target, customEmojiURL) {
-		*entities = append(*entities, rawEntity{start: start, kind: kindCustomEmojiNotImage, extra: link.target})
+			return true, link.end
+		}
 
 		return false, pos
 	}
@@ -537,10 +553,10 @@ func isAlphanumeric(b byte) bool {
 
 // opensInWord reports whether the marker at pos is an underscore that
 // opens nothing because it follows a word (CommonMark §6.2; asterisks work
-// anywhere). With keepWords the whole run of underscores counts, in any
+// anywhere). With noSpoiler the whole run of underscores counts, in any
 // script; without it, a single underscore after an ASCII letter or digit.
-func opensInWord(text string, pos int, marker inlineMarker, keepWords bool) bool {
-	if !keepWords {
+func opensInWord(text string, pos int, marker inlineMarker, noSpoiler bool) bool {
+	if !noSpoiler {
 		return marker.open == markerItalicUnderline && pos > 0 && isAlphanumeric(text[pos-1])
 	}
 
@@ -551,8 +567,8 @@ func opensInWord(text string, pos int, marker inlineMarker, keepWords bool) bool
 
 // closesInWord is opensInWord for the marker that ends at end and closes
 // nothing because a word follows.
-func closesInWord(text string, end int, marker inlineMarker, keepWords bool) bool {
-	if !keepWords {
+func closesInWord(text string, end int, marker inlineMarker, noSpoiler bool) bool {
+	if !noSpoiler {
 		return marker.open == markerItalicUnderline && end < len(text) && isAlphanumeric(text[end])
 	}
 
@@ -575,7 +591,7 @@ func inBlank(text string, pos int) bool {
 //
 //nolint:gocritic // unnamedResult conflicts with nonamedreturns linter.
 func tryMarker(
-	text string, pos int, keepWords bool,
+	text string, pos int, noSpoiler bool,
 	result *strings.Builder, entities *[]rawEntity,
 ) (bool, int) {
 	for _, marker := range getInlineMarkers() {
@@ -583,11 +599,11 @@ func tryMarker(
 			continue
 		}
 
-		if (keepWords && inBlank(text, pos)) || opensInWord(text, pos, marker, keepWords) {
+		if (noSpoiler && inBlank(text, pos)) || opensInWord(text, pos, marker, noSpoiler) {
 			continue
 		}
 
-		endPos := matchMarker(text, pos, marker, keepWords, result, entities)
+		endPos := matchMarker(text, pos, marker, noSpoiler, result, entities)
 		if endPos > pos {
 			return true, endPos
 		}
@@ -598,11 +614,15 @@ func tryMarker(
 
 // matchMarker finds closing marker and builds the entity.
 func matchMarker(
-	text string, pos int, marker inlineMarker, keepWords bool,
+	text string, pos int, marker inlineMarker, noSpoiler bool,
 	result *strings.Builder, entities *[]rawEntity,
 ) int {
 	after := text[pos+len(marker.open):]
+
 	closeIdx := findClose(after, marker.close)
+	if noSpoiler && marker.kind != EntityTypeCode {
+		closeIdx = findPairClose(after, marker.close)
+	}
 
 	if closeIdx == -1 {
 		return pos
@@ -613,7 +633,7 @@ func matchMarker(
 	// The two halves of "__" enclose nothing, so there is no word to keep.
 	// Before an ASCII letter or digit the first half is still refused: that lets
 	// the second one open the italic of "__a_".
-	if closesInWord(text, endPos, marker, keepWords && closeIdx > 0) {
+	if closesInWord(text, endPos, marker, noSpoiler && closeIdx > 0) {
 		return pos
 	}
 
@@ -628,7 +648,7 @@ func matchMarker(
 	inner := after[:closeIdx]
 	start := utf16Len(result.String())
 
-	writeMarkerContent(inner, marker, start, keepWords, result, entities)
+	writeMarkerContent(inner, marker, start, noSpoiler, result, entities)
 
 	length := utf16Len(result.String()) - start
 	*entities = append(*entities, rawEntity{
@@ -657,7 +677,7 @@ func isDoubledCharMarker(marker inlineMarker) bool {
 
 // writeMarkerContent writes inner content, parsing nested markers if needed.
 func writeMarkerContent(
-	inner string, marker inlineMarker, start int, keepWords bool,
+	inner string, marker inlineMarker, start int, noSpoiler bool,
 	result *strings.Builder, entities *[]rawEntity,
 ) {
 	if marker.kind == EntityTypeCode {
@@ -666,7 +686,7 @@ func writeMarkerContent(
 		return
 	}
 
-	innerPlain, innerEnts := parseInline(inner, keepWords)
+	innerPlain, innerEnts := parseInline(inner, noSpoiler)
 
 	shiftEntities(innerEnts, start)
 	*entities = append(*entities, innerEnts...)
@@ -692,6 +712,100 @@ func findClose(text, marker string) int {
 	}
 
 	return -1
+}
+
+// findPairClose is findClose for a marker other than a backtick. It steps
+// over code spans, links and, for a single marker, over doubled pairs, so
+// that a closing marker is not taken from inside one of them.
+func findPairClose(text, marker string) int {
+	pos := 0
+	for pos < len(text) {
+		next := skipVerbatim(text, pos)
+		if next == pos {
+			next = skipLink(text, pos)
+		}
+
+		if next == pos && len(marker) == 1 {
+			next = skipDoubledPair(text, pos, marker+marker)
+		}
+
+		if next > pos {
+			pos = next
+
+			continue
+		}
+
+		if strings.HasPrefix(text[pos:], marker) {
+			return pos
+		}
+
+		pos++
+	}
+
+	return -1
+}
+
+// skipLink returns the position after the link or custom emoji whose
+// opening bracket is at pos, or pos when none is there or a code block
+// stands in its target. A backtick in a target would otherwise be taken for the start of a code
+// span that hides the closing marker. A link that holds a custom emoji is
+// passed over too, so that tryLink reaches it and marks it to be refused.
+func skipLink(text string, pos int) int {
+	if text[pos] != '[' {
+		return pos
+	}
+
+	link, ok := parseBracketLink(text, pos)
+	if !ok || (link.text != "" && strings.ContainsRune(link.target, preHolder)) {
+		return pos
+	}
+
+	return link.end
+}
+
+// skipDoubledPair returns the position after the pair of doubled markers
+// that opens at pos, or pos when none does. Both halves have to flank the
+// text between them as in CommonMark §6.2, or the "**" in "*Note**: x"
+// could not close the italic. A run of three is left out: matchMarker does
+// not read "***b***" as two pairs.
+func skipDoubledPair(text string, pos int, doubled string) int {
+	if !strings.HasPrefix(text[pos:], doubled) || strings.HasPrefix(text[pos:], doubled+doubled[:1]) {
+		return pos
+	}
+
+	start := pos + len(doubled)
+
+	length := findPairClose(text[start:], doubled)
+	if length <= 0 {
+		return pos
+	}
+
+	closing := start + length
+	end := closing + len(doubled)
+
+	before, _ := utf8.DecodeLastRuneInString(text[:pos])
+	first, _ := utf8.DecodeRuneInString(text[start:])
+	last, _ := utf8.DecodeLastRuneInString(text[:closing])
+	after, _ := utf8.DecodeRuneInString(text[end:])
+
+	if !flanks(first, before) || !flanks(last, after) {
+		return pos
+	}
+
+	return end
+}
+
+// flanks reports whether a marker between the two characters may belong to
+// the inner one. utf8.RuneError stands for the edge of the text.
+func flanks(inner, outer rune) bool {
+	switch {
+	case unicode.IsSpace(inner):
+		return false
+	case unicode.IsPunct(inner) || unicode.IsSymbol(inner):
+		return outer == utf8.RuneError || unicode.IsSpace(outer) || unicode.IsPunct(outer) || unicode.IsSymbol(outer)
+	default:
+		return true
+	}
 }
 
 // shiftEntities adds an offset to all entity start positions.

@@ -83,7 +83,7 @@ var ErrCustomEmojiNotImage = errors.New(
 // MaxMarkdownSource is the longest commonmark source ValidateMarkdown
 // accepts, in characters. Telegram's own limit counts the text without its
 // markup, so a valid message may have a longer source; this one bounds the
-// work, since matching brackets takes quadratic time in the worst case.
+// work, since matching brackets takes quadratic time and more.
 const MaxMarkdownSource = 4 * messageLengthFastPath
 
 // ErrMarkdownTooLong is returned for a source over MaxMarkdownSource.

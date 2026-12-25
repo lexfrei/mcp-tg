@@ -128,8 +128,8 @@ func TestParseMarkdown_FenceIndentationIsNotPartOfTheCode(t *testing.T) {
 		{"on one line", "  ```x``` ```y```", "x y", []string{"pre[x]", "pre[y]"}},
 		{"only spaces between the fences", "  ```   ``` a", "    a", []string{"pre[   ]"}},
 		{"unclosed", "a\n  ``` x", "a\n  ``` x", nil},
-		{"fence after text", "a   ```\n   x\n   ```", "a      x\n   ", []string{"pre[   x\n   ]"}},
-		{"fence at the margin", "```\n  x\n  ```", "  x\n  ", []string{"pre[  x\n  ]"}},
+		{"fence after text", "a   ```\n   x\n   ```", "a      x", []string{"pre[   x]"}},
+		{"fence at the margin", "```\n  x\n  ```", "  x", []string{"pre[  x]"}},
 	}
 
 	for _, test := range cases {
@@ -196,6 +196,33 @@ func TestParseMarkdown_WindowsLineEndingsReadAsLineFeeds(t *testing.T) {
 		if got := describeEntities(t, plain, entities); !slices.Equal(got, describeEntities(t, wantPlain, want)) {
 			t.Errorf("%q with CRLF: entities = %q", source, got)
 		}
+	}
+}
+
+func TestParseMarkdown_ClosingFenceIndentationIsNotPartOfTheCode(t *testing.T) {
+	cases := []struct {
+		name, input, plain string
+		want               []string
+	}{
+		{"at the margin", "```\nx\n  ```", "x", []string{"pre[x]"}},
+		{"tab", "```\nx\n\t```", "x", []string{"pre[x]"}},
+		{"blank last line stays", "```\nx\n  \n  ```", "x\n  ", []string{"pre[x\n  ]"}},
+		{"in a quote", "> ```\n> x\n>   ```", "x", []string{"quote[x]", "pre[x]"}},
+		{"on a quoted line after unquoted code", "> ```\nx\n>   ```", "x", []string{"quote[x]", "pre[x]"}},
+		{"after code on its line", "```\nx\n  y```", "x\n  y", []string{"pre[x\n  y]"}},
+	}
+
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			plain, entities := ParseMarkdown(test.input)
+			if plain != test.plain {
+				t.Errorf("plain = %q, want %q", plain, test.plain)
+			}
+
+			if got := describeEntities(t, plain, entities); !slices.Equal(got, test.want) {
+				t.Errorf("entities = %q, want %q", got, test.want)
+			}
+		})
 	}
 }
 

@@ -184,11 +184,10 @@ func extractCodeBlocks(text string) (string, []codeBlock) {
 			inner = stripBlockQuotePrefixes(inner)
 		}
 
-		if indent := fenceIndent(line); indent != "" {
-			result.Truncate(result.Len() - len(indent))
+		indent := fenceIndent(line)
+		result.Truncate(result.Len() - len(indent))
 
-			inner = stripFenceIndent(inner, indent)
-		}
+		inner = stripFenceIndent(inner, indent)
 
 		result.WriteRune(preHolder)
 
@@ -387,7 +386,7 @@ func findCodeBlockEnd(
 // stripBlockQuotePrefixes removes the quote prefixes from what stands
 // between the fences of a block opened inside a quote. The first line that
 // has none ends the quote, as in CommonMark §5.1, so a ">" further down is
-// code, unless it is all that precedes the closing fence on its line.
+// code, unless only whitespace stands between it and the closing fence.
 func stripBlockQuotePrefixes(inner string) string {
 	lines := strings.Split(inner, "\n")
 	parsed := parseQuoteLines(lines[1:])
@@ -396,7 +395,7 @@ func stripBlockQuotePrefixes(inner string) string {
 	for idx, line := range parsed {
 		inQuote = inQuote && line.isQuote
 
-		if inQuote || (idx == len(parsed)-1 && line.text == "") {
+		if inQuote || (idx == len(parsed)-1 && strings.Trim(line.text, " \t") == "") {
 			lines[idx+1] = line.text
 		}
 	}

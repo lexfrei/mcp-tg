@@ -78,6 +78,37 @@ func TestParseMarkdown_FencedBlockInAQuoteLosesTheQuotePrefixes(t *testing.T) {
 	}
 }
 
+func TestParseMarkdown_IndentedAndFencedBlocksKeepTheirBodies(t *testing.T) {
+	const fenced = "```go\nb\n```"
+
+	cases := []struct {
+		name, input, plain string
+		want               []string
+	}{
+		{"indented first", "    a\n\n" + fenced, "a\n\nb", []string{"pre[a]", "pre[b]"}},
+		{"fenced first", fenced + "\n\n    a", "b\n\na", []string{"pre[b]", "pre[a]"}},
+		{
+			"alternating", "    a\n\n" + fenced + " - " + fenced + "\n\n    c\n    d\n\n~~~\ne\n~~~", "a\n\nb - b\n\nc\nd\n\ne",
+			[]string{"pre[a]", "pre[b]", "pre[b]", "pre[c\nd]", "pre[e]"},
+		},
+		{"fence inside an indented line", "    a ```b``` c\n\n    d", "    a b c\n\nd", []string{"pre[b]", "pre[d]"}},
+		{"fence on the line after indented code", "    a\n    c ```b```", "a\n    c b", []string{"pre[a]", "pre[b]"}},
+	}
+
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			plain, entities := ParseMarkdown(test.input)
+			if plain != test.plain {
+				t.Errorf("plain = %q, want %q", plain, test.plain)
+			}
+
+			if got := describeEntities(t, plain, entities); !slices.Equal(got, test.want) {
+				t.Errorf("entities = %q, want %q", got, test.want)
+			}
+		})
+	}
+}
+
 func TestParseMarkdown_MarkupAroundNothingStaysAsWritten(t *testing.T) {
 	for _, text := range []string{
 		"a ** b", "2 ** 3", "****", "a **** b", "a __ b", "____", "a || b", "||||", "~~", "a `` b", "``code``",

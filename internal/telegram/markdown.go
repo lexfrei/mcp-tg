@@ -208,15 +208,24 @@ const indentedCodePrefix = "    "
 // This pass must run before extractInlineEntities and extractBlockquotes
 // so that quoted lines like ">     code" (4 spaces of leading content
 // AFTER the ">") are not mistaken for indented code.
-func extractIndentedCodeBlocks(text string, blocks []codeBlock) (string, []codeBlock) {
+//
+// fenced holds the blocks whose placeholders are already in text. The
+// result merges both kinds in the order of their placeholders, which is
+// how substituteCodeBlocks pairs them.
+func extractIndentedCodeBlocks(text string, fenced []codeBlock) (string, []codeBlock) {
 	lines := strings.Split(text, "\n")
 	out := make([]string, 0, len(lines))
+	blocks := make([]codeBlock, 0, len(fenced))
 	prevBlank := true
 
 	for idx := 0; idx < len(lines); idx++ {
 		line := lines[idx]
 
 		if !startsIndentedBlock(line, prevBlank) {
+			passed := strings.Count(line, string(preHolder))
+			blocks = append(blocks, fenced[:passed]...)
+			fenced = fenced[passed:]
+
 			out = append(out, line)
 			prevBlank = strings.TrimSpace(line) == ""
 
@@ -225,7 +234,7 @@ func extractIndentedCodeBlocks(text string, blocks []codeBlock) (string, []codeB
 
 		bodyLines := []string{line[len(indentedCodePrefix):]}
 
-		for idx+1 < len(lines) && strings.HasPrefix(lines[idx+1], indentedCodePrefix) {
+		for idx+1 < len(lines) && isIndentedCode(lines[idx+1]) {
 			idx++
 			bodyLines = append(bodyLines, lines[idx][len(indentedCodePrefix):])
 		}
@@ -242,18 +251,17 @@ func extractIndentedCodeBlocks(text string, blocks []codeBlock) (string, []codeB
 }
 
 // startsIndentedBlock reports whether the line opens a new indented code
-// block — it must have the 4-space prefix, contain non-whitespace beyond
-// it, and follow a blank line (or be the first line of the document).
+// block — it must be an indented code line, contain non-whitespace beyond
+// the prefix, and follow a blank line (or be the first line of the document).
 func startsIndentedBlock(line string, prevBlank bool) bool {
-	if !prevBlank {
-		return false
-	}
+	return prevBlank && isIndentedCode(line) && strings.TrimSpace(line) != ""
+}
 
-	if !strings.HasPrefix(line, indentedCodePrefix) {
-		return false
-	}
-
-	return strings.TrimSpace(line[len(indentedCodePrefix):]) != ""
+// isIndentedCode reports whether the line has the 4-space prefix. One that
+// holds a fenced block does not count: entities of two code blocks cannot
+// nest, and the body of the outer one would hide the placeholder.
+func isIndentedCode(line string) bool {
+	return strings.HasPrefix(line, indentedCodePrefix) && !strings.ContainsRune(line, preHolder)
 }
 
 // findOpenFence returns the index of the first opening code fence (``` or

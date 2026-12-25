@@ -1079,7 +1079,7 @@ func (m *mockClient) RevokeFolderLink(_ context.Context, folderID int, link stri
 }
 
 // CheckFolderLink answers with folderInvites in turn; once they run out it
-// fails.
+// fails. m.err fails only the call after it, so a join can fail on its own.
 func (m *mockClient) CheckFolderLink(context.Context, string) (*telegram.FolderInvite, error) {
 	if len(m.folderInvites) == 0 {
 		return nil, errors.New("no invite scripted")
@@ -1088,7 +1088,7 @@ func (m *mockClient) CheckFolderLink(context.Context, string) (*telegram.FolderI
 	invite := m.folderInvites[0]
 	m.folderInvites = m.folderInvites[1:]
 
-	return invite, m.err
+	return invite, nil
 }
 
 func (m *mockClient) JoinFolderLink(_ context.Context, link string, peers []telegram.InputPeer) (int, error) {

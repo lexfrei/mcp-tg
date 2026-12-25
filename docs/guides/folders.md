@@ -1,0 +1,39 @@
+# Shared Folders
+
+A chat folder can be shared by an invite link, `t.me/addlist/<slug>`. Whoever opens it gets the folder and joins the chats they pick from it.
+
+## Sharing a Folder
+
+`tg_folders_invite_link_create` takes a `folderId` and the `peers` to share, and returns the link. Name every chat yourself: whoever holds the link can see and join the chats it shares, private ones included, so the tool does not share a whole folder by default. `tg_folders_invite_link_list` lists a folder's links, `tg_folders_invite_link_edit` changes a link's name or its chats without changing the link, and `tg_folders_invite_link_revoke` stops anyone new from joining through it.
+
+- Only channels and supergroups can be shared. They must be public, or your account must be allowed to manage their invite links.
+- A basic group is refused and nothing is shared. Telegram would convert it to a supergroup to share it, and that cannot be undone. Run `tg_groups_upgrade` first if you want that.
+- Creating a link turns the folder into a shared one, marked `shared` in `tg_folders_list`. A shared folder lists its chats one by one: no rules such as "all channels" and no excluded chats.
+- A revoke first looks for the link in the folder's own list, so a mistyped link is an error and never reads as revoked. Revoking a link a second time is the same error.
+
+## Joining a Folder
+
+`tg_folders_invite_check` shows what a link shares without joining anything. `missing` holds the chats not taken from the link yet, `already` the ones that were, and `folderId` is present once your account has the folder. A chat with `accessible: false` is one Telegram reports as closed to your account, or does not describe.
+
+`tg_folders_join_invite` takes the link and the `peers` to join. Each one must be a chat the link shares, and not one marked `accessible: false`; otherwise the call is refused and nothing is joined. If your account already has the folder, the same call adds chats to it, so checking the link again is how you find chats the owner added later. Repeating a join of chats already taken joins nothing and reports the folder.
+
+When a create or a join ends in a connection or server error, this server's own retries leave it alone: a second copy could leave a second link or a second folder. The Telegram client library can still send it again, for example when Telegram resets the session. List the links or check the link to see whether it took effect.
+
+## Leaving a Folder
+
+`tg_folders_leave` deletes a shared folder. Your account stays in its chats, except the ones you name in `leavePeers`, which must be in the folder. Use `tg_folders_delete` for a folder that is not shared.
+
+## Limits
+
+Telegram limits how many links a folder can have and how many shared folders an account can have; both limits are higher with Telegram Premium. The current values are the `chatlist_invites_limit_*` and `chatlists_joined_limit_*` parameters of its [client configuration](https://core.telegram.org/api/config). When you reach one, the error says which.
+
+## Not Verified
+
+Telegram does not document these points, and they have not been checked against a live account:
+
+- How it refuses a link to a folder with chat-kind rules or excluded chats. The server passes Telegram's error on, with an explanation when it knows the code.
+- Whether edit and revoke accept the slug alone. The method reference asks for the slug, and that is what is sent, as the Android client does; Telegram Desktop and TDLib send the whole link.
+- What it answers to a second join, revoke or leave of the same thing.
+- Whether the reply to a join always names the new folder. If it does not, the link is checked again for the ID; if that fails as well, `folderId` is left out and the join still stands.
+- What leaving does to a folder you shared yourself, and to its links. The method reference describes leaving only for folders joined by a link. Revoke the links first if they must stop working.
+- What happens to a chat in the link whose admins approve new members. Check the chat itself before relying on having joined it.

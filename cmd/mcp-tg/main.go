@@ -816,6 +816,13 @@ func registerTools(
 	tools.AddTool(server, registry, gate, tools.ContactsListTool(), tools.NewContactsListHandler(client))
 	tools.AddTool(server, registry, gate, tools.ContactsImportTool(), tools.NewContactsImportHandler(client))
 	tools.AddTool(server, registry, gate, tools.FoldersReorderTool(), tools.NewFoldersReorderHandler(client))
+	tools.AddTool(server, registry, gate, tools.FoldersInviteLinkCreateTool(), tools.NewFoldersInviteLinkCreateHandler(client))
+	tools.AddTool(server, registry, gate, tools.FoldersInviteLinkListTool(), tools.NewFoldersInviteLinkListHandler(client))
+	tools.AddTool(server, registry, gate, tools.FoldersInviteLinkEditTool(), tools.NewFoldersInviteLinkEditHandler(client))
+	tools.AddTool(server, registry, gate, tools.FoldersInviteLinkRevokeTool(), tools.NewFoldersInviteLinkRevokeHandler(client))
+	tools.AddTool(server, registry, gate, tools.FoldersInviteCheckTool(), tools.NewFoldersInviteCheckHandler(client))
+	tools.AddTool(server, registry, gate, tools.FoldersJoinInviteTool(), tools.NewFoldersJoinInviteHandler(client))
+	tools.AddTool(server, registry, gate, tools.FoldersLeaveTool(), tools.NewFoldersLeaveHandler(client))
 
 	// Bots: keyboards, polls, bot info.
 	tools.AddTool(server, registry, gate, tools.MessagesGetButtonsTool(), tools.NewMessagesGetButtonsHandler(client))

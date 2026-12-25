@@ -120,7 +120,7 @@ func ValidateMarkdown(text string) error {
 // parseMarkdown runs the pipeline ParseMarkdown documents and stops short
 // of converting the entities.
 func parseMarkdown(text string) (string, []rawEntity) {
-	text = sanitizePlaceholders(text)
+	text = strings.ReplaceAll(sanitizePlaceholders(text), "\r\n", "\n")
 
 	plain, blocks := extractCodeBlocks(text)
 	plain, blocks = extractIndentedCodeBlocks(plain, blocks)

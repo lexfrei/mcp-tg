@@ -182,6 +182,23 @@ func TestParseMarkdown_FenceClosesOnARunAtLeastAsLong(t *testing.T) {
 	}
 }
 
+func TestParseMarkdown_WindowsLineEndingsReadAsLineFeeds(t *testing.T) {
+	for _, source := range []string{
+		"```go\nx\n\ny\n```", "    a\n    b\n\n~~~\nc\n~~~", "> a\n>\n> ```\n> x\n> ```\nb", "- a\n  ```\n  x\n  ```\n**b\nc** d",
+	} {
+		wantPlain, want := ParseMarkdown(source)
+
+		plain, entities := ParseMarkdown(strings.ReplaceAll(source, "\n", "\r\n"))
+		if plain != wantPlain {
+			t.Errorf("%q with CRLF: plain = %q, want %q", source, plain, wantPlain)
+		}
+
+		if got := describeEntities(t, plain, entities); !slices.Equal(got, describeEntities(t, wantPlain, want)) {
+			t.Errorf("%q with CRLF: entities = %q", source, got)
+		}
+	}
+}
+
 func TestParseMarkdown_MarkupAroundNothingStaysAsWritten(t *testing.T) {
 	for _, text := range []string{
 		"a ** b", "2 ** 3", "****", "a **** b", "a __ b", "____", "a || b", "||||", "~~", "a `` b", "``code``",

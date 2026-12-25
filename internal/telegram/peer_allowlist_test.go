@@ -521,6 +521,11 @@ func TestPeerAllowlist_RefusesAccountWideOperations(t *testing.T) {
 	_, searchErr := list.SearchGlobal(ctx, "x", &SearchGlobalOpts{})
 	_, foldersErr := list.GetFolders(ctx)
 	_, createErr := list.CreateFolder(ctx, "x", nil)
+	_, createLinkErr := list.CreateFolderLink(ctx, 1, "", nil)
+	_, listLinksErr := list.ListFolderLinks(ctx, 1)
+	_, editLinkErr := list.EditFolderLink(ctx, 1, "abc", nil, nil)
+	_, checkLinkErr := list.CheckFolderLink(ctx, "abc")
+	_, joinLinkErr := list.JoinFolderLink(ctx, "abc", nil)
 	_, draftsErr := list.GetAllDrafts(ctx)
 	_, checkErr := list.CheckInvite(ctx, "https://t.me/+abc")
 	_, joinErr := list.JoinByInvite(ctx, "https://t.me/+abc")
@@ -530,21 +535,28 @@ func TestPeerAllowlist_RefusesAccountWideOperations(t *testing.T) {
 	_, privacyErr := list.GetPrivacy(ctx, "phone")
 
 	for name, err := range map[string]error{
-		"SearchGlobal":   searchErr,
-		"ClearAllDrafts": list.ClearAllDrafts(ctx),
-		"GetAllDrafts":   draftsErr,
-		"GetFolders":     foldersErr,
-		"CreateFolder":   createErr,
-		"EditFolder":     list.EditFolder(ctx, 1, "x", nil),
-		"DeleteFolder":   list.DeleteFolder(ctx, 1),
-		"ReorderFolders": list.ReorderFolders(ctx, []int{1, 2}),
-		"CheckInvite":    checkErr,
-		"JoinByInvite":   joinErr,
-		"CreateChat":     createChatErr,
-		"CreateChannel":  createChannelErr,
-		"ImportContacts": importErr,
-		"GetPrivacy":     privacyErr,
-		"SetPrivacy":     list.SetPrivacy(ctx, &PrivacyUpdate{Key: "phone", Value: "nobody"}),
+		"SearchGlobal":     searchErr,
+		"ClearAllDrafts":   list.ClearAllDrafts(ctx),
+		"GetAllDrafts":     draftsErr,
+		"GetFolders":       foldersErr,
+		"CreateFolder":     createErr,
+		"EditFolder":       list.EditFolder(ctx, 1, "x", nil),
+		"DeleteFolder":     list.DeleteFolder(ctx, 1),
+		"ReorderFolders":   list.ReorderFolders(ctx, []int{1, 2}),
+		"CreateFolderLink": createLinkErr,
+		"ListFolderLinks":  listLinksErr,
+		"EditFolderLink":   editLinkErr,
+		"RevokeFolderLink": list.RevokeFolderLink(ctx, 1, "abc"),
+		"CheckFolderLink":  checkLinkErr,
+		"JoinFolderLink":   joinLinkErr,
+		"LeaveFolder":      list.LeaveFolder(ctx, 1, nil),
+		"CheckInvite":      checkErr,
+		"JoinByInvite":     joinErr,
+		"CreateChat":       createChatErr,
+		"CreateChannel":    createChannelErr,
+		"ImportContacts":   importErr,
+		"GetPrivacy":       privacyErr,
+		"SetPrivacy":       list.SetPrivacy(ctx, &PrivacyUpdate{Key: "phone", Value: "nobody"}),
 	} {
 		if !errors.Is(err, ErrAccountWideDisabled) {
 			t.Errorf("%s = %v, want ErrAccountWideDisabled", name, err)

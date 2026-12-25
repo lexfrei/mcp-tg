@@ -2,8 +2,11 @@ package tools
 
 import (
 	"context"
+	"fmt"
+	"strconv"
 	"time"
 
+	"github.com/cockroachdb/errors"
 	"github.com/lexfrei/mcp-tg/v2/internal/telegram"
 )
 
@@ -143,6 +146,13 @@ type mockClient struct {
 	lastImported      []telegram.PhoneContact
 	lastSearchLimit   int
 	lastFolderOrder   []int
+	// folderLinks answers the folder-link calls; every write is appended to
+	// folderLinkWrites.
+	folderLinks      []telegram.FolderLink
+	folderInvites    []*telegram.FolderInvite
+	joinedFolderID   int
+	folderLinkWrites []string
+	folderLinkPeers  []telegram.InputPeer
 
 	// Bot keyboards and polls.
 	buttons      []telegram.MessageButton
@@ -1031,6 +1041,66 @@ func (m *mockClient) SetChatUsername(_ context.Context, peer telegram.InputPeer,
 func (m *mockClient) DeleteForumTopic(_ context.Context, peer telegram.InputPeer, topicID int) error {
 	m.lastPeer = peer
 	m.deletedTopic = topicID
+
+	return m.err
+}
+
+func (m *mockClient) CreateFolderLink(
+	_ context.Context, folderID int, title string, peers []telegram.InputPeer,
+) (*telegram.FolderLink, error) {
+	m.folderLinkWrites = append(m.folderLinkWrites, fmt.Sprintf("create %d %q", folderID, title))
+	m.folderLinkPeers = peers
+
+	return &telegram.FolderLink{Link: "https://t.me/addlist/abc", Title: title, Peers: peers}, m.err
+}
+
+func (m *mockClient) ListFolderLinks(context.Context, int) ([]telegram.FolderLink, error) {
+	return m.folderLinks, m.err
+}
+
+func (m *mockClient) EditFolderLink(
+	_ context.Context, folderID int, link string, title *string, peers []telegram.InputPeer,
+) (*telegram.FolderLink, error) {
+	name := "kept"
+	if title != nil {
+		name = strconv.Quote(*title)
+	}
+
+	m.folderLinkWrites = append(m.folderLinkWrites, fmt.Sprintf("edit %d %s %s", folderID, link, name))
+	m.folderLinkPeers = peers
+
+	return &telegram.FolderLink{Link: "https://t.me/addlist/abc", Peers: peers}, m.err
+}
+
+func (m *mockClient) RevokeFolderLink(_ context.Context, folderID int, link string) error {
+	m.folderLinkWrites = append(m.folderLinkWrites, fmt.Sprintf("revoke %d %s", folderID, link))
+
+	return m.err
+}
+
+// CheckFolderLink answers with folderInvites in turn; once they run out it
+// fails.
+func (m *mockClient) CheckFolderLink(context.Context, string) (*telegram.FolderInvite, error) {
+	if len(m.folderInvites) == 0 {
+		return nil, errors.New("no invite scripted")
+	}
+
+	invite := m.folderInvites[0]
+	m.folderInvites = m.folderInvites[1:]
+
+	return invite, m.err
+}
+
+func (m *mockClient) JoinFolderLink(_ context.Context, link string, peers []telegram.InputPeer) (int, error) {
+	m.folderLinkWrites = append(m.folderLinkWrites, "join "+link)
+	m.folderLinkPeers = peers
+
+	return m.joinedFolderID, m.err
+}
+
+func (m *mockClient) LeaveFolder(_ context.Context, folderID int, leave []telegram.InputPeer) error {
+	m.folderLinkWrites = append(m.folderLinkWrites, fmt.Sprintf("leave %d", folderID))
+	m.folderLinkPeers = leave
 
 	return m.err
 }

@@ -176,6 +176,8 @@ func TestConnectionLoss_DoesNotResendCreatingRequests(t *testing.T) {
 		"invite link":        &tg.MessagesExportChatInviteRequest{Peer: &tg.InputPeerChannel{ChannelID: 1, AccessHash: 1}},
 		"button press":       &tg.MessagesGetBotCallbackAnswerRequest{Peer: &tg.InputPeerUser{UserID: 1, AccessHash: 1}},
 		"supergroup upgrade": &tg.MessagesMigrateChatRequest{ChatID: 1},
+		"folder link":        &tg.ChatlistsExportChatlistInviteRequest{Peers: []tg.InputPeerClass{&tg.InputPeerSelf{}}},
+		"folder join":        &tg.ChatlistsJoinChatlistInviteRequest{Slug: "example"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			var buf bytes.Buffer

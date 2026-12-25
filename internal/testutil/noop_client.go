@@ -451,3 +451,29 @@ func (NoopClient) SetChatUsername(_ context.Context, _ telegram.InputPeer, _ str
 func (NoopClient) DeleteForumTopic(_ context.Context, _ telegram.InputPeer, _ int) error {
 	return nil
 }
+
+func (NoopClient) CreateFolderLink(_ context.Context, _ int, _ string, _ []telegram.InputPeer) (*telegram.FolderLink, error) {
+	return &telegram.FolderLink{}, nil
+}
+
+func (NoopClient) ListFolderLinks(_ context.Context, _ int) ([]telegram.FolderLink, error) {
+	return nil, nil
+}
+
+func (NoopClient) EditFolderLink(
+	_ context.Context, _ int, _ string, _ *string, _ []telegram.InputPeer,
+) (*telegram.FolderLink, error) {
+	return &telegram.FolderLink{}, nil
+}
+
+func (NoopClient) RevokeFolderLink(_ context.Context, _ int, _ string) error { return nil }
+
+func (NoopClient) CheckFolderLink(_ context.Context, _ string) (*telegram.FolderInvite, error) {
+	return &telegram.FolderInvite{}, nil
+}
+
+func (NoopClient) JoinFolderLink(_ context.Context, _ string, _ []telegram.InputPeer) (int, error) {
+	return 0, nil
+}
+
+func (NoopClient) LeaveFolder(_ context.Context, _ int, _ []telegram.InputPeer) error { return nil }

@@ -26,6 +26,9 @@ const (
 	ServiceGroupCallEnded        = "group_call_ended"
 	ServiceAutoDeleteChanged     = "auto_delete_changed"
 	ServiceGift                  = "gift"
+	ServiceGiftOffer             = "gift_offer"
+	ServiceGiftOfferDeclined     = "gift_offer_declined"
+	ServiceGiftOnchainOffer      = "gift_onchain_offer"
 	ServiceGiveawayStarted       = "giveaway_started"
 	ServiceGiveawayEnded         = "giveaway_ended"
 	ServiceGiveawayPrize         = "giveaway_prize"
@@ -62,6 +65,9 @@ func ServiceActions() []string {
 		ServiceGroupCallEnded,
 		ServiceAutoDeleteChanged,
 		ServiceGift,
+		ServiceGiftOffer,
+		ServiceGiftOfferDeclined,
+		ServiceGiftOnchainOffer,
 		ServiceGiveawayStarted,
 		ServiceGiveawayEnded,
 		ServiceGiveawayPrize,
@@ -118,6 +124,8 @@ type ServiceAction struct {
 	DirectMessages bool   `json:"directMessages,omitempty"`
 	Theme          string `json:"theme,omitempty"`
 	ForBoth        bool   `json:"forBoth,omitempty"`
+	State          string `json:"state,omitempty"`     // one of ServiceOfferStates; empty for an offer marked neither accepted nor declined
+	ExpiresAt      int    `json:"expiresAt,omitempty"` // Unix time
 
 	RawType string `json:"rawType,omitempty"` // TL constructor behind ServiceOther
 }

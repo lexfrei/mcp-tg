@@ -182,6 +182,45 @@ func TestConvertServiceMessage_CollectibleOrigins(t *testing.T) {
 	})
 }
 
+func TestConvertServiceMessage_CollectibleOffers(t *testing.T) {
+	stars, ton := &tg.StarsAmount{Amount: 700}, &tg.StarsTonAmount{Amount: 9007199254740993}
+	offer := func(action, state string) ServiceAction {
+		return ServiceAction{Action: action, Gift: GiftCollectible, Title: "Plush Pepe", Number: 12, State: state}
+	}
+	unanswered := withPrice(offer(ServiceGiftOffer, ""), 700)
+	unanswered.ExpiresAt = 1700000000
+
+	checkServiceCases(t, map[string]serviceCase{
+		"unanswered": {
+			action: &tg.MessageActionStarGiftPurchaseOffer{Gift: collectible(), Price: stars, ExpiresAt: 1700000000},
+			want:   unanswered,
+		},
+		"accepted": {
+			action: &tg.MessageActionStarGiftPurchaseOffer{Gift: collectible(), Price: ton, Accepted: true},
+			want:   withCrypto(offer(ServiceGiftOffer, OfferAccepted), "9007199254740993"),
+		},
+		"declined": {
+			action: &tg.MessageActionStarGiftPurchaseOffer{Gift: collectible(), Price: stars, Declined: true},
+			want:   withPrice(offer(ServiceGiftOffer, OfferDeclined), 700),
+		},
+		"notice that it was declined": {
+			action: &tg.MessageActionStarGiftPurchaseOfferDeclined{Gift: collectible(), Price: stars},
+			want:   withPrice(offer(ServiceGiftOfferDeclined, OfferDeclined), 700),
+		},
+		"notice that it expired": {
+			action: &tg.MessageActionStarGiftPurchaseOfferDeclined{Gift: collectible(), Price: ton, Expired: true},
+			want:   withCrypto(offer(ServiceGiftOfferDeclined, OfferExpired), "9007199254740993"),
+		},
+		"on the blockchain names the gift only": {
+			action: &tg.MessageActionStarGiftOnchainOffer{
+				Gift: collectible(), Accepted: true, Buyer: true, OfferID: 1, Amount: 2, FeeBps: 3, ExpiresAt: 4,
+				OfferAddress: "address", BuyerRefund: 5, Fine: 6,
+			},
+			want: offer(ServiceGiftOnchainOffer, ""),
+		},
+	})
+}
+
 func TestConvertServiceMessage_Giveaways(t *testing.T) {
 	checkServiceCases(t, map[string]serviceCase{
 		"premium started": {
@@ -287,6 +326,9 @@ func giftFamilyActions() []tg.MessageActionClass {
 		&tg.MessageActionGiftCode{ViaGiveaway: true},
 		&tg.MessageActionStarGift{Gift: regular()},
 		&tg.MessageActionStarGiftUnique{Gift: collectible()},
+		&tg.MessageActionStarGiftPurchaseOffer{Gift: collectible()},
+		&tg.MessageActionStarGiftPurchaseOfferDeclined{Gift: collectible()},
+		&tg.MessageActionStarGiftOnchainOffer{Gift: collectible()},
 		&tg.MessageActionGiveawayLaunch{},
 		&tg.MessageActionGiveawayResults{},
 		&tg.MessageActionPrizeStars{},
@@ -339,6 +381,7 @@ func TestConvertServiceMessage_SurfacesNoOtherSourceText(t *testing.T) {
 	secrets := map[string]bool{
 		".Slug": false, ".Payload": false, ".Info.Phone": false, ".Charge.ID": false, ".Charge.ProviderChargeID": false,
 		".TransactionID": false, ".InvoiceSlug": false, ".PrepaidUpgradeHash": false,
+		".OfferAddress": false,
 	}
 
 	for _, action := range giftFamilyActions() {
@@ -378,9 +421,6 @@ func TestConvertServiceMessage_SurfacesNoOtherSourceText(t *testing.T) {
 
 func TestConvertServiceMessage_UnmappedMoneyActionsKeepTheirRawType(t *testing.T) {
 	for _, action := range []tg.MessageActionClass{
-		&tg.MessageActionStarGiftPurchaseOffer{},
-		&tg.MessageActionStarGiftPurchaseOfferDeclined{},
-		&tg.MessageActionStarGiftOnchainOffer{},
 		&tg.MessageActionSuggestedPostApproval{},
 		&tg.MessageActionSuggestedPostSuccess{},
 		&tg.MessageActionSuggestedPostRefund{},

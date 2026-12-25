@@ -29,6 +29,18 @@ const (
 	GiftOriginUpgrade        = "upgrade"
 )
 
+// What became of an offer to buy a collectible, in ServiceAction.State.
+const (
+	OfferAccepted = "accepted"
+	OfferDeclined = "declined"
+	OfferExpired  = "expired"
+)
+
+// ServiceOfferStates returns every value ServiceAction.State can carry.
+func ServiceOfferStates() []string {
+	return []string{OfferAccepted, OfferDeclined, OfferExpired}
+}
+
 // ServiceGiftKinds returns every value ServiceAction.Gift can carry.
 func ServiceGiftKinds() []string {
 	return []string{GiftPremium, GiftPremiumCode, GiftStars, GiftTon, GiftStarGift, GiftCollectible}
@@ -48,7 +60,9 @@ const (
 )
 
 func giftFamilyAction(action tg.MessageActionClass) *ServiceAction {
-	return cmp.Or(giftAction(action), giveawayAction(action), paymentAction(action), appearanceAction(action))
+	return cmp.Or(
+		giftAction(action), offerAction(action), giveawayAction(action), paymentAction(action), appearanceAction(action),
+	)
 }
 
 func giftAction(action tg.MessageActionClass) *ServiceAction {
@@ -148,13 +162,7 @@ func collectibleGiftAction(raw *tg.MessageActionStarGiftUnique) *ServiceAction {
 		Users: firstPeer(raw.Peer), Message: raw.Message.Text, Refunded: raw.Refunded,
 	}
 	gift.setGift(raw.Gift)
-
-	switch paid := raw.ResaleAmount.(type) {
-	case *tg.StarsAmount:
-		gift.setPrice(paid.Amount, currencyStars)
-	case *tg.StarsTonAmount:
-		gift.setCrypto(paid.Amount, currencyTon)
-	}
+	gift.setStarsAmount(raw.ResaleAmount)
 
 	return gift
 }
@@ -179,6 +187,39 @@ func collectibleOrigin(raw *tg.MessageActionStarGiftUnique) string {
 	default:
 		return GiftOriginTransfer
 	}
+}
+
+func offerAction(action tg.MessageActionClass) *ServiceAction {
+	var offer *ServiceAction
+
+	switch typed := action.(type) {
+	case *tg.MessageActionStarGiftPurchaseOffer:
+		offer = &ServiceAction{Action: ServiceGiftOffer, ExpiresAt: typed.ExpiresAt}
+		offer.setGift(typed.Gift)
+		offer.setStarsAmount(typed.Price)
+
+		switch {
+		case typed.Accepted:
+			offer.State = OfferAccepted
+		case typed.Declined:
+			offer.State = OfferDeclined
+		}
+	case *tg.MessageActionStarGiftPurchaseOfferDeclined:
+		offer = &ServiceAction{Action: ServiceGiftOfferDeclined, State: OfferDeclined}
+		offer.setGift(typed.Gift)
+		offer.setStarsAmount(typed.Price)
+
+		if typed.Expired {
+			offer.State = OfferExpired
+		}
+	case *tg.MessageActionStarGiftOnchainOffer:
+		// Telegram's API reference describes no field of this one, so the amount,
+		// whose unit is not in the message, and the state flags are left out.
+		offer = &ServiceAction{Action: ServiceGiftOnchainOffer}
+		offer.setGift(typed.Gift)
+	}
+
+	return offer
 }
 
 func giveawayAction(action tg.MessageActionClass) *ServiceAction {
@@ -267,6 +308,15 @@ func (a *ServiceAction) setGift(gift tg.StarGiftClass) {
 func (a *ServiceAction) setPrice(amount int64, currency string) {
 	if amount != 0 {
 		a.Amount, a.Currency = amount, currency
+	}
+}
+
+func (a *ServiceAction) setStarsAmount(raw tg.StarsAmountClass) {
+	switch typed := raw.(type) {
+	case *tg.StarsAmount:
+		a.setPrice(typed.Amount, currencyStars)
+	case *tg.StarsTonAmount:
+		a.setCrypto(typed.Amount, currencyTon)
 	}
 }
 

@@ -1812,14 +1812,15 @@ func TestDocsServiceMessages_MatchTheCode(t *testing.T) {
 	}
 }
 
-// TestDocsGiftValues_MatchTheCode pins the documented gift kinds and origins
-// against what a service message can carry.
+// TestDocsGiftValues_MatchTheCode pins the documented gift kinds, gift origins
+// and offer states against what a service message can carry.
 func TestDocsGiftValues_MatchTheCode(t *testing.T) {
 	body := readDocsPage(t, docsMessagesPage)
 
 	for label, want := range map[string][]string{
 		"Gift kinds":   telegram.ServiceGiftKinds(),
 		"Gift origins": telegram.ServiceGiftOrigins(),
+		"Offer states": telegram.ServiceOfferStates(),
 	} {
 		match := regexp.MustCompile(`(?m)^` + label + `: ([^.]+)\.`).FindStringSubmatch(body)
 		if match == nil {

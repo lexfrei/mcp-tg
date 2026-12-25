@@ -23,7 +23,8 @@ func giftFamily(action string) bool {
 	switch action {
 	case telegram.ServiceGift, telegram.ServiceGiveawayStarted, telegram.ServiceGiveawayEnded,
 		telegram.ServiceGiveawayPrize, telegram.ServicePaymentSent, telegram.ServicePaymentRefunded,
-		telegram.ServiceMessagePriceChanged, telegram.ServiceThemeChanged, telegram.ServiceWallpaperChanged:
+		telegram.ServiceMessagePriceChanged, telegram.ServiceThemeChanged, telegram.ServiceWallpaperChanged,
+		telegram.ServiceGiftOffer, telegram.ServiceGiftOfferDeclined, telegram.ServiceGiftOnchainOffer:
 		return true
 	default:
 		return false
@@ -62,6 +63,7 @@ func giftFamilyText(phrase string, action *telegram.ServiceAction) string {
 
 	details := append(giftDetails(action), priceDetails(action)...)
 	details = append(details, settingDetails(action)...)
+	details = append(details, offerDetails(action)...)
 
 	// The giver's words come last, so they cannot pass for a detail after them.
 	if action.Message != "" {
@@ -113,7 +115,11 @@ func priceDetails(action *telegram.ServiceAction) []string {
 	var details []string
 
 	prefix := ""
-	if action.Gift != "" {
+
+	switch {
+	case action.Action == telegram.ServiceGiftOffer || action.Action == telegram.ServiceGiftOfferDeclined:
+		prefix = "offered "
+	case action.Gift != "":
 		prefix = "paid "
 	}
 
@@ -162,6 +168,19 @@ func settingDetails(action *telegram.ServiceAction) []string {
 
 	if action.ForBoth {
 		details = append(details, "for both sides")
+	}
+
+	return details
+}
+
+func offerDetails(action *telegram.ServiceAction) []string {
+	var details []string
+
+	switch {
+	case action.State != "":
+		details = append(details, action.State)
+	case action.ExpiresAt != 0:
+		details = append(details, "expires "+formatTimestamp(action.ExpiresAt))
 	}
 
 	return details

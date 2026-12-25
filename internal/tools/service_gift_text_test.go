@@ -47,6 +47,32 @@ func TestServiceText_GiftsAndGiveaways(t *testing.T) {
 	}
 }
 
+func TestServiceText_CollectibleOffers(t *testing.T) {
+	offer := telegram.ServiceAction{
+		Action: telegram.ServiceGiftOffer, Gift: telegram.GiftCollectible, Title: "Plush Pepe", Number: 12,
+		Amount: 700, Currency: "XTR", ExpiresAt: 1000,
+	}
+	ended := telegram.ServiceAction{
+		Action: telegram.ServiceGiftOfferDeclined, Gift: telegram.GiftCollectible, Title: "Plush Pepe", Number: 12,
+		CryptoAmount: "5", CryptoCurrency: "TON", State: telegram.OfferExpired,
+	}
+	accepted := offer
+	accepted.State = telegram.OfferAccepted
+
+	for want, action := range map[string]telegram.ServiceAction{
+		`offer to buy: collectible "Plush Pepe" #12 (offered 700 Stars, expires 1970-01-01T00:16:40Z)`:      offer,
+		`offer to buy: collectible "Plush Pepe" #12 (offered 700 Stars, accepted)`:                          accepted,
+		`offer to buy ended: collectible "Plush Pepe" #12 (offered 5 in the smallest unit of TON, expired)`: ended,
+		"offer to buy on the blockchain: collectible #3": {
+			Action: telegram.ServiceGiftOnchainOffer, Gift: telegram.GiftCollectible, Number: 3,
+		},
+	} {
+		if got := serviceText(&action); got != want {
+			t.Errorf("serviceText = %q, want %q", got, want)
+		}
+	}
+}
+
 func TestServiceText_PaymentsAndAppearance(t *testing.T) {
 	bob := namedUser(8, "Bob", "bob")
 

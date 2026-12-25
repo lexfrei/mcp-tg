@@ -58,7 +58,7 @@ Over HTTP, a poll must carry the event name in the `Mcp-Name` header, as the ext
 | Code | When |
 | --- | --- |
 | `-32023` | Unknown event name |
-| `-32602` | The arguments do not match the schema, or name a chat or thread Telegram does not know |
+| `-32602` | The arguments do not match the schema, or name a chat or thread Telegram does not know, or a thread that belongs to another chat |
 | `-32024` | The account may not read the chat, or `TELEGRAM_ALLOWED_PEERS` does not list it |
 | `-32603` | Telegram failed or rate-limited the request, or an entry of `TELEGRAM_ALLOWED_PEERS` did not resolve; the message says which |
 

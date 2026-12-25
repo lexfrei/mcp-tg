@@ -26,7 +26,7 @@ This applies uniformly across:
 | `participants[]`, and `chats[]` of `tg_users_get_common_chats` | `{id, type, name, username}` | a kind label |
 | `identities[]` of `tg_chats_get_send_as`, `defaultSendAs` of `tg_groups_info` | `{id, type, name, username, peer, premiumRequired}`, `peer` being the bot-API ID as a string | a kind label |
 | `dialogs[]` of `tg_dialogs_list` and `tg_dialogs_search`, `groups[]` of `tg_groups_list` | `{peer, title, username, type}` plus the listing's counters and flags, `peer` being the bot-API ID as a string | a kind label |
-| `messages[].peerId`, `replyTo.fromPeerId`, `forward.from.peer`, `drafts[].peer`, `peer` of `tg_groups_invite_check`, and the `peer` inside a [service message](messages.md#service-messages)'s `users[]`, `inviter`, `chat` and `autoSettingFrom` | `{type, id, accessHash}` | an integer: `0` user, `1` basic group, `2` channel or supergroup |
+| `messages[].peerId`, `replyTo.fromPeerId`, `forward.from.peer`, `drafts[].peer`, `peer` of `tg_groups_invite_check`, and the `peer` inside a [service message](messages.md#service-messages)'s `users[]`, `inviter`, `chat`, `giftFrom` and `autoSettingFrom` | `{type, id, accessHash}` | an integer: `0` user, `1` basic group, `2` channel or supergroup |
 | `chats[]` of `tg_chats_search_public`, `chat` of `tg_groups_join_invite`, `supergroup` of `tg_groups_upgrade` | `{peer, title, username, about, type}`, `peer` being the object above | `"user"`, `"bot"`, `"chat"` (basic group), `"supergroup"` or `"channel"` |
 | `users[]` of member and contact listings, `admins[]` of `tg_chats_get_admins` | `{id, firstName, lastName, username}` | none |
 | `peers`, `pinnedPeers` and `excludePeers` in `folders[]` of `tg_folders_list` | arrays of bot-API IDs as strings | none |

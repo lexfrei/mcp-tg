@@ -61,10 +61,10 @@ On a change of the chat photo, `tg_media_view`, `tg_media_download` and `tg_medi
 | Field | Meaning |
 | --- | --- |
 | `action` | What happened, one of the values below |
-| `users` | Whom it was done to: the members added or removed, the first members of a new group, or other participants of a conference call |
+| `users` | Whom it was done to: the members added or removed, the first members of a new group, other participants of a conference call, the receiver of a gift when Telegram names one, or who returned a refunded payment |
 | `inviter` | Owner of the invite link somebody joined by |
-| `title` | New chat or topic title |
-| `chat` | The other side of a basic group's upgrade to a supergroup |
+| `title` | New chat or topic title, or the title of a gift or of the collectible a chat theme is based on |
+| `chat` | The other side of a basic group's upgrade to a supergroup, or the chat that a giveaway prize or a gift code boosts |
 | `closed` / `hidden` | A topic was closed or hidden (`true`), or reopened or shown again (`false`); absent when the edit did not touch it |
 | `outgoing` | This account made the call; absent otherwise |
 | `video` | It was a video call |
@@ -73,13 +73,46 @@ On a change of the chat photo, `tg_media_view`, `tg_media_download` and `tg_medi
 | `duration` | Length of a call in seconds |
 | `period` | New auto-delete timer in seconds; absent when it was turned off |
 | `autoSettingFrom` | The participant whose default timer Telegram applied, when it was not changed by hand |
+| `gift` | Kind of gift or giveaway prize, see [Gifts, giveaways and payments](#gifts-giveaways-and-payments) |
+| `origin` | How a gift came about when it was not simply given |
+| `giftFrom` | Sender of a star gift or collectible, when Telegram names one |
+| `number` | Number of a collectible within its series |
+| `stars` | Telegram Stars given or raffled; what was paid is in `amount` |
+| `days` | Length of the gifted Telegram Premium subscription |
+| `message` | The note the giver attached, in their own words |
+| `refunded` | The gift, or its upgrade to a collectible, was refunded; absent otherwise |
+| `amount` / `currency` | A price or payment as an integer in the smallest unit of the currency: `145` with `USD` is $1.45, and one unit of `XTR` is one Telegram Star |
+| `cryptoAmount` / `cryptoCurrency` | The same for a cryptocurrency, with the amount as a decimal string |
+| `recurring` | The payment belongs to a subscription; absent otherwise |
+| `count` | Giveaway winners, or refunded messages |
+| `unclaimedCount` | Giveaway prizes nobody got |
+| `unclaimed` | A prize of Telegram Stars found no winner and went back to the giveaway's creator; absent otherwise |
+| `directMessages` | The channel takes direct messages at this price; absent when it does not, and always absent in a supergroup |
+| `theme` | Emoji of the new chat theme |
+| `forBoth` | The wallpaper was set for both sides of the chat; absent otherwise |
 | `rawType` | Telegram's own name of the action, only with `other` |
 
-Actions: `chat_created`, `channel_created`, `member_joined`, `member_joined_by_link`, `member_joined_by_request`, `members_added`, `member_left`, `member_removed`, `title_changed`, `photo_changed`, `photo_removed`, `message_pinned`, `migrated_to`, `migrated_from`, `topic_created`, `topic_edited`, `phone_call`, `conference_call`, `group_call_started`, `group_call_ended`, `auto_delete_changed`, `other`. Gifts, payments, giveaways and everything else without a value of its own come as `other`, with `rawType` such as `messageActionGiftCode`.
+Actions: `chat_created`, `channel_created`, `member_joined`, `member_joined_by_link`, `member_joined_by_request`, `members_added`, `member_left`, `member_removed`, `title_changed`, `photo_changed`, `photo_removed`, `message_pinned`, `migrated_to`, `migrated_from`, `topic_created`, `topic_edited`, `phone_call`, `conference_call`, `group_call_started`, `group_call_ended`, `auto_delete_changed`, `gift`, `giveaway_started`, `giveaway_ended`, `giveaway_prize`, `payment_sent`, `payment_refunded`, `message_price_changed`, `theme_changed`, `wallpaper_changed`, `other`. Everything without a value of its own comes as `other`, with `rawType` such as `messageActionBoostApply`.
 
 For `message_pinned` the object does not say which message was pinned. When Telegram names a message in the reply header, it is in [`replyTo`](#reply-metadata) as for any other message; whether it does so for pins has not been checked against a live account.
 
-`users`, `inviter`, `chat` and `autoSettingFrom` have the shape of `forward.from`: `peer`, `name`, `username`.
+`users`, `inviter`, `chat`, `giftFrom` and `autoSettingFrom` have the shape of `forward.from`: `peer`, `name`, `username`.
+
+### Gifts, giveaways and payments
+
+Gift kinds: `premium`, `premium_code`, `stars`, `ton`, `star_gift`, `collectible`. All of them come as the one action `gift`, so `tg_messages_wait` cannot wait for a single kind: wait for `gift` and check `service.gift` in the result. A prize of a giveaway is `giveaway_prize`, and `giveaway_started` and `giveaway_ended` name the kind of prize in the same field, always as `premium` or `stars`.
+
+Gift origins: `auction`, `blockchain`, `craft`, `offer`, `prepaid_upgrade`, `resale`, `transfer`, `upgrade`. A gift that was simply given has no `origin`. When Telegram marks a collectible with several of them, only one is reported. `blockchain` with a `cryptoAmount` or `amount` is a purchase on the blockchain, and without one the collectible was only linked to the profile from there.
+
+`amount` is a JSON integer and `cryptoAmount` a decimal string, because an amount of cryptocurrency in its smallest unit can be larger than many JSON parsers keep exact. For a gift, both say what was paid for it, with one exception: for `ton` the gift is `cryptoAmount` itself, and `amount` is what it is worth in an ordinary currency. The price of a star gift includes an upgrade paid for together with it. For a gift won in an auction, whether `amount` equals the winning bid has not been checked against a live account.
+
+A field whose value is zero or empty is absent. So `message_price_changed` without `amount` means messages are free when `directMessages` is `true`; without that field too, either a supergroup made its messages free or a channel turned its direct messages off, and the action does not say which. Likewise `giveaway_ended` without `count` means there were no winners, and `theme_changed` with neither `theme` nor `title` means the chat went back to the default theme.
+
+The value of a gift code is never returned, because it is what redeems the subscription. Neither are the order details, payload and transaction identifiers of a payment.
+
+When `giftFrom` is absent, Telegram did not name the giver in the gift itself. Who the sender of the message is then, for an anonymous gift or a gift to a channel, has not been checked against a live account.
+
+Offers to buy a collectible, suggested posts, boosts and wallet transfers have no action of their own and come as `other`.
 
 ## Reply Metadata
 

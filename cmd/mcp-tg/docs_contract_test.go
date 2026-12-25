@@ -1804,6 +1804,30 @@ func TestDocsServiceMessages_MatchTheCode(t *testing.T) {
 	}
 }
 
+// TestDocsGiftValues_MatchTheCode pins the documented gift kinds and origins
+// against what a service message can carry.
+func TestDocsGiftValues_MatchTheCode(t *testing.T) {
+	body := readDocsPage(t, docsMessagesPage)
+
+	for label, want := range map[string][]string{
+		"Gift kinds":   telegram.ServiceGiftKinds(),
+		"Gift origins": telegram.ServiceGiftOrigins(),
+	} {
+		match := regexp.MustCompile(`(?m)^` + label + `: ([^.]+)\.`).FindStringSubmatch(body)
+		if match == nil {
+			t.Errorf("%s no longer lists the %s", docsMessagesPage, label)
+
+			continue
+		}
+
+		slices.Sort(want)
+
+		if documented := backtickedValues(match[1]); !slices.Equal(documented, want) {
+			t.Errorf("%s documents %s %v, code has %v", docsMessagesPage, label, documented, want)
+		}
+	}
+}
+
 var docsScopeValues = regexp.MustCompile(`takes ` + "`scope`" + ` \(([^)]+)\)`)
 
 // TestDocsScopeValues_MatchTheCode pins the documented global-search

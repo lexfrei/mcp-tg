@@ -164,7 +164,7 @@ func extractCodeBlocks(text string) (string, []codeBlock) {
 			break
 		}
 
-		closeIdx, lang, body := findCodeBlockEnd(text, idx, fence)
+		closeIdx, inner := findCodeBlockEnd(text, idx, fence)
 		if closeIdx == -1 {
 			// Unclosed fence: write everything up through this opener as
 			// literal and resume scanning past it. Without this, a later
@@ -176,8 +176,14 @@ func extractCodeBlocks(text string) (string, []codeBlock) {
 		}
 
 		result.WriteString(text[:idx])
+
+		if endsOnQuotedLine(result.String()) {
+			inner = stripBlockQuotePrefixes(inner)
+		}
+
 		result.WriteRune(preHolder)
 
+		lang, body := splitCodeBlock(inner)
 		blocks = append(blocks, codeBlock{body: body, lang: lang})
 
 		text = text[closeIdx:]
@@ -344,23 +350,45 @@ const (
 )
 
 // findCodeBlockEnd locates the closing fence matching the supplied opener
-// and extracts language and body.
+// and returns the position after it and what stands between the two.
 //
 //nolint:gocritic // unnamedResult conflicts with nonamedreturns linter.
 func findCodeBlockEnd(
 	text string, idx int, fence string,
-) (int, string, string) {
+) (int, string) {
 	after := text[idx+fenceLen:]
 	closePos := strings.Index(after, fence)
 
 	if closePos == -1 {
-		return -1, "", ""
+		return -1, ""
 	}
 
-	inner := after[:closePos]
-	lang, body := splitCodeBlock(inner)
+	return idx + fenceLen + closePos + fenceLen, after[:closePos]
+}
 
-	return idx + fenceLen + closePos + fenceLen, lang, body
+// endsOnQuotedLine reports whether the last line of text is a quoted one.
+func endsOnQuotedLine(text string) bool {
+	return strings.HasPrefix(text[strings.LastIndexByte(text, '\n')+1:], ">")
+}
+
+// stripBlockQuotePrefixes removes the quote prefixes from what stands
+// between the fences of a block opened inside a quote. The first line that
+// has none ends the quote, as in CommonMark §5.1, so a ">" further down is
+// code, unless it is all that precedes the closing fence on its line.
+func stripBlockQuotePrefixes(inner string) string {
+	lines := strings.Split(inner, "\n")
+	parsed := parseQuoteLines(lines[1:])
+	inQuote := true
+
+	for idx, line := range parsed {
+		inQuote = inQuote && line.isQuote
+
+		if inQuote || (idx == len(parsed)-1 && line.text == "") {
+			lines[idx+1] = line.text
+		}
+	}
+
+	return strings.Join(lines, "\n")
 }
 
 // splitCodeBlock separates language hint from code body.

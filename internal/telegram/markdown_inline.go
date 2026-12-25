@@ -158,8 +158,9 @@ const notInAutolink = " \t\n<>"
 // email address; we additionally accept the common `mailto:` prefix
 // without insisting on `://`. The check is intentionally loose — the
 // stricter validation happens client-side when the user clicks the link.
+// No URL holds a code block.
 func looksLikeAutolinkURL(content string) bool {
-	if content == "" {
+	if content == "" || strings.ContainsRune(content, preHolder) {
 		return false
 	}
 
@@ -206,8 +207,8 @@ func parseBracketLink(text string, open int) (bracketLink, bool) {
 		case '[':
 			images = append(images, bang == pos-1)
 		case ']':
-			target, hasTarget := linkTarget(text, pos+1)
-			end := pos + 1 + len("(") + len(target) + len(")")
+			target, end := linkTarget(text, pos+1)
+			hasTarget := end != -1
 
 			if len(images) == 0 {
 				return bracketLink{text: text[open+1 : pos], target: target, end: end, holdsEmoji: holdsEmoji}, hasTarget
@@ -238,16 +239,66 @@ func isCustomEmojiTarget(image bool, target string) bool {
 	return image && strings.HasPrefix(target, customEmojiURLPrefix)
 }
 
-// linkTarget returns what stands between "(" at pos and the next ")".
-func linkTarget(text string, pos int) (string, bool) {
+// linkTarget reads the "(target)" at pos and returns the target and the
+// position after its closing parenthesis, or -1. A parenthesis may be
+// escaped, as in CommonMark §2.4; a backslash before anything else stays.
+//
+//nolint:gocritic // unnamedResult conflicts with nonamedreturns linter.
+func linkTarget(text string, pos int) (string, int) {
 	rest, opened := strings.CutPrefix(text[pos:], "(")
 	if !opened {
-		return "", false
+		return "", -1
 	}
 
-	target, _, closed := strings.Cut(rest, ")")
+	length := closingParen(rest)
+	if length == -1 {
+		return "", -1
+	}
 
-	return target, closed
+	target := strings.ReplaceAll(rest[:length], `\(`, "(")
+
+	// A backslash before the closing parenthesis itself is not in target.
+	return strings.ReplaceAll(target, `\)`, ")"), pos + len("(") + length + len(")")
+}
+
+// closingParen returns the position of the ")" that ends the link target
+// text begins with, or -1.
+//
+// Parentheses inside a target have to balance, as in CommonMark §6.3.
+// Where they do not, CommonMark sees no link; here the first ")" ends the
+// target, because `[a](https://example.com/x_(y)` has one obvious reading.
+// Escaped ones count too: skipping them would let `[a](C:\dir\), (b)`
+// run on into the prose.
+func closingParen(text string) int {
+	first, depth := -1, 0
+
+	for idx := range len(text) {
+		switch {
+		case text[idx] == ')' && depth == 0:
+			return idx
+		case text[idx] == ')':
+			depth--
+
+			if first == -1 {
+				first = idx
+			}
+		case first != -1 && leavesTarget(text[idx:]):
+			return first
+		case text[idx] == '(':
+			depth++
+		}
+	}
+
+	return first
+}
+
+// leavesTarget reports whether rest, which follows a possible end of a
+// link target, starts with something that belongs to the text after it.
+// Stopping at the next target also keeps the search linear over a run of
+// custom emoji, whose targets are all read again for every open bracket.
+func leavesTarget(rest string) bool {
+	return strings.IndexByte(" \t\n", rest[0]) != -1 ||
+		strings.HasPrefix(rest, "](") || strings.HasPrefix(rest, string(preHolder))
 }
 
 // skipVerbatim returns the position after the escape, code span or
@@ -310,6 +361,12 @@ func tryLink(
 		return true, link.end
 	}
 
+	// The placeholder must stay in the text, or substituteCodeBlocks gives
+	// every later block the body of the one before it.
+	if strings.ContainsRune(link.target, preHolder) {
+		return false, pos
+	}
+
 	result.WriteString(link.text)
 	*entities = append(*entities, rawEntity{
 		start: start, length: utf16Len(link.text),
@@ -370,12 +427,18 @@ func tryCustomEmoji(
 		return false, pos
 	}
 
+	start := utf16Len(result.String())
+
+	if strings.ContainsRune(documentID, preHolder) {
+		*entities = append(*entities, rawEntity{start: start, kind: kindCustomEmojiBadID, extra: documentID})
+
+		return false, pos
+	}
+
 	alt := link.text
 	if alt == "" {
 		alt = defaultCustomEmojiAlt
 	}
-
-	start := utf16Len(result.String())
 
 	result.WriteString(alt)
 	*entities = append(*entities, rawEntity{

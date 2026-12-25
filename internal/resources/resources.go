@@ -57,7 +57,7 @@ func chatMessagesTemplate() *mcp.ResourceTemplate {
 	return &mcp.ResourceTemplate{
 		URITemplate: "tg://chat/{peer}/messages",
 		Name:        "chat_messages",
-		Description: "Recent messages from a Telegram chat",
+		Description: "Recent messages from a Telegram chat, service messages such as joins and pins included",
 		MIMEType:    mimeText,
 	}
 }
@@ -144,7 +144,9 @@ func chatMessagesHandler(client telegram.Client) mcp.ResourceHandler {
 			return nil, errors.Wrap(err, "resolving peer")
 		}
 
-		msgs, _, _, err := client.GetHistory(ctx, peer, telegram.HistoryOpts{Limit: defaultMessageLimit})
+		msgs, _, _, err := client.GetHistory(ctx, peer, telegram.HistoryOpts{
+			Limit: defaultMessageLimit, IncludeService: true,
+		})
 		if err != nil {
 			return nil, errors.Wrap(err, "getting messages")
 		}

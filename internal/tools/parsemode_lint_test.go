@@ -164,9 +164,12 @@ func assertTextToolsRefuse(t *testing.T, bad string, want error) {
 	_, _, albumErr := NewMediaSendAlbumHandler(&mockClient{}, nil)(ctx, emptyToolRequest(), MediaSendAlbumParams{
 		Peer: "@chat", Paths: []string{"/tmp/a"}, Caption: &bad, ParseMode: "commonmark",
 	})
+	_, _, draftErr := NewDraftsSetHandler(&mockClient{})(ctx, nil, DraftsSetParams{
+		Peer: "@chat", Text: bad, ParseMode: "commonmark",
+	})
 
 	for tool, err := range map[string]error{
-		"tg_messages_send": sendErr, "tg_messages_edit": editErr,
+		"tg_drafts_set": draftErr, "tg_messages_send": sendErr, "tg_messages_edit": editErr,
 		"tg_messages_send_file": fileErr, "tg_media_send_album": albumErr,
 	} {
 		if !errors.Is(err, want) {

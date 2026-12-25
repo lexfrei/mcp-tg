@@ -887,12 +887,12 @@ func (w *Wrapper) EditMessage(
 
 	result, err := w.api.MessagesEditMessage(ctx, req)
 	if tgerr.Is(err, "MESSAGE_NOT_MODIFIED") {
-		// The stored message equals the submitted one, entities included,
-		// so the edit's postcondition holds — whether the caller repeated
-		// the call or a resend below this layer landed after the first copy
-		// applied. Same contract as tools.alreadyDone, which this package
-		// cannot import.
-		return &Message{ID: msgID, Entities: ConvertEntities(req.Entities)}, nil
+		// The stored message equals the submitted one, entities included
+		// but for a custom emoji Telegram may have dropped, so the edit's
+		// postcondition holds — whether the caller repeated the call or a
+		// resend below this layer landed after the first copy applied. Same
+		// contract as tools.alreadyDone, which this package cannot import.
+		return &Message{ID: msgID, Entities: ConvertEntities(withoutCustomEmoji(req.Entities))}, nil
 	}
 
 	if err != nil {
@@ -1853,16 +1853,37 @@ func (w *Wrapper) SendSticker(
 	return messageFromUpdate(result, peer, randID, nil), nil
 }
 
-// SetDraft sets a draft message in a chat.
-func (w *Wrapper) SetDraft(ctx context.Context, peer InputPeer, text string, replyTo int) error {
-	err := w.checkInChat(ctx, peer, replyTo)
-	if err != nil {
-		return err
-	}
+// ErrEmptyDraft is returned for a draft with nothing but whitespace in it
+// once any markup is parsed.
+var ErrEmptyDraft = errors.New(
+	"the text is blank once any markup is removed: a draft needs text; saving an empty one is how a draft is cleared",
+)
 
+// SetDraft sets a draft message in a chat. Telegram answers with a bool, so
+// there is no stored entity set to return.
+func (w *Wrapper) SetDraft(ctx context.Context, peer InputPeer, text, parseMode string, replyTo int) error {
 	req := &tg.MessagesSaveDraftRequest{
 		Peer:    InputPeerToTG(peer),
 		Message: text,
+	}
+
+	if IsCommonMarkParseMode(parseMode) {
+		plainText, entities := ParseMarkdown(text)
+		req.Message = plainText
+
+		if len(entities) > 0 {
+			req.SetEntities(entities)
+		}
+	}
+
+	// Whether Telegram trims before deciding a draft is empty is not documented.
+	if strings.TrimSpace(req.Message) == "" {
+		return ErrEmptyDraft
+	}
+
+	err := w.checkInChat(ctx, peer, replyTo)
+	if err != nil {
+		return err
 	}
 
 	if replyTo > 0 {
@@ -2951,8 +2972,8 @@ func (w *Wrapper) warmSettled() (bool, error) {
 }
 
 // recordWarm stamps a completed warm or schedules the retry of a failed one.
-// Its hold is separate from warmedAt because resolveByID clears that stamp on
-// a throttled miss, which would let every second lookup repeat a scan that
+// Its hold is separate from warmedAt because resolveUserByID clears that stamp
+// on a throttled miss, which would let every second lookup repeat a scan that
 // fails each time. A capped scan waits the whole throttle window at once: the
 // next one stops at the same cap. A cancellation schedules nothing, since it
 // says nothing about the dialog list.

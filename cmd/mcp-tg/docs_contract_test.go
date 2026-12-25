@@ -1812,14 +1812,15 @@ func TestDocsServiceMessages_MatchTheCode(t *testing.T) {
 	}
 }
 
-// TestDocsGiftValues_MatchTheCode pins the documented gift kinds and origins
-// against what a service message can carry.
+// TestDocsGiftValues_MatchTheCode pins the documented gift kinds, gift origins
+// and offer states against what a service message can carry.
 func TestDocsGiftValues_MatchTheCode(t *testing.T) {
 	body := readDocsPage(t, docsMessagesPage)
 
 	for label, want := range map[string][]string{
 		"Gift kinds":   telegram.ServiceGiftKinds(),
 		"Gift origins": telegram.ServiceGiftOrigins(),
+		"Offer states": telegram.ServiceOfferStates(),
 	} {
 		match := regexp.MustCompile(`(?m)^` + label + `: ([^.]+)\.`).FindStringSubmatch(body)
 		if match == nil {
@@ -1995,6 +1996,24 @@ var docsFilterValues = regexp.MustCompile(`Values: ([^.]+)\.`)
 // of tg_messages_wait takes.
 func TestDocsWaitPage_MatchesTheCode(t *testing.T) {
 	claim := fmt.Sprintf("normally read oldest first, up to %d at a time", telegram.PageAfterLimit)
+	if !strings.Contains(readDocsPage(t, docsResourcesPage), claim) {
+		t.Errorf("%s does not state %q", docsResourcesPage, claim)
+	}
+}
+
+var waitLastLookGraceDecl = regexp.MustCompile(`(?m)^\s*waitLastLookGrace = (\d+) \* time\.Second$`)
+
+// TestDocsWaitGrace_MatchesTheCode pins how far past its timeout the page says
+// a wait may run.
+func TestDocsWaitGrace_MatchesTheCode(t *testing.T) {
+	const source = "../../internal/tools/messages_wait.go"
+
+	match := waitLastLookGraceDecl.FindStringSubmatch(readRepoFile(t, source))
+	if match == nil {
+		t.Fatalf("%s no longer declares waitLastLookGrace in seconds", source)
+	}
+
+	claim := "gets up to " + match[1] + " more seconds"
 	if !strings.Contains(readDocsPage(t, docsResourcesPage), claim) {
 		t.Errorf("%s does not state %q", docsResourcesPage, claim)
 	}
@@ -2242,9 +2261,9 @@ func TestDocsMarkdownSourceCap_MatchesTheCode(t *testing.T) {
 	}
 }
 
-// customEmojiRule returns the sentence of the messages page that rule
+// messagesPageRule returns the sentence of the messages page that rule
 // matches, failing when the page no longer states it.
-func customEmojiRule(t *testing.T, rule string) []string {
+func messagesPageRule(t *testing.T, rule string) []string {
 	t.Helper()
 
 	match := regexp.MustCompile(rule).FindStringSubmatch(readDocsPage(t, docsMessagesPage))
@@ -2256,7 +2275,7 @@ func customEmojiRule(t *testing.T, rule string) []string {
 }
 
 func TestDocsCustomEmoji_DefaultPlaceholderMatchesTheParser(t *testing.T) {
-	documented := customEmojiRule(t, "An empty placeholder, `[^`]+`, is sent as `([^`]+)`")[1]
+	documented := messagesPageRule(t, "An empty placeholder, `[^`]+`, is sent as `([^`]+)`")[1]
 
 	if sent, _ := telegram.ParseMarkdown("![](tg://emoji?id=5)"); sent != documented {
 		t.Errorf("%s says an empty placeholder is sent as %q, the parser sends %q", docsMessagesPage, documented, sent)
@@ -2264,7 +2283,7 @@ func TestDocsCustomEmoji_DefaultPlaceholderMatchesTheParser(t *testing.T) {
 }
 
 func TestDocsCustomEmoji_PlaceholderRulesMatchTheParser(t *testing.T) {
-	rule := customEmojiRule(t, "A placeholder that holds a letter, a space, ASCII text or markup is therefore rejected "+
+	rule := messagesPageRule(t, "A placeholder that holds a letter, a space, ASCII text or markup is therefore rejected "+
 		"before the request, with exceptions for the emoji that contain such characters, `([^`]+)` and keycaps such as `([^`]+)`")
 
 	for _, exception := range rule[1:] {
@@ -2283,7 +2302,7 @@ func TestDocsCustomEmoji_PlaceholderRulesMatchTheParser(t *testing.T) {
 }
 
 func TestDocsCustomEmoji_LinkExampleIsRefused(t *testing.T) {
-	example := customEmojiRule(t, "cannot be part of a link's text: `([^`]+)` is rejected before the request")[1]
+	example := messagesPageRule(t, "cannot be part of a link's text: `([^`]+)` is rejected before the request")[1]
 
 	err := telegram.ValidateMarkdown(example)
 	if !errors.Is(err, telegram.ErrCustomEmojiInLink) {
@@ -2291,25 +2310,38 @@ func TestDocsCustomEmoji_LinkExampleIsRefused(t *testing.T) {
 	}
 }
 
-func TestDocsCustomEmoji_NamesTheTextTools(t *testing.T) {
-	sentence := customEmojiRule(t, `It works wherever text is parsed: [^\n]*?\.`)[0]
-
-	documented := regexp.MustCompile("tg_[a-z_]+").FindAllString(sentence, -1)
+func TestDocsParseMode_NamesTheTextTools(t *testing.T) {
 	want := parseModeTools()
-
-	slices.Sort(documented)
 	slices.Sort(want)
 
-	if !slices.Equal(documented, want) {
-		t.Errorf("%s names %v as the tools that parse custom emoji, the tools with parseMode are %v",
-			docsMessagesPage, documented, want)
+	for _, rule := range []string{
+		`The text tools \([^)]*\) require`,
+		`It works wherever text is parsed: [^\n]*?\.`,
+	} {
+		sentence := messagesPageRule(t, rule)[0]
+
+		documented := regexp.MustCompile("tg_[a-z_]+").FindAllString(sentence, -1)
+		slices.Sort(documented)
+
+		if !slices.Equal(documented, want) {
+			t.Errorf("%s: %q names %v, the tools with parseMode are %v", docsMessagesPage, rule, documented, want)
+		}
+	}
+}
+
+// A saved draft has no server echo, so the page must not promise its count.
+func TestDocsParseMode_DraftsReportNoEntityCount(t *testing.T) {
+	messagesPageRule(t, "`tg_drafts_set` reports no `entitiesParsed`")
+
+	if raw, err := json.Marshal(tools.DraftsSetResult{}); err != nil || strings.Contains(string(raw), "entitiesParsed") {
+		t.Errorf("the tg_drafts_set result is %s (err %v), %s says it reports no entitiesParsed", raw, err, docsMessagesPage)
 	}
 }
 
 // Telegram owns the number and may change it, so the page has to name the
 // setting that carries it.
 func TestDocsCustomEmoji_NamesThePerMessageLimit(t *testing.T) {
-	customEmojiRule(t, "`message_animated_emoji_max`")
+	messagesPageRule(t, "`message_animated_emoji_max`")
 }
 
 // TestDocsMajorVersion_MatchesTheModulePath pins any promise the docs

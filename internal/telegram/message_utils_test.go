@@ -2,6 +2,7 @@ package telegram
 
 import (
 	"context"
+	"slices"
 	"testing"
 
 	"github.com/cockroachdb/errors"
@@ -16,6 +17,10 @@ func TestDraftsFromUpdates(t *testing.T) {
 				Peer: &tg.PeerUser{UserID: 5},
 				Draft: &tg.DraftMessage{
 					Message: "see you",
+					Entities: []tg.MessageEntityClass{
+						&tg.MessageEntityBold{Offset: 0, Length: 3},
+						&tg.MessageEntityTextURL{Offset: 4, Length: 3, URL: "https://example.com"},
+					},
 					Date:    100,
 					ReplyTo: &tg.InputReplyToMessage{ReplyToMsgID: 7},
 				},
@@ -45,6 +50,14 @@ func TestDraftsFromUpdates(t *testing.T) {
 	if first.Peer.ID != 5 || first.Username != "ann" || first.Text != "see you" || first.ReplyTo != 7 ||
 		first.HasMedia {
 		t.Errorf("first draft = %+v", first)
+	}
+
+	wantEntities := []Entity{
+		{Type: EntityTypeBold, Offset: 0, Length: 3},
+		{Type: EntityTypeTextURL, Offset: 4, Length: 3, URL: "https://example.com"},
+	}
+	if !slices.Equal(first.Entities, wantEntities) {
+		t.Errorf("first draft entities = %+v, want %+v", first.Entities, wantEntities)
 	}
 
 	second := drafts[1]

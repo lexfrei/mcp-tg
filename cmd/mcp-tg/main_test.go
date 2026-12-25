@@ -50,6 +50,7 @@ func TestRegisterTools(t *testing.T) {
 		"tg_messages_send_file": {"silent", "allowRawMarkdown"},
 		"tg_messages_edit":      {"allowRawMarkdown", "noWebpage"},
 		"tg_media_send_album":   {"silent", "allowRawMarkdown"},
+		"tg_drafts_set":         {"allowRawMarkdown"},
 		"tg_dialogs_pin":        {"pinned"},
 		"tg_groups_admin_set":   {"banUsers", "addAdmins"},
 		"tg_chats_create":       {"isChannel"},

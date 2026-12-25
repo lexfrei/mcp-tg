@@ -138,6 +138,7 @@ type mockClient struct {
 	unpinAllTopic int
 	unpinAllCalls int
 	drafts        []telegram.Draft
+	lastParseMode string
 	lastContact   telegram.Contact
 	// Account settings and contacts.
 	privacy           *telegram.PrivacySetting
@@ -664,8 +665,9 @@ func (m *mockClient) SendSticker(
 	return m.message, m.err
 }
 
-func (m *mockClient) SetDraft(_ context.Context, peer telegram.InputPeer, _ string, _ int) error {
+func (m *mockClient) SetDraft(_ context.Context, peer telegram.InputPeer, _, parseMode string, _ int) error {
 	m.lastPeer = peer
+	m.lastParseMode = parseMode
 
 	return m.err
 }

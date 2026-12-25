@@ -4,6 +4,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"unicode"
 	"unicode/utf8"
 )
@@ -43,18 +44,42 @@ func getInlineMarkers() []inlineMarker {
 }
 
 // extractInlineEntities parses inline Markdown markers from text.
+//
+// List markers, underscores inside words and blanks to fill in are sure to
+// stay as written only in a text that cannot hold a spoiler. In any other,
+// the marker they used to pair with could pair with one inside the spoiler
+// and leave its text readable.
 func extractInlineEntities(
 	text string, existing []rawEntity,
 ) (string, []rawEntity) {
 	entities := append([]rawEntity{}, existing...)
-	plain, ents := parseInline(text)
-	entities = append(entities, ents...)
 
-	return plain, entities
+	if mayHoldSpoiler(text) {
+		plain, ents := parseInline(text, false)
+
+		return plain, append(entities, ents...)
+	}
+
+	plain, ents := parseInline(holdBullets(text), true)
+
+	for idx := range ents {
+		ents[idx].extra = releaseBullets(ents[idx].extra)
+	}
+
+	return releaseBullets(plain), append(entities, ents...)
+}
+
+// mayHoldSpoiler reports whether text has the two markers a spoiler takes.
+// It runs after the code blocks are out, so theirs do not count; those in a
+// code span do, because what ends as one depends on the other markers.
+func mayHoldSpoiler(text string) bool {
+	return strings.Count(text, markerSpoiler) > 1
 }
 
 // parseInline processes text character by character for inline markers.
-func parseInline(text string) (string, []rawEntity) {
+// keepWords leaves the underscores inside words of any script and those of
+// a blank to fill in alone.
+func parseInline(text string, keepWords bool) (string, []rawEntity) {
 	var result strings.Builder
 
 	var entities []rawEntity
@@ -87,7 +112,7 @@ func parseInline(text string) (string, []rawEntity) {
 			continue
 		}
 
-		handled, newPos := tryMarker(text, pos, &result, &entities)
+		handled, newPos := tryMarker(text, pos, keepWords, &result, &entities)
 		if handled {
 			pos = newPos
 
@@ -499,24 +524,58 @@ func isCustomEmojiID(s string) bool {
 	return err == nil && id > 0
 }
 
-// isAlphanumeric reports whether the byte is an ASCII letter or digit.
-func isAlphanumeric(b byte) bool {
-	return (b >= 'a' && b <= 'z') ||
-		(b >= 'A' && b <= 'Z') ||
-		(b >= '0' && b <= '9')
+// inWord reports whether char is part of a word in any script. A combining
+// mark is, except for the variation selector that ends an emoji.
+func inWord(char rune) bool {
+	return unicode.In(char, unicode.L, unicode.N, unicode.Mn, unicode.Mc) && !unicode.Is(unicode.Variation_Selector, char)
 }
 
-// needsWordBoundary reports whether the marker requires word boundaries
-// (CommonMark rule: _ only triggers at word boundaries, * works anywhere).
-func needsWordBoundary(marker inlineMarker) bool {
-	return marker.open == "_"
+// isAlphanumeric reports whether the byte is an ASCII letter or digit.
+func isAlphanumeric(b byte) bool {
+	return b < utf8.RuneSelf && inWord(rune(b))
+}
+
+// opensInWord reports whether the marker at pos is an underscore that
+// opens nothing because it follows a word (CommonMark §6.2; asterisks work
+// anywhere). With keepWords the whole run of underscores counts, in any
+// script; without it, a single underscore after an ASCII letter or digit.
+func opensInWord(text string, pos int, marker inlineMarker, keepWords bool) bool {
+	if !keepWords {
+		return marker.open == markerItalicUnderline && pos > 0 && isAlphanumeric(text[pos-1])
+	}
+
+	char, _ := utf8.DecodeLastRuneInString(strings.TrimRight(text[:pos], markerItalicUnderline))
+
+	return marker.open[0] == markerItalicUnderline[0] && inWord(char)
+}
+
+// closesInWord is opensInWord for the marker that ends at end and closes
+// nothing because a word follows.
+func closesInWord(text string, end int, marker inlineMarker, keepWords bool) bool {
+	if !keepWords {
+		return marker.open == markerItalicUnderline && end < len(text) && isAlphanumeric(text[end])
+	}
+
+	char, _ := utf8.DecodeRuneInString(strings.TrimLeft(text[end:], markerItalicUnderline))
+
+	return marker.open[0] == markerItalicUnderline[0] && inWord(char)
+}
+
+// blank is the shortest run of underscores read as a blank to fill in and
+// not as markers.
+const blank = "____"
+
+// inBlank reports whether the byte at pos is part of a blank. It looks only
+// at the bytes less than len(blank) away: any blank among them covers pos.
+func inBlank(text string, pos int) bool {
+	return strings.Contains(text[max(0, pos-len(blank)+1):min(len(text), pos+len(blank))], blank)
 }
 
 // tryMarker attempts to match an inline marker at position.
 //
 //nolint:gocritic // unnamedResult conflicts with nonamedreturns linter.
 func tryMarker(
-	text string, pos int,
+	text string, pos int, keepWords bool,
 	result *strings.Builder, entities *[]rawEntity,
 ) (bool, int) {
 	for _, marker := range getInlineMarkers() {
@@ -524,12 +583,11 @@ func tryMarker(
 			continue
 		}
 
-		if needsWordBoundary(marker) &&
-			pos > 0 && isAlphanumeric(text[pos-1]) {
+		if (keepWords && inBlank(text, pos)) || opensInWord(text, pos, marker, keepWords) {
 			continue
 		}
 
-		endPos := matchMarker(text, pos, marker, result, entities)
+		endPos := matchMarker(text, pos, marker, keepWords, result, entities)
 		if endPos > pos {
 			return true, endPos
 		}
@@ -540,7 +598,7 @@ func tryMarker(
 
 // matchMarker finds closing marker and builds the entity.
 func matchMarker(
-	text string, pos int, marker inlineMarker,
+	text string, pos int, marker inlineMarker, keepWords bool,
 	result *strings.Builder, entities *[]rawEntity,
 ) int {
 	after := text[pos+len(marker.open):]
@@ -550,13 +608,13 @@ func matchMarker(
 		return pos
 	}
 
-	// Word-boundary check for closing marker: _ must not be
-	// followed by an alphanumeric character.
-	if needsWordBoundary(marker) {
-		endPos := pos + len(marker.open) + closeIdx + len(marker.close)
-		if endPos < len(text) && isAlphanumeric(text[endPos]) {
-			return pos
-		}
+	endPos := pos + len(marker.open) + closeIdx + len(marker.close)
+
+	// The two halves of "__" enclose nothing, so there is no word to keep.
+	// Before an ASCII letter or digit the first half is still refused: that lets
+	// the second one open the italic of "__a_".
+	if closesInWord(text, endPos, marker, keepWords && closeIdx > 0) {
+		return pos
 	}
 
 	// Nothing to format: usually half of a doubled marker that has no
@@ -564,20 +622,18 @@ func matchMarker(
 	if closeIdx == 0 {
 		result.WriteString(marker.open + marker.close)
 
-		return pos + len(marker.open) + len(marker.close)
+		return endPos
 	}
 
 	inner := after[:closeIdx]
 	start := utf16Len(result.String())
 
-	writeMarkerContent(inner, marker, start, result, entities)
+	writeMarkerContent(inner, marker, start, keepWords, result, entities)
 
 	length := utf16Len(result.String()) - start
 	*entities = append(*entities, rawEntity{
 		start: start, length: length, kind: marker.kind,
 	})
-
-	endPos := pos + len(marker.open) + closeIdx + len(marker.close)
 
 	// Stray-marker guard: a doubled-char marker (** __ ~~ ||) followed
 	// immediately by the same character would otherwise let the lone
@@ -601,7 +657,7 @@ func isDoubledCharMarker(marker inlineMarker) bool {
 
 // writeMarkerContent writes inner content, parsing nested markers if needed.
 func writeMarkerContent(
-	inner string, marker inlineMarker, start int,
+	inner string, marker inlineMarker, start int, keepWords bool,
 	result *strings.Builder, entities *[]rawEntity,
 ) {
 	if marker.kind == EntityTypeCode {
@@ -610,7 +666,7 @@ func writeMarkerContent(
 		return
 	}
 
-	innerPlain, innerEnts := parseInline(inner)
+	innerPlain, innerEnts := parseInline(inner, keepWords)
 
 	shiftEntities(innerEnts, start)
 	*entities = append(*entities, innerEnts...)
@@ -643,4 +699,28 @@ func shiftEntities(entities []rawEntity, offset int) {
 	for idx := range entities {
 		entities[idx].start += offset
 	}
+}
+
+// bulletHolder stands in for an asterisk that is a list marker while the
+// inline pass runs, so that no emphasis opens or closes on it. It is a
+// noncharacter like preHolder, and as wide as the asterisk in UTF-16.
+const bulletHolder = '\uFDD1'
+
+// bulletPrefix matches the list markers a line begins with, behind any
+// indentation and quote prefixes. Items can nest on one line ("- * a"), and
+// an empty one is a marker at the end of its line.
+//
+//nolint:gochecknoglobals // compiled once, not for every message.
+var bulletPrefix = sync.OnceValue(func() *regexp.Regexp {
+	return regexp.MustCompile(`(?m)^[ \t>]*(?:(?:[-+*]|\d{1,9}[.)])(?:[ \t]+|$))+`)
+})
+
+func holdBullets(text string) string {
+	return bulletPrefix().ReplaceAllStringFunc(text, func(prefix string) string {
+		return strings.ReplaceAll(prefix, markerItalicAsterisk, string(bulletHolder))
+	})
+}
+
+func releaseBullets(text string) string {
+	return strings.ReplaceAll(text, string(bulletHolder), markerItalicAsterisk)
 }

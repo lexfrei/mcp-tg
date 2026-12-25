@@ -269,6 +269,63 @@ func TestAudit_BackslashHardBreakStable(t *testing.T) {
 	}
 }
 
+// Known limitations that are sent in a form of their own. They pin what goes
+// out, not what should.
+func TestAudit_ListsAndSpoilersKnownLimitation(t *testing.T) {
+	checkMarkerCases(t, []markerCase{
+		{
+			"asterisk list with a spoiler", "* a\n* b\n* ||secret||",
+			" a\n b\n* secret",
+			[]string{"italic[ a\n]", "spoiler[secret]"},
+		},
+		{
+			"asterisk list with loose bars", "* a || b\n* || secret ||",
+			" a || b\n  secret ",
+			[]string{"italic[ a || b\n]", "spoiler[ secret ]"},
+		},
+		{
+			"dash list with loose bars", "- a || b\n- || secret ||",
+			"- a  b\n-  secret ||",
+			[]string{"spoiler[ b\n- ]"},
+		},
+		{"identifier with a spoiler", "a__b__c ||secret||", "abc secret", []string{"underline[b]", "spoiler[secret]"}},
+	})
+}
+
+func TestAudit_AsteriskPairsAcrossCodeAndItemsKnownLimitation(t *testing.T) {
+	checkMarkerCases(t, []markerCase{
+		{"into a code span", "* see *.go, not `*_test.go`", "* see .go, not `_test.go`", []string{"italic[.go, not `]"}},
+		{"into a code span, dash list", "- see *.go, not `*_test.go`", "- see .go, not `_test.go`", []string{"italic[.go, not `]"}},
+		{"into bold", "* 2*3 is **six**", "* 23 is six*", []string{"italic[3 is ]", "italic[six]"}},
+		{"into bold, dash list", "- 2*3 is **six**", "- 23 is six*", []string{"italic[3 is ]", "italic[six]"}},
+		{"into a later item", "* 5*x one\n* 5*x two", "* 5x one\n* 5x two", []string{"italic[x one\n* 5]"}},
+	})
+}
+
+func TestAudit_BlanksToFillInKnownLimitation(t *testing.T) {
+	checkMarkerCases(t, []markerCase{
+		{
+			"beside a spoiler", "name: _____ date: _____ ||x||", "name: ____ date: ____ x",
+			[]string{"italic[ date: ]", "spoiler[x]"},
+		},
+		{"three underscores", "name: ___ date: ___", "name: _ date: _", []string{"underline[_ date: ]"}},
+		{"unpaired underscore before", "_name: _____", "name: ____", []string{"italic[name: ]"}},
+	})
+}
+
+func TestAudit_UnderscoresAndWordsKnownLimitation(t *testing.T) {
+	checkMarkerCases(t, []markerCase{
+		{"underline inside an italic", "_a __b__ c_", "_a b c_", []string{"underline[b]"}},
+		{"spaced underscore after a doubled one", "x __ж _", "x __ж _", nil},
+		{"identifier inside an italic", "_a_b c_", "_a_b c_", nil},
+		{"text without spaces", "これは__たいせつ__で_ここ_です", "これは__たいせつ__で_ここ_です", nil},
+		{
+			"asterisks in text without spaces", "これは**たいせつ**で*ここ*です", "これはたいせつでここです",
+			[]string{"bold[たいせつ]", "italic[ここ]"},
+		},
+	})
+}
+
 // --- Known Limitations: not fixed ---
 //
 // The blocks below describe the expected post-fix behaviour for each known

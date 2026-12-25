@@ -26,11 +26,22 @@ const (
 	ServiceGroupCallEnded        = "group_call_ended"
 	ServiceAutoDeleteChanged     = "auto_delete_changed"
 	ServiceGift                  = "gift"
+	ServiceGiftOffer             = "gift_offer"
+	ServiceGiftOfferDeclined     = "gift_offer_declined"
+	ServiceGiftOnchainOffer      = "gift_onchain_offer"
+	ServiceSuggestedPostApproved = "suggested_post_approved"
+	ServiceSuggestedPostRejected = "suggested_post_rejected"
+	ServiceSuggestedPostPaid     = "suggested_post_paid"
+	ServiceSuggestedPostRefunded = "suggested_post_refunded"
 	ServiceGiveawayStarted       = "giveaway_started"
 	ServiceGiveawayEnded         = "giveaway_ended"
 	ServiceGiveawayPrize         = "giveaway_prize"
 	ServicePaymentSent           = "payment_sent"
 	ServicePaymentRefunded       = "payment_refunded"
+	ServiceBoostsApplied         = "boosts_applied"
+	ServiceGramTransfer          = "gram_transfer"
+	ServiceTonConnectRequest     = "ton_connect_request"
+	ServiceNoPaidMessagesToken   = "no_paid_messages_token_used"
 	ServiceMessagePriceChanged   = "message_price_changed"
 	ServiceThemeChanged          = "theme_changed"
 	ServiceWallpaperChanged      = "wallpaper_changed"
@@ -62,11 +73,22 @@ func ServiceActions() []string {
 		ServiceGroupCallEnded,
 		ServiceAutoDeleteChanged,
 		ServiceGift,
+		ServiceGiftOffer,
+		ServiceGiftOfferDeclined,
+		ServiceGiftOnchainOffer,
+		ServiceSuggestedPostApproved,
+		ServiceSuggestedPostRejected,
+		ServiceSuggestedPostPaid,
+		ServiceSuggestedPostRefunded,
 		ServiceGiveawayStarted,
 		ServiceGiveawayEnded,
 		ServiceGiveawayPrize,
 		ServicePaymentSent,
 		ServicePaymentRefunded,
+		ServiceBoostsApplied,
+		ServiceGramTransfer,
+		ServiceTonConnectRequest,
+		ServiceNoPaidMessagesToken,
 		ServiceMessagePriceChanged,
 		ServiceThemeChanged,
 		ServiceWallpaperChanged,
@@ -102,7 +124,7 @@ type ServiceAction struct {
 	Number   int      `json:"number,omitempty"`   // of a collectible within its series
 	Stars    int64    `json:"stars,omitempty"`    // given, not paid
 	Days     int      `json:"days,omitempty"`     // of Telegram Premium
-	Message  string   `json:"message,omitempty"`  // the giver's own words
+	Message  string   `json:"message,omitempty"`  // the giver's own words, or why a suggested post was rejected
 	Refunded bool     `json:"refunded,omitempty"`
 	// Amount is in the smallest unit of Currency; one XTR is one Star.
 	Amount   int64  `json:"amount,omitempty"`
@@ -112,12 +134,18 @@ type ServiceAction struct {
 	CryptoAmount   string `json:"cryptoAmount,omitempty"`
 	CryptoCurrency string `json:"cryptoCurrency,omitempty"`
 	Recurring      bool   `json:"recurring,omitempty"`
-	Count          int    `json:"count,omitempty"` // giveaway winners, or refunded messages
+	Count          int    `json:"count,omitempty"` // giveaway winners, refunded messages or boosts
 	UnclaimedCount int    `json:"unclaimedCount,omitempty"`
 	Unclaimed      bool   `json:"unclaimed,omitempty"` // the prize had no winner and went back
 	DirectMessages bool   `json:"directMessages,omitempty"`
 	Theme          string `json:"theme,omitempty"`
 	ForBoth        bool   `json:"forBoth,omitempty"`
+	State          string `json:"state,omitempty"`     // one of ServiceOfferStates; empty for an offer marked neither accepted nor declined
+	ExpiresAt      int    `json:"expiresAt,omitempty"` // Unix time
+	// ScheduleDate is the Unix time an approved suggested post is scheduled for.
+	ScheduleDate   int  `json:"scheduleDate,omitempty"`
+	BalanceTooLow  bool `json:"balanceTooLow,omitempty"`  // approved, but the user cannot pay for the post yet
+	PayerInitiated bool `json:"payerInitiated,omitempty"` // the payer refunded the Stars; otherwise the post was deleted
 
 	RawType string `json:"rawType,omitempty"` // TL constructor behind ServiceOther
 }

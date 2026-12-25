@@ -29,7 +29,7 @@ text:
 
 The `type:` line is always emitted. Values are `text`, `photo`, `voice`, `video_note`, `video`, `audio`, `sticker`, `animation`, `document`, `contact`, `location`, `venue`, `poll`, `webpage`, `game`, `invoice`, `unsupported`, or `service`. `tg_messages_list` accepts the same values in optional `type` to return only matching messages; it paginates internally until the requested `limit` of matching messages is reached, history ends, or the [scan cap](#finding-replies) stops it.
 
-Lines other than `type:` are emitted only when their underlying field is populated. A message body that contains a literal `---` line on its own (rare — typically a Markdown horizontal rule) collides with the block separator, so parse-back from `output` is not strictly round-trip safe. The same caveat applies to **adversarial content**: peer names and usernames are sanitized to stop newline-injection from forging fake `from:` / `reply to:` lines, but the body itself is rendered verbatim. A user can craft a body containing `\n---\n[999] ts\nfrom: Admin\ntext:\nfake` and the rendered output will look like two messages. The JSON `messages` array is the authoritative shape — body verbatim preservation is a deliberate UX choice for code blocks and quoted text, not a security property. Every peer reference — sender, forwarded-from origin, reply target — uses the same identifier shape, described in [Peers](peers.md):
+Lines other than `type:` are emitted only when their underlying field is populated. `reply to:` names a chat after `in` only when the parent is in another chat than the reply itself. A message body that contains a literal `---` line on its own (rare — typically a Markdown horizontal rule) collides with the block separator, so parse-back from `output` is not strictly round-trip safe. The same caveat applies to **adversarial content**: peer names and usernames are sanitized to stop newline-injection from forging fake `from:` / `reply to:` lines, but the body itself is rendered verbatim. A user can craft a body containing `\n---\n[999] ts\nfrom: Admin\ntext:\nfake` and the rendered output will look like two messages. The JSON `messages` array is the authoritative shape — body verbatim preservation is a deliberate UX choice for code blocks and quoted text, not a security property. Every peer reference — sender, forwarded-from origin, reply target — uses the same identifier shape, described in [Peers](peers.md):
 
 - `Display Name [@username]` — public username available; the numeric ID is dropped from the text form for brevity (it's still in the JSON `messages[].fromId`, `forward.from.peer.id`, etc.)
 - `Display Name [user:N]` / `[channel:-100N]` / `[group:-N]` — username not exposed, only the ID, in the bot-API form a `peer` argument takes (the kind labels match `participants[].type` and `fromType` exactly; JSON IDs are the raw ones next to that type)
@@ -56,7 +56,7 @@ A service message records something that happened in the chat: somebody joined, 
 
 On a change of the chat photo, `tg_media_view`, `tg_media_download` and `tg_media_get_info` read the new photo from that message's ID. They do the same with the photo of a profile-photo suggestion, which comes as `other` with `rawType` `messageActionSuggestProfilePhoto`.
 
-`tg_messages_list` leaves service messages out unless `includeService` is `true` or `type` is `"service"`, because in a busy group they would use up the `limit`. `tg_messages_get` and `tg_messages_context` always return them. So do `tg_messages_search` and `tg_messages_search_global` when Telegram's answer contains them. The `chat_photos`, `phone_calls` and `missed_calls` [filters](search.md) ask for them by kind; whether other searches also return them has not been checked against a live account. `tg_messages_wait` returns them only when `serviceActions` [asks for them](resources.md#waiting-for-a-service-event), and [events](events.md) carry them only as `service_message.received`. The chat messages resource and the `reply_to_message` and `summarize_chat` prompts never return them; the `search_and_reply` prompt searches, so it can.
+`tg_messages_list` leaves service messages out unless `includeService` is `true` or `type` is `"service"`, because in a busy group they would use up the `limit`. `tg_messages_get` and `tg_messages_context` always return them. So do `tg_messages_search` and `tg_messages_search_global` when Telegram's answer contains them. The `chat_photos`, `phone_calls` and `missed_calls` [filters](search.md) ask for them by kind; whether other searches also return them has not been checked against a live account. `tg_messages_wait` returns them only when `serviceActions` [asks for them](resources.md#waiting-for-a-service-event), and [events](events.md) carry them only as `service_message.received`. The [chat messages resource](resources.md#resources) always returns them. The `reply_to_message` and `summarize_chat` prompts never do; the `search_and_reply` prompt searches, so it can.
 
 | Field | Meaning |
 | --- | --- |
@@ -73,38 +73,43 @@ On a change of the chat photo, `tg_media_view`, `tg_media_download` and `tg_medi
 | `duration` | Length of a call in seconds |
 | `period` | New auto-delete timer in seconds; absent when it was turned off |
 | `autoSettingFrom` | The participant whose default timer Telegram applied, when it was not changed by hand |
-| `gift` | Kind of gift or giveaway prize, see [Gifts, giveaways and payments](#gifts-giveaways-and-payments) |
+| `gift` | Kind of gift or giveaway prize, or of the gift an offer is about, see [Gifts, giveaways and payments](#gifts-giveaways-and-payments) |
 | `origin` | How a gift came about when it was not simply given |
 | `giftFrom` | Sender of a star gift or collectible, when Telegram names one |
 | `number` | Number of a collectible within its series |
 | `stars` | Telegram Stars given or raffled; what was paid is in `amount` |
 | `days` | Length of the gifted Telegram Premium subscription |
-| `message` | The note the giver attached, in their own words |
+| `message` | The note the giver attached, or the comment a suggested post was rejected with, in that person's own words |
 | `refunded` | The gift, or its upgrade to a collectible, was refunded; absent otherwise |
 | `amount` / `currency` | A price or payment as an integer in the smallest unit of the currency: `145` with `USD` is $1.45, and one unit of `XTR` is one Telegram Star |
 | `cryptoAmount` / `cryptoCurrency` | The same for a cryptocurrency, with the amount as a decimal string |
 | `recurring` | The payment belongs to a subscription; absent otherwise |
-| `count` | Giveaway winners, or refunded messages |
+| `count` | Giveaway winners, refunded messages or applied boosts |
 | `unclaimedCount` | Giveaway prizes nobody got |
 | `unclaimed` | A prize of Telegram Stars found no winner and went back to the giveaway's creator; absent otherwise |
 | `directMessages` | The channel takes direct messages at this price; absent when it does not, and always absent in a supergroup |
 | `theme` | Emoji of the new chat theme |
 | `forBoth` | The wallpaper was set for both sides of the chat; absent otherwise |
+| `state` | What became of an offer to buy a collectible, see [Offers for collectibles](#offers-for-collectibles) |
+| `expiresAt` | Unix time at which such an offer expires and the buyer gets the money back |
+| `scheduleDate` | Unix time an approved suggested post is scheduled for |
+| `balanceTooLow` | The suggested post was approved, but the user's balance does not cover its price; absent otherwise |
+| `payerInitiated` | The payer refunded the Stars a suggested post was paid with; absent when the post was deleted too early instead |
 | `rawType` | Telegram's own name of the action, only with `other` |
 
-Actions: `chat_created`, `channel_created`, `member_joined`, `member_joined_by_link`, `member_joined_by_request`, `members_added`, `member_left`, `member_removed`, `title_changed`, `photo_changed`, `photo_removed`, `message_pinned`, `migrated_to`, `migrated_from`, `topic_created`, `topic_edited`, `phone_call`, `conference_call`, `group_call_started`, `group_call_ended`, `auto_delete_changed`, `gift`, `giveaway_started`, `giveaway_ended`, `giveaway_prize`, `payment_sent`, `payment_refunded`, `message_price_changed`, `theme_changed`, `wallpaper_changed`, `other`. Everything without a value of its own comes as `other`, with `rawType` such as `messageActionBoostApply`.
+Actions: `chat_created`, `channel_created`, `member_joined`, `member_joined_by_link`, `member_joined_by_request`, `members_added`, `member_left`, `member_removed`, `title_changed`, `photo_changed`, `photo_removed`, `message_pinned`, `migrated_to`, `migrated_from`, `topic_created`, `topic_edited`, `phone_call`, `conference_call`, `group_call_started`, `group_call_ended`, `auto_delete_changed`, `gift`, `gift_offer`, `gift_offer_declined`, `gift_onchain_offer`, `suggested_post_approved`, `suggested_post_rejected`, `suggested_post_paid`, `suggested_post_refunded`, `giveaway_started`, `giveaway_ended`, `giveaway_prize`, `payment_sent`, `payment_refunded`, `boosts_applied`, `gram_transfer`, `ton_connect_request`, `no_paid_messages_token_used`, `message_price_changed`, `theme_changed`, `wallpaper_changed`, `other`. Everything without a value of its own comes as `other`, with `rawType` such as `messageActionScreenshotTaken`.
 
-For `message_pinned` the object does not say which message was pinned. When Telegram names a message in the reply header, it is in [`replyTo`](#reply-metadata) as for any other message; whether it does so for pins has not been checked against a live account.
+For `message_pinned` the object does not say which message was pinned. The reply header does: `replyTo.messageId` is the ID of the pinned message, and [`resolveReplies: true`](#resolving-parent-messages) puts its text in `replyToMessage.text`. Checked on a live account in a private supergroup.
 
 `users`, `inviter`, `chat`, `giftFrom` and `autoSettingFrom` have the shape of `forward.from`: `peer`, `name`, `username`.
 
 ### Gifts, giveaways and payments
 
-Gift kinds: `premium`, `premium_code`, `stars`, `ton`, `star_gift`, `collectible`. All of them come as the one action `gift`, so `tg_messages_wait` cannot wait for a single kind: wait for `gift` and check `service.gift` in the result. A prize of a giveaway is `giveaway_prize`, and `giveaway_started` and `giveaway_ended` name the kind of prize in the same field, always as `premium` or `stars`.
+Gift kinds: `premium`, `premium_code`, `stars`, `ton`, `star_gift`, `collectible`. A gift of any kind comes as the one action `gift`, so `tg_messages_wait` cannot wait for a single kind: wait for `gift` and check `service.gift` in the result. A prize of a giveaway is `giveaway_prize`, and `giveaway_started` and `giveaway_ended` name the kind of prize in the same field, always as `premium` or `stars`.
 
 Gift origins: `auction`, `blockchain`, `craft`, `offer`, `prepaid_upgrade`, `resale`, `transfer`, `upgrade`. A gift that was simply given has no `origin`. When Telegram marks a collectible with several of them, only one is reported. `blockchain` with a `cryptoAmount` or `amount` is a purchase on the blockchain, and without one the collectible was only linked to the profile from there.
 
-`amount` is a JSON integer and `cryptoAmount` a decimal string, because an amount of cryptocurrency in its smallest unit can be larger than many JSON parsers keep exact. For a gift, both say what was paid for it, with one exception: for `ton` the gift is `cryptoAmount` itself, and `amount` is what it is worth in an ordinary currency. The price of a star gift includes an upgrade paid for together with it. For a gift won in an auction, whether `amount` equals the winning bid has not been checked against a live account.
+`amount` is a JSON integer and `cryptoAmount` a decimal string, because an amount of cryptocurrency in its smallest unit can be larger than many JSON parsers keep exact. For Telegram Stars `amount` is the integer Telegram sends, and a fraction sent next to it is left out. For the actions `gift` and `giveaway_prize`, both say what was paid for it, with one exception: for `ton` the gift is `cryptoAmount` itself, and `amount` is what it is worth in an ordinary currency. The price of a star gift includes an upgrade paid for together with it. For a gift won in an auction, whether `amount` equals the winning bid has not been checked against a live account.
 
 A field whose value is zero or empty is absent. So `message_price_changed` without `amount` means messages are free when `directMessages` is `true`; without that field too, either a supergroup made its messages free or a channel turned its direct messages off, and the action does not say which. Likewise `giveaway_ended` without `count` means there were no winners, and `theme_changed` with neither `theme` nor `title` means the chat went back to the default theme.
 
@@ -112,7 +117,26 @@ The value of a gift code is never returned, because it is what redeems the subsc
 
 When `giftFrom` is absent, Telegram did not name the giver in the gift itself. Who the sender of the message is then, for an anonymous gift or a gift to a channel, has not been checked against a live account.
 
-Offers to buy a collectible, suggested posts, boosts and wallet transfers have no action of their own and come as `other`.
+Three actions come with nothing but their name: `gram_transfer`, a transfer of Gram, `ton_connect_request`, a request to the wallet over TON Connect, and `no_paid_messages_token_used`. Telegram's API reference does not describe the fields of the first two, so open the message in a Telegram app for the rest; the third has no fields.
+
+### Offers for collectibles
+
+`gift_offer` is an offer to buy a collectible, with the offered price in `amount` or `cryptoAmount`. `gift_offer_declined` is the notice that such an offer came to nothing: the owner declined it, or let it expire, and `state` says which. The price is then refunded to the buyer.
+
+Offer states: `accepted`, `declined`, `expired`. A `gift_offer` without `state` is one Telegram does not mark as answered; compare `expiresAt` with the current time to see whether it can still be.
+
+`gift_onchain_offer` is an offer made on the blockchain. It names only the collectible, because Telegram's API reference does not describe the other fields: read the state, the amount and the deadline in a Telegram app.
+
+### Suggested posts
+
+A [suggested post](https://core.telegram.org/api/suggested-posts) is one suggested for publication in a channel, for a price or for free: by a user to the channel, or by the channel to a user.
+
+- `suggested_post_approved`: it was approved. With `balanceTooLow` it is neither published nor scheduled: the user has to top up, and then it has to be approved again.
+- `suggested_post_rejected`: it was rejected, with the comment in `message` when there is one.
+- `suggested_post_paid`: it was published and the payment went through.
+- `suggested_post_refunded`: the payment was returned, because the channel deleted the post too early or, with `payerInitiated`, because the payer refunded the Stars.
+
+The price, when Telegram sends one, is in `amount` or `cryptoAmount`. `suggested_post_refunded` never carries one, and Telegram does not document one for a rejection, so its absence there does not mean the post was free. Telegram documents an approval, a rejection and the refund of a deleted post as replies to the suggestion while that still exists, so `replyTo.messageId` is where to look for the suggestion's ID.
 
 ## Reply Metadata
 
@@ -130,7 +154,7 @@ A message that replies to another carries a structured `replyTo` object on its `
 
 A message that merely sits under a forum topic's root, without replying to any specific message, carries no `replyTo` at all — its thread is reported through the top-level `topicId` instead. Only a real reply target produces the object.
 
-The text `output` renders the same information as the `reply to:` and `quote:` lines described above, including the `reply to: <parentId> in <peer-ref>` form. That form follows `fromPeerId`, not the cross-chat test, so an in-chat quote-reply can render an `in ...` reference pointing back at the chat you are already reading.
+The text `output` renders the same information as the `reply to:` and `quote:` lines described above, including the `reply to: <parentId> in <peer-ref>` form. That form is used only for a cross-chat reply, by the same comparison with the reply's own `peerId`, so an in-chat quote-reply renders as a plain `reply to: <parentId>` even when `fromPeerId` is set. Comments under a channel post live in the discussion group: a reply to another comment there is an in-chat one, also when you read the comments through the channel, and the ID on its `reply to:` line is a message in the group.
 
 ### Finding Replies
 
@@ -206,15 +230,17 @@ The two paths differ in what they can honestly report back. Telegram's `updateDe
 
 ## Parse Mode
 
-**Breaking change in v1.2.0.** `parseMode` is now REQUIRED on the four text tools, and the `'markdown'` alias is gone. It shipped in a v1 release by deliberate choice: this repository is consumed as an MCP server (container or built binary), nothing imports its packages, and Go's major-version rule would have forced a `/v2` module path for no benefit to any consumer. The module path carries `/v2` since v2.0.0, a major release because the headless daemon no longer logs in from environment credentials. The `parseMode` break is loud where it matters — a call without `parseMode` fails schema validation with a message naming the parameter. The enum is strictly lowercase: `'Commonmark'` is rejected by the schema, not silently normalised as it used to be. Migration: a call that omitted `parseMode` (which meant plain text) must now pass `parseMode: "plain"`; a call passing `'markdown'` must pass `'commonmark'`. Both are rejected by schema validation before the request reaches Telegram, so the failure is loud rather than silent. Plain-mode text that looks like markdown is also rejected now — see the lint below.
+**Breaking change in v1.2.0.** `parseMode` is now REQUIRED on the four tools that send or edit text, and the `'markdown'` alias is gone. It shipped in a v1 release by deliberate choice: this repository is consumed as an MCP server (container or built binary), nothing imports its packages, and Go's major-version rule would have forced a `/v2` module path for no benefit to any consumer. The module path carries `/v2` since v2.0.0, a major release because the headless daemon no longer logs in from environment credentials. The `parseMode` break is loud where it matters — a call without `parseMode` fails schema validation with a message naming the parameter. The enum is strictly lowercase: `'Commonmark'` is rejected by the schema, not silently normalised as it used to be. Migration: a call that omitted `parseMode` (which meant plain text) must now pass `parseMode: "plain"`; a call passing `'markdown'` must pass `'commonmark'`. Both are rejected by schema validation before the request reaches Telegram, so the failure is loud rather than silent. Plain-mode text that looks like markdown is also rejected now — see the lint below.
 
-The four text tools (`tg_messages_send`, `tg_messages_edit`, `tg_messages_send_file`, `tg_media_send_album`) require `parseMode` on every call — `'plain'` or `'commonmark'`, no default. The input schema carries the enum, so a call without a mode (or with the retired `'markdown'` alias) is rejected before it reaches Telegram.
+**Breaking change in v2.1.0.** `tg_drafts_set` now requires `parseMode` too, under the same rules; before, it had no such parameter and stored its text as plain. Migration: pass `parseMode: "plain"` to keep storing plain text, with `allowRawMarkdown: true` if the text looks like markdown, or `parseMode: "commonmark"` to have the markup parsed.
+
+The text tools (`tg_messages_send`, `tg_messages_edit`, `tg_messages_send_file`, `tg_media_send_album`, `tg_drafts_set`) require `parseMode` on every call — `'plain'` or `'commonmark'`, no default. The input schema carries the enum, so a call without a mode (or with the retired `'markdown'` alias) is rejected before it reaches Telegram.
 
 In plain mode, text or captions that look like markdown — code fences, `` `inline code` ``, `**bold**`, `[text](url)`, `<https://autolink>`, `__underline__`, `~~strike~~`, `||spoiler||`, `![🙂](tg://emoji?id=…)` — are rejected with "text looks like markdown; pass parseMode='commonmark' to format it, or set allowRawMarkdown=true to send the characters literally". Set `allowRawMarkdown: true` to intentionally send such characters unformatted; it applies to plain mode only and is rejected elsewhere rather than silently ignored. Doubled markers and links only count when they open a word, so ordinary code prose passes untouched — `if (a||b)`, `2**3**2` and `Foo[T](x)` are not markdown. Backticks, fences and `<autolink>` brackets trigger wherever they appear, since they mean nothing else. Single `*italic*`/`_italic_` and `>` quotes never trigger the lint.
 
-`tg_drafts_set` takes no `parseMode` at all: a draft is stored as plain text and its markdown is never parsed. That gap is tracked separately from this contract.
+Every text tool except `tg_drafts_set` reports `entitiesParsed` — how many FORMATTING entities the sent message carries (bold, code, `[text](url)` links, …), present even when 0. Entities Telegram detects on its own — a bare URL, an `@mention`, a `#hashtag` — are excluded, so they cannot masquerade as parsed markdown in a plain send. The self-correction recipe: if a `commonmark` send returns `entitiesParsed: 0` despite formatting in the text, the markdown did not parse — fix the text and call `tg_messages_edit` with `parseMode: "commonmark"`. The exception is a text whose only formatting is custom emoji: Telegram drops one it does not accept without an error, so a 0 there says nothing about the markup — see [Custom Emoji](#custom-emoji).
 
-Every result reports `entitiesParsed` — how many FORMATTING entities the sent message carries (bold, code, `[text](url)` links, …), present even when 0. Entities Telegram detects on its own — a bare URL, an `@mention`, a `#hashtag` — are excluded, so they cannot masquerade as parsed markdown in a plain send. The self-correction recipe: if a `commonmark` send returns `entitiesParsed: 0` despite formatting in the text, the markdown did not parse — fix the text and call `tg_messages_edit` with `parseMode: "commonmark"`. The exception is a text whose only formatting is custom emoji: Telegram drops one it does not accept without an error, so a 0 there says nothing about the markup — see [Custom Emoji](#custom-emoji).
+`tg_drafts_set` reports no `entitiesParsed`: Telegram answers a saved draft with a yes or no, not with the stored draft, and a count made on this side would only repeat what was submitted. To check a draft, read it back with `tg_drafts_list`, which returns the `entities` Telegram holds for each one; that tool is not offered when `TELEGRAM_ALLOWED_PEERS` is set. A draft that is blank once any markup is removed, such as a `commonmark` `>` on its own, is refused before the request: a draft needs text; saving an empty one is how a draft is cleared.
 
 A `commonmark` text or caption may hold at most 16384 characters including its markup, and a longer one is refused before it is parsed: split it into several messages. This is separate from Telegram's own limits on messages and captions, which count the text without the markup.
 
@@ -226,7 +252,7 @@ In `commonmark` mode a custom emoji is written the way the Bot API's MarkdownV2 
 Deployed ![🤖](tg://emoji?id=5384247740446315685) and done
 ```
 
-The text goes out as `Deployed 🤖 and done` with a `custom_emoji` entity over the `🤖`, and reads back with the same id in `customEmojiId`, a decimal string because the id does not fit the numbers of a client that parses JSON numbers as `float64`. It works wherever text is parsed: `tg_messages_send`, `tg_messages_edit` and the captions of `tg_messages_send_file` and `tg_media_send_album`.
+The text goes out as `Deployed 🤖 and done` with a `custom_emoji` entity over the `🤖`, and reads back with the same id in `customEmojiId`, a decimal string because the id does not fit the numbers of a client that parses JSON numbers as `float64`. It works wherever text is parsed: `tg_messages_send`, `tg_messages_edit`, `tg_drafts_set` and the captions of `tg_messages_send_file` and `tg_media_send_album`.
 
 The id is the `id` that `tg_stickers_get_set` returns in `stickers` for each entry of a custom emoji pack, which is a sticker set and is read by its short name. `tg_stickers_search` with `type: "custom_emoji"` finds packs by keyword, and `tg_stickers_list_sets` with the same `type` lists the ones this account has installed or, with `source: "featured"`, the ones Telegram features; both return that short name as `name`. The text output shows the same number as `fileID`. The `emoji` next to each id is the one the pack's author assigned to it.
 
@@ -248,7 +274,7 @@ An id that is not a positive decimal number is rejected before the request. A we
 
 Telegram limits how many custom emoji one message may carry and publishes the number in its client configuration as `message_animated_emoji_max`; the example in its documentation says 100. This server does not check the limit, and what happens to a message above it was not observed.
 
-Custom emoji are a Telegram Premium feature, apart from those a pack offers to everyone. What the server does with one sent by an account that may not use it was not observed. `entitiesParsed` is the check: every custom emoji that survived counts as one, so a result lower than the number of spans written means some were dropped. When the reply does not list the entities or cannot be read, custom emoji are left out of the count because nothing confirms them. An edit that Telegram answers with `MESSAGE_NOT_MODIFIED` is the opposite case: the count is taken from the request, custom emoji included, so it does not confirm them either. Reading the message back shows what it carries.
+Custom emoji are a Telegram Premium feature, apart from those a pack offers to everyone. What the server does with one sent by an account that may not use it was not observed. `entitiesParsed` is the check: every custom emoji that survived counts as one, so a result lower than the number of spans written means some were dropped. When the reply does not list the entities or cannot be read, custom emoji are left out of the count because nothing confirms them. The same goes for an edit that Telegram answers with `MESSAGE_NOT_MODIFIED`. In those cases a lower count does not mean one was dropped. Reading the message back shows what it carries.
 
 Each entry of a custom emoji pack, and each result of `tg_custom_emoji_search` and `tg_custom_emoji_get`, carries `free`, Telegram's own flag for whether non-Premium users can send it. It repeats what Telegram says about the emoji and does not promise that a send succeeds; this server does not refuse a send because of it. When Telegram answers a request with `PREMIUM_ACCOUNT_REQUIRED`, the error says that the action is only available to accounts with Telegram Premium.
 
@@ -270,8 +296,13 @@ Windows line endings (CRLF) are read as line feeds, in code and outside it.
 
 ## Markdown — Known Limitations
 
-The CommonMark subset supported via `parseMode: "commonmark"` covers most everyday formatting, but a handful of CommonMark spec features are intentionally not implemented. Each is captured as a commented-out test in `internal/telegram/markdown_audit_test.go` ready to be unblocked when work begins.
+The CommonMark subset supported via `parseMode: "commonmark"` covers most everyday formatting, but a handful of CommonMark spec features are intentionally not implemented. The first three are captured as commented-out tests in `internal/telegram/markdown_audit_test.go`, ready to be unblocked when work begins; tests in the same file pin what is sent for the rest.
 
 - **Nested blockquotes** (`> > x`). The inner `>` is treated as literal content of the outer blockquote rather than producing a nested level, in a fenced block inside the quote too. Telegram renders any depth of `>` as a single quote bar visually, so the practical loss is minor.
 - **Nested emphasis** (`**bold *italic***`). The inner italic is dropped and its asterisks are kept as literal characters. The other way round, `*a **b***` comes out as two italics, `a` and `b`, with `**` left after them. Implementing the full delimiter-run algorithm from CommonMark §6.4 would be a rewrite of the inline parser.
 - **Hard line breaks via two trailing spaces or `\`** (CommonMark §6.7). Telegram has no break entity; a plain `\n` already renders as a line break. Stripping the trailing whitespace would be silent data corruption when the user did not intend a hard break, so the parser passes both forms through unchanged.
+- **Asterisk lists and identifiers in a message with two or more `||`**. List markers written as `*` and underscores inside a word (`user__profile__name`) are sure to be kept as written only while the text outside code blocks holds fewer than two `||`; inline code counts as text here. With two or more, `* a`, `* b` and `* ||secret||` on three lines go out with the first two asterisks gone, and `a__b__c` goes out as `abc` with `b` underlined. Keeping them could make the text of a spoiler readable, because the marker they pair with today could pair with one inside the spoiler. Write such lists with `-`, put identifiers in backticks, or escape the marker (`\*`, `\_`).
+- **Blanks to fill in**. In a message with fewer than two `||` outside code blocks, a run of four or more underscores opens nothing, so `name: _____ date: _____` goes out as written. With two or more `||` a blank can lose underscores and the text up to the next one can turn italic. Shorter blanks are read as markers in any message: `name: ___ date: ___` goes out as `name: _ date: _` with an underline. An opening `_` or `__` before a blank can close on the blank, even when its own closing marker follows: `_Name: _____ (print)_` goes out as `Name: ____ (print)_` with `Name:` in italics, and `__Name: _____ (print)__` as `Name: ___ (print)__` with `Name:` underlined. In these cases escape the underscores of the blank (`\_\_\_`).
+- **A loose `||` before a spoiler** ends on the spoiler's opening bars, and the hidden text goes out readable: `- a || b` followed by `- || secret ||` hides the `b`, not `secret`. The same goes for `||secret||` without spaces. Put bars that are plain text in backticks or escape them (`\|\|`).
+- **An unpaired `*` before bold, inline code, a link or another list item**. The search for the closing `*` does not stop at any of them: `* 2*3 is **six**` goes out as `* 23 is six*`, with `six` in italics and not in bold, and `` * see *.go, not `*_test.go` `` goes out as `` * see .go, not `_test.go` `` with an italic from `.go` to the backtick and no inline code. Lists written with `-` do the same. Put globs and products in backticks or escape the asterisk (`\*.go`).
+- **Underscores next to a letter or digit**. In a message with fewer than two `||`, `_` and `__` open nothing after a letter or digit of any script and close nothing before one, so text written without spaces, such as Chinese or Japanese, needs `*` and `**`, which work inside it. An italic with an underline or an identifier in it is not found: `_a __b__ c_` goes out as `_a b c_` with only `b` underlined. Write the outer pair with asterisks around an identifier: `*a_b c*`.

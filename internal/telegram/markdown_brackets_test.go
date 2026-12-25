@@ -118,6 +118,60 @@ func TestParseMarkdown_BracketsPairWithTheirOwnTarget(t *testing.T) {
 	}
 }
 
+// A code block outranks the link whose target it would be part of, so
+// nothing is a link there and every block keeps its own body.
+func TestParseMarkdown_CodeBlockInsideALinkTargetIsNoLink(t *testing.T) {
+	const later = " ```\nz\n```"
+
+	cases := []struct {
+		name, input, plain string
+		want               []string
+	}{
+		{"backtick fence", "[a](x```\ny\n```)" + later, "[a](xy) z", []string{"pre[y]", "pre[z]"}},
+		{"tilde fence", "[a](~~~\ny\n~~~)" + later, "[a](y) z", []string{"pre[y]", "pre[z]"}},
+		{"indented block", "[a](x\n\n    y\n) b", "[a](x\n\ny\n) b", []string{"pre[y]"}},
+		{"image", "![a](x```\ny\n```)" + later, "![a](xy) z", []string{"pre[y]", "pre[z]"}},
+		{"no text", "[](```\ny\n```)" + later, "[](y) z", []string{"pre[y]", "pre[z]"}},
+		{"markup in the text", "[**a**](```\ny\n```)" + later, "[a](y) z", []string{"bold[a]", "pre[y]", "pre[z]"}},
+		{"autolink", "<https://example.com/```\ny\n```>" + later, "<https://example.com/y> z", []string{"pre[y]", "pre[z]"}},
+		{
+			"block in the text only", "[a ```\ny\n```](https://example.com)" + later, "a y z",
+			[]string{"url[a y]https://example.com", "pre[y]", "pre[z]"},
+		},
+	}
+
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			plain, entities := ParseMarkdown(test.input)
+			if plain != test.plain {
+				t.Errorf("plain = %q, want %q", plain, test.plain)
+			}
+
+			if got := describeEntities(t, plain, entities); !slices.Equal(got, test.want) {
+				t.Errorf("entities = %q, want %q", got, test.want)
+			}
+		})
+	}
+}
+
+func TestParseMarkdown_CodeBlockInsideACustomEmojiTargetIsRefused(t *testing.T) {
+	input := emojiMarkup(robot, "5```\ny\n```") + " ```\nz\n```"
+
+	err := ValidateMarkdown(input)
+	if !errors.Is(err, ErrCustomEmojiID) {
+		t.Errorf("ValidateMarkdown = %v, want ErrCustomEmojiID", err)
+	}
+
+	plain, entities := ParseMarkdown(input)
+	if want := emojiMarkup(robot, "5y") + " z"; plain != want {
+		t.Errorf("plain = %q, want %q", plain, want)
+	}
+
+	if got, want := describeEntities(t, plain, entities), []string{"pre[y]", "pre[z]"}; !slices.Equal(got, want) {
+		t.Errorf("entities = %q, want %q", got, want)
+	}
+}
+
 func TestValidateMarkdown_IgnoresABadEmojiSpellingInCode(t *testing.T) {
 	err := ValidateMarkdown("use ![alt] as `![x](tg://emoji?id=N)` ok")
 	if err != nil {

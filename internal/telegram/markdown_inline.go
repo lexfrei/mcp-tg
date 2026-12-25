@@ -158,8 +158,9 @@ const notInAutolink = " \t\n<>"
 // email address; we additionally accept the common `mailto:` prefix
 // without insisting on `://`. The check is intentionally loose — the
 // stricter validation happens client-side when the user clicks the link.
+// No URL holds a code block.
 func looksLikeAutolinkURL(content string) bool {
-	if content == "" {
+	if content == "" || strings.ContainsRune(content, preHolder) {
 		return false
 	}
 
@@ -310,6 +311,12 @@ func tryLink(
 		return true, link.end
 	}
 
+	// The placeholder must stay in the text, or substituteCodeBlocks gives
+	// every later block the body of the one before it.
+	if strings.ContainsRune(link.target, preHolder) {
+		return false, pos
+	}
+
 	result.WriteString(link.text)
 	*entities = append(*entities, rawEntity{
 		start: start, length: utf16Len(link.text),
@@ -370,12 +377,18 @@ func tryCustomEmoji(
 		return false, pos
 	}
 
+	start := utf16Len(result.String())
+
+	if strings.ContainsRune(documentID, preHolder) {
+		*entities = append(*entities, rawEntity{start: start, kind: kindCustomEmojiBadID, extra: documentID})
+
+		return false, pos
+	}
+
 	alt := link.text
 	if alt == "" {
 		alt = defaultCustomEmojiAlt
 	}
-
-	start := utf16Len(result.String())
 
 	result.WriteString(alt)
 	*entities = append(*entities, rawEntity{

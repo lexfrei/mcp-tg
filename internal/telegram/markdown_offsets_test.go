@@ -40,6 +40,44 @@ func TestParseMarkdown_EntityAroundAFencedBlockCoversAllOfIt(t *testing.T) {
 	}
 }
 
+func TestParseMarkdown_FencedBlockInAQuoteLosesTheQuotePrefixes(t *testing.T) {
+	cases := []struct {
+		name, input, plain string
+		want               []string
+	}{
+		{"after a quoted line", "> a\n> ```\n> x\n> ```", "a\nx", []string{"quote[a\nx]", "pre[x]"}},
+		{"tilde fence with a language", "> ~~~go\n> x\n> ~~~\n> b", "x\nb", []string{"quote[x\nb]", "pre[x]"}},
+		{"no space after the marker", ">```\n>x\n>\n>y\n>```", "x\n\ny", []string{"quote[x\n\ny]", "pre[x\n\ny]"}},
+		{"indentation in the code stays", "> ```\n>   x\n> ```", "  x", []string{"quote[  x]", "pre[  x]"}},
+		{"fence after text", "> a ```\n> x\n> ```", "a x", []string{"quote[a x]", "pre[x]"}},
+		{
+			"second fence on the closing line", "> ```\n> x\n> ``` ```\n> y\n> ```", "x y",
+			[]string{"quote[x y]", "pre[x]", "pre[y]"},
+		},
+		{"one level of a nested quote", "> > ```\n> > x\n> ```", "> > x", []string{"quote[> > x]", "pre[> x]"}},
+		{"unprefixed code", "> ```\n$ cat\n> x\n```", "$ cat\n> x", []string{"quote[$ cat\n> x]", "pre[$ cat\n> x]"}},
+		{"bare marker in unprefixed code", "> ```\nx\n>\ny\n```", "x\n>\ny", []string{"quote[x\n>\ny]", "pre[x\n>\ny]"}},
+		{"unprefixed code, closed on a quoted line", "> ```\nx\n> ```", "x", []string{"quote[x]", "pre[x]"}},
+		{"unprefixed closing line", "> ```\n> x\n```", "x", []string{"quote[x]", "pre[x]"}},
+		{"not in a quote", "```\n> x\n> ```", "> x\n> ", []string{"pre[> x\n> ]"}},
+		{"escaped marker", "\\> ```\n> x\n```", "> > x", []string{"pre[> x]"}},
+		{"line that only looks quoted inside code", "```\n> a``` ```\n> b\n```", "> a > b", []string{"pre[> a]", "pre[> b]"}},
+	}
+
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			plain, entities := ParseMarkdown(test.input)
+			if plain != test.plain {
+				t.Errorf("plain = %q, want %q", plain, test.plain)
+			}
+
+			if got := describeEntities(t, plain, entities); !slices.Equal(got, test.want) {
+				t.Errorf("entities = %q, want %q", got, test.want)
+			}
+		})
+	}
+}
+
 func TestParseMarkdown_MarkupAroundNothingStaysAsWritten(t *testing.T) {
 	for _, text := range []string{
 		"a ** b", "2 ** 3", "****", "a **** b", "a __ b", "____", "a || b", "||||", "~~", "a `` b", "``code``",
@@ -254,6 +292,26 @@ func TestValidateMarkdown_IsNotCubicAtTheCap(t *testing.T) {
 
 	if elapsed := parseTime(t, source, 10*time.Second); elapsed > 10*time.Second {
 		t.Errorf("took %v", elapsed)
+	}
+}
+
+// Unlike a link, an emoji lets the search for the closing bracket go on
+// behind it, so its target is read again for every open bracket.
+func TestValidateMarkdown_UnbalancedEmojiTargetsAreNotCubic(t *testing.T) {
+	const (
+		length = MaxMarkdownSource / 2
+		factor = 8
+	)
+
+	budget := factor * parseTime(t, strings.Repeat("[", length)+")", 0)
+
+	for _, unit := range []string{"![](tg://emoji?id=()", "![](tg://emoji?id=5)", "](```\nx\n```"} {
+		count := length / (1 + len(unit))
+		source := strings.Repeat("[", count) + strings.Repeat(unit, count) + ")"
+
+		if elapsed := parseTime(t, source, budget); elapsed > budget {
+			t.Errorf("%q repeated %d times took %v, budget %v", unit, count, elapsed, budget)
+		}
 	}
 }
 

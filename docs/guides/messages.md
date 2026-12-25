@@ -254,10 +254,14 @@ Each entry of a custom emoji pack, and each result of `tg_custom_emoji_search` a
 
 Reactions spell a custom emoji differently, as `custom:<document_id>` — see [Reactions](reactions.md).
 
+### Links
+
+The target of a `[text](url)` link may contain parentheses as long as they balance: `[docs](https://example.com/x_(y))` links to `https://example.com/x_(y)`, and so does the same link with a backslash before either parenthesis of the pair. When they do not balance, or whitespace stands between the first `)` and the one that would balance, the target ends at the first `)`; write a lone parenthesis as `%28` or `%29`. A code block inside a target makes it no link: the brackets are sent as text and the block as a block.
+
 ## Markdown — Known Limitations
 
 The CommonMark subset supported via `parseMode: "commonmark"` covers most everyday formatting, but a handful of CommonMark spec features are intentionally not implemented. Each is captured as a commented-out test in `internal/telegram/markdown_audit_test.go` ready to be unblocked when work begins.
 
-- **Nested blockquotes** (`> > x`). The inner `>` is treated as literal content of the outer blockquote rather than producing a nested level. Telegram renders any depth of `>` as a single quote bar visually, so the practical loss is minor.
+- **Nested blockquotes** (`> > x`). The inner `>` is treated as literal content of the outer blockquote rather than producing a nested level, in a fenced block inside the quote too. Telegram renders any depth of `>` as a single quote bar visually, so the practical loss is minor.
 - **Nested emphasis** (`**bold *italic***`). The inner italic is dropped and its asterisks are kept as literal characters. The other way round, `*a **b***` comes out as two italics, `a` and `b`, with `**` left after them. Implementing the full delimiter-run algorithm from CommonMark §6.4 would be a rewrite of the inline parser.
 - **Hard line breaks via two trailing spaces or `\`** (CommonMark §6.7). Telegram has no break entity; a plain `\n` already renders as a line break. Stripping the trailing whitespace would be silent data corruption when the user did not intend a hard break, so the parser passes both forms through unchanged.

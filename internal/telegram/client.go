@@ -167,7 +167,7 @@ type StickerClient interface {
 
 // DraftClient handles draft message operations.
 type DraftClient interface {
-	SetDraft(ctx context.Context, peer InputPeer, text string, replyTo int) error
+	SetDraft(ctx context.Context, peer InputPeer, text, parseMode string, replyTo int) error
 	ClearDraft(ctx context.Context, peer InputPeer) error
 	ClearAllDrafts(ctx context.Context) error
 	GetAllDrafts(ctx context.Context) ([]Draft, error)

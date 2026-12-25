@@ -1853,16 +1853,37 @@ func (w *Wrapper) SendSticker(
 	return messageFromUpdate(result, peer, randID, nil), nil
 }
 
-// SetDraft sets a draft message in a chat.
-func (w *Wrapper) SetDraft(ctx context.Context, peer InputPeer, text string, replyTo int) error {
-	err := w.checkInChat(ctx, peer, replyTo)
-	if err != nil {
-		return err
-	}
+// ErrEmptyDraft is returned for a draft with nothing but whitespace in it
+// once any markup is parsed.
+var ErrEmptyDraft = errors.New(
+	"the text is blank once any markup is removed: a draft needs text; saving an empty one is how a draft is cleared",
+)
 
+// SetDraft sets a draft message in a chat. Telegram answers with a bool, so
+// there is no stored entity set to return.
+func (w *Wrapper) SetDraft(ctx context.Context, peer InputPeer, text, parseMode string, replyTo int) error {
 	req := &tg.MessagesSaveDraftRequest{
 		Peer:    InputPeerToTG(peer),
 		Message: text,
+	}
+
+	if IsCommonMarkParseMode(parseMode) {
+		plainText, entities := ParseMarkdown(text)
+		req.Message = plainText
+
+		if len(entities) > 0 {
+			req.SetEntities(entities)
+		}
+	}
+
+	// Whether Telegram trims before deciding a draft is empty is not documented.
+	if strings.TrimSpace(req.Message) == "" {
+		return ErrEmptyDraft
+	}
+
+	err := w.checkInChat(ctx, peer, replyTo)
+	if err != nil {
+		return err
 	}
 
 	if replyTo > 0 {

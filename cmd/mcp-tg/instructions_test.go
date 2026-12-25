@@ -5,8 +5,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/modelcontextprotocol/go-sdk/mcp"
-
 	"github.com/lexfrei/mcp-tg/v2/internal/tools"
 )
 
@@ -42,6 +40,12 @@ func TestServerInstructions_FollowThePolicy(t *testing.T) {
 			absent:  []string{"tg_inline_query", "bot it names"},
 		},
 		{
+			name:    "drafts as the only text tool",
+			policy:  tools.NewToolPolicy(false, []string{"tg_drafts_set"}, nil, false),
+			present: []string{"parseMode", "![\U0001F916](tg://emoji?id=<document id>)"},
+			absent:  []string{"entitiesParsed"},
+		},
+		{
 			name:    "tools list without a text tool",
 			policy:  tools.NewToolPolicy(false, []string{"tg_messages_list"}, nil, false),
 			present: []string{"t.me/+invite_hash", "offsetId"},
@@ -68,34 +72,37 @@ func TestServerInstructions_FollowThePolicy(t *testing.T) {
 	}
 }
 
-// textTools is a hand list; this keeps it equal to the tools whose schema
-// takes parseMode, in both directions.
+// textTools and sentTextTools are hand lists; this keeps them equal to the
+// tools whose schema takes parseMode and whose result carries entitiesParsed,
+// in both directions.
 func TestServerInstructions_ExplainParseModeExactlyForTextTools(t *testing.T) {
 	for _, tool := range listRegisteredTools(t) {
 		policy := tools.NewToolPolicy(false, []string{tool.Name}, nil, false)
 
-		explained := strings.Contains(serverInstructions(&policy), "parseMode")
-		if takes := takesParseMode(t, tool); explained != takes {
-			t.Errorf("%s takes parseMode: %v, instructions offering only it explain parseMode: %v",
-				tool.Name, takes, explained)
+		for field, schema := range map[string]any{"parseMode": tool.InputSchema, "entitiesParsed": tool.OutputSchema} {
+			explained := strings.Contains(serverInstructions(&policy), field)
+			if has := schemaHasProperty(t, schema, field); explained != has {
+				t.Errorf("%s has %s: %v, instructions offering only it explain %s: %v",
+					tool.Name, field, has, field, explained)
+			}
 		}
 	}
 }
 
-func takesParseMode(t *testing.T, tool *mcp.Tool) bool {
+func schemaHasProperty(t *testing.T, schema any, property string) bool {
 	t.Helper()
 
-	raw, err := json.Marshal(tool.InputSchema)
+	raw, err := json.Marshal(schema)
 	if err != nil {
-		t.Fatalf("%s: marshal InputSchema: %v", tool.Name, err)
+		t.Fatalf("marshal schema: %v", err)
 	}
 
-	var schema wireSchema
-	if err := json.Unmarshal(raw, &schema); err != nil {
-		t.Fatalf("%s: unmarshal InputSchema: %v", tool.Name, err)
+	var wire wireSchema
+	if err := json.Unmarshal(raw, &wire); err != nil {
+		t.Fatalf("unmarshal schema: %v", err)
 	}
 
-	_, ok := schema.Properties["parseMode"]
+	_, ok := wire.Properties[property]
 
 	return ok
 }

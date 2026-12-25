@@ -41,6 +41,7 @@ type Draft struct {
 	TopicID  int       `json:"topicId,omitempty"`
 	ReplyTo  int       `json:"replyTo,omitempty"`
 	Text     string    `json:"text"`
+	Entities []Entity  `json:"entities,omitempty"`
 	// HasMedia reports an attachment saved with the draft; a media-only
 	// draft has an empty Text.
 	HasMedia bool `json:"hasMedia,omitempty"`
@@ -203,7 +204,7 @@ func draftsFromUpdates(updates []tg.UpdateClass, rawUsers []tg.UserClass, rawCha
 		peer := extractPeerID(draftUpdate.Peer)
 		item := Draft{
 			Peer: peer, TopicID: draftUpdate.TopMsgID, Text: draft.Message, Date: draft.Date,
-			HasMedia: draft.Media != nil,
+			Entities: ConvertEntities(draft.Entities), HasMedia: draft.Media != nil,
 		}
 
 		refs := chats

@@ -45,10 +45,10 @@ func getInlineMarkers() []inlineMarker {
 
 // extractInlineEntities parses inline Markdown markers from text.
 //
-// List markers and underscores inside words are sure to stay as written
-// only in a text that cannot hold a spoiler. In any other, the marker they
-// used to pair with could pair with one inside the spoiler and leave its
-// text readable.
+// List markers, underscores inside words and blanks to fill in are sure to
+// stay as written only in a text that cannot hold a spoiler. In any other,
+// the marker they used to pair with could pair with one inside the spoiler
+// and leave its text readable.
 func extractInlineEntities(
 	text string, existing []rawEntity,
 ) (string, []rawEntity) {
@@ -77,7 +77,8 @@ func mayHoldSpoiler(text string) bool {
 }
 
 // parseInline processes text character by character for inline markers.
-// keepWords leaves the underscores inside words of any script alone.
+// keepWords leaves the underscores inside words of any script and those of
+// a blank to fill in alone.
 func parseInline(text string, keepWords bool) (string, []rawEntity) {
 	var result strings.Builder
 
@@ -560,6 +561,16 @@ func closesInWord(text string, end int, marker inlineMarker, keepWords bool) boo
 	return marker.open[0] == markerItalicUnderline[0] && inWord(char)
 }
 
+// blank is the shortest run of underscores read as a blank to fill in and
+// not as markers.
+const blank = "____"
+
+// inBlank reports whether the byte at pos is part of a blank. It looks only
+// at the bytes less than len(blank) away: any blank among them covers pos.
+func inBlank(text string, pos int) bool {
+	return strings.Contains(text[max(0, pos-len(blank)+1):min(len(text), pos+len(blank))], blank)
+}
+
 // tryMarker attempts to match an inline marker at position.
 //
 //nolint:gocritic // unnamedResult conflicts with nonamedreturns linter.
@@ -572,7 +583,7 @@ func tryMarker(
 			continue
 		}
 
-		if opensInWord(text, pos, marker, keepWords) {
+		if (keepWords && inBlank(text, pos)) || opensInWord(text, pos, marker, keepWords) {
 			continue
 		}
 

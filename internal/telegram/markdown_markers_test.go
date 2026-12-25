@@ -57,6 +57,29 @@ func TestParseMarkdown_UnderscoresAroundAWordStillFormat(t *testing.T) {
 	})
 }
 
+func TestParseMarkdown_BlanksToFillInStayAsWritten(t *testing.T) {
+	for _, input := range []string{
+		"name: _____ date: _____", "- name: _____\n- date: _____", "name: _____\n\ndate: _____",
+		"name: _____, date: _____.", "(_____) or (_____)", "____ and _____", "_______ x _______",
+		"____________ x _____", `\____ x \____`,
+	} {
+		plain, entities := ParseMarkdown(input)
+
+		want := strings.ReplaceAll(input, `\`, "")
+		if plain != want || len(entities) != 0 {
+			t.Errorf("ParseMarkdown(%q) = %q with %q, want %q alone", input, plain, describeEntities(t, plain, entities), want)
+		}
+	}
+}
+
+func TestParseMarkdown_TextBesideABlankStillFormats(t *testing.T) {
+	checkMarkerCases(t, []markerCase{
+		{"italic and underline", "_a_: _____, __b__: _____", "a: _____, b: _____", []string{"italic[a]", "underline[b]"}},
+		{"blanks in bold", "**name: _____ date: _____**", "name: _____ date: _____", []string{"bold[name: _____ date: _____]"}},
+		{"three underscores", "___a___", "_a_", []string{"underline[_a]"}},
+	})
+}
+
 func TestParseMarkdown_AsteriskBulletsStayBullets(t *testing.T) {
 	checkMarkerCases(t, []markerCase{
 		{
@@ -118,6 +141,7 @@ func TestParseMarkdown_ATextThatMayHoldASpoilerKeepsItHidden(t *testing.T) {
 		"x__a || b__y || SECRET ||",
 		"имя_a || b_поля || SECRET ||",
 		"**x__a || b__y || SECRET ||**",
+		"_____ (_ || SECRET_ ||",
 	} {
 		plain, entities := ParseMarkdown(input)
 

@@ -499,17 +499,16 @@ func isCustomEmojiID(s string) bool {
 	return err == nil && id > 0
 }
 
-// isAlphanumeric reports whether the byte is an ASCII letter or digit.
-func isAlphanumeric(b byte) bool {
-	return (b >= 'a' && b <= 'z') ||
-		(b >= 'A' && b <= 'Z') ||
-		(b >= '0' && b <= '9')
+// inWord reports whether char is part of a word in any script. An emoji's
+// variation selector is a combining mark too, but belongs to no word.
+func inWord(char rune) bool {
+	return unicode.In(char, unicode.L, unicode.N, unicode.Mn, unicode.Mc) && !unicode.Is(unicode.Variation_Selector, char)
 }
 
 // needsWordBoundary reports whether the marker requires word boundaries
 // (CommonMark rule: _ only triggers at word boundaries, * works anywhere).
 func needsWordBoundary(marker inlineMarker) bool {
-	return marker.open == "_"
+	return marker.open[0] == markerItalicUnderline[0]
 }
 
 // tryMarker attempts to match an inline marker at position.
@@ -524,8 +523,8 @@ func tryMarker(
 			continue
 		}
 
-		if needsWordBoundary(marker) &&
-			pos > 0 && isAlphanumeric(text[pos-1]) {
+		before, _ := utf8.DecodeLastRuneInString(strings.TrimRight(text[:pos], marker.open[:1]))
+		if needsWordBoundary(marker) && inWord(before) {
 			continue
 		}
 
@@ -550,11 +549,11 @@ func matchMarker(
 		return pos
 	}
 
-	// Word-boundary check for closing marker: _ must not be
-	// followed by an alphanumeric character.
+	// Word-boundary check for closing marker: a run of underscores must
+	// not be followed by a word.
 	if needsWordBoundary(marker) {
-		endPos := pos + len(marker.open) + closeIdx + len(marker.close)
-		if endPos < len(text) && isAlphanumeric(text[endPos]) {
+		next, _ := utf8.DecodeRuneInString(strings.TrimLeft(after[closeIdx:], marker.close[:1]))
+		if inWord(next) {
 			return pos
 		}
 	}

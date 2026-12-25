@@ -41,6 +41,10 @@ func describeEntities(t *testing.T, plain string, entities []tg.MessageEntityCla
 			out = append(out, fmt.Sprintf("bold[%s]", covered))
 		case *tg.MessageEntityItalic:
 			out = append(out, fmt.Sprintf("italic[%s]", covered))
+		case *tg.MessageEntityUnderline:
+			out = append(out, fmt.Sprintf("underline[%s]", covered))
+		case *tg.MessageEntityStrike:
+			out = append(out, fmt.Sprintf("strike[%s]", covered))
 		case *tg.MessageEntityBlockquote:
 			out = append(out, fmt.Sprintf("quote[%s]", covered))
 		case *tg.MessageEntityPre:

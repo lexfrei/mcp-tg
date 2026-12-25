@@ -30,9 +30,10 @@ import (
 var markdownHints = sync.OnceValue(func() []*regexp.Regexp {
 	// (?m)(?:^|\s) — the opening marker must start a word.
 	return []*regexp.Regexp{
-		regexp.MustCompile("`[^`\n]+`"),                               // inline code
-		regexp.MustCompile(`(?m)(?:^|\s)\*\*\S(?:[^*\n]*\S)?\*\*`),    // bold
-		regexp.MustCompile(`(?m)(?:^|\s)__\S(?:[^_\n]*\S)?__`),        // underline
+		regexp.MustCompile("`[^`\n]+`"),                            // inline code
+		regexp.MustCompile(`(?m)(?:^|\s)\*\*\S(?:[^*\n]*\S)?\*\*`), // bold
+		// Underline: "__a__b" is not one.
+		regexp.MustCompile(`(?m)(?:^|\s)_{2,3}[^\s_](?:[^_\n]*[^\s_])?_{2,3}(?:$|[^_\p{L}\p{N}\p{M}])`),
 		regexp.MustCompile(`(?m)(?:^|\s)~~\S(?:[^~\n]*\S)?~~`),        // strikethrough
 		regexp.MustCompile(`(?m)(?:^|\s)\|\|\S(?:[^|\n]*\S)?\|\|`),    // spoiler
 		regexp.MustCompile(`(?m)(?:^|\s)\[[^\]\n]+\]\([^)\s]+\)`),     // [text](url)

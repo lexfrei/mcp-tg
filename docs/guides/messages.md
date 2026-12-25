@@ -254,6 +254,10 @@ Each entry of a custom emoji pack, and each result of `tg_custom_emoji_search` a
 
 Reactions spell a custom emoji differently, as `custom:<document_id>` — see [Reactions](reactions.md).
 
+### Emphasis Markers
+
+Underscores inside a word, in any script, are part of the word: `user__profile__name` is sent as written.
+
 ### Links
 
 The target of a `[text](url)` link may contain parentheses as long as they balance: `[docs](https://example.com/x_(y))` links to `https://example.com/x_(y)`, and so does the same link with a backslash before either parenthesis of the pair. When they do not balance, or whitespace stands between the first `)` and the one that would balance, the target ends at the first `)`; write a lone parenthesis as `%28` or `%29`. A code block inside a target makes it no link: the brackets are sent as text and the block as a block.

@@ -26,7 +26,8 @@ func giftFamily(action string) bool {
 		telegram.ServiceMessagePriceChanged, telegram.ServiceThemeChanged, telegram.ServiceWallpaperChanged,
 		telegram.ServiceGiftOffer, telegram.ServiceGiftOfferDeclined, telegram.ServiceGiftOnchainOffer,
 		telegram.ServiceSuggestedPostApproved, telegram.ServiceSuggestedPostRejected,
-		telegram.ServiceSuggestedPostPaid, telegram.ServiceSuggestedPostRefunded:
+		telegram.ServiceSuggestedPostPaid, telegram.ServiceSuggestedPostRefunded,
+		telegram.ServiceBoostsApplied:
 		return true
 	default:
 		return false
@@ -155,6 +156,8 @@ func settingDetails(action *telegram.ServiceAction) []string {
 		if action.Count != 0 {
 			details = append(details, fmt.Sprintf("%d messages", action.Count))
 		}
+	case telegram.ServiceBoostsApplied:
+		details = append(details, fmt.Sprintf("%d boosts", action.Count))
 	case telegram.ServiceMessagePriceChanged:
 		details = append(details, noPriceDetails(action)...)
 	case telegram.ServiceThemeChanged:

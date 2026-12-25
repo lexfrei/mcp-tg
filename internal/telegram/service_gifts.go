@@ -62,7 +62,7 @@ const (
 func giftFamilyAction(action tg.MessageActionClass) *ServiceAction {
 	return cmp.Or(
 		giftAction(action), offerAction(action), suggestedPostAction(action), giveawayAction(action),
-		paymentAction(action), appearanceAction(action),
+		paymentAction(action), appearanceAction(action), boostAction(action), walletAction(action),
 	)
 }
 
@@ -316,6 +316,29 @@ func appearanceAction(action tg.MessageActionClass) *ServiceAction {
 		return changed
 	case *tg.MessageActionSetChatWallPaper:
 		return &ServiceAction{Action: ServiceWallpaperChanged, ForBoth: typed.ForBoth}
+	default:
+		return nil
+	}
+}
+
+func boostAction(action tg.MessageActionClass) *ServiceAction {
+	if boost, ok := action.(*tg.MessageActionBoostApply); ok {
+		return &ServiceAction{Action: ServiceBoostsApplied, Count: boost.Boosts}
+	}
+
+	return nil
+}
+
+// walletAction gives names only: Telegram's API reference describes no field
+// of the first two, and the third has none.
+func walletAction(action tg.MessageActionClass) *ServiceAction {
+	switch action.(type) {
+	case *tg.MessageActionGramTransfer:
+		return &ServiceAction{Action: ServiceGramTransfer}
+	case *tg.MessageActionWalletTonConnectRequest:
+		return &ServiceAction{Action: ServiceTonConnectRequest}
+	case *tg.MessageActionNoPaidMessagesTokenUsed:
+		return &ServiceAction{Action: ServiceNoPaidMessagesToken}
 	default:
 		return nil
 	}

@@ -98,6 +98,19 @@ func TestServiceText_SuggestedPosts(t *testing.T) {
 	}
 }
 
+func TestServiceText_BoostsAndWallet(t *testing.T) {
+	for want, action := range map[string]telegram.ServiceAction{
+		"boosts applied (4 boosts)":         {Action: telegram.ServiceBoostsApplied, Count: 4},
+		"Gram transfer":                     {Action: telegram.ServiceGramTransfer},
+		"TON Connect request to the wallet": {Action: telegram.ServiceTonConnectRequest},
+		"a no-paid-messages token was used": {Action: telegram.ServiceNoPaidMessagesToken},
+	} {
+		if got := serviceText(&action); got != want {
+			t.Errorf("serviceText = %q, want %q", got, want)
+		}
+	}
+}
+
 func TestServiceText_PaymentsAndAppearance(t *testing.T) {
 	bob := namedUser(8, "Bob", "bob")
 

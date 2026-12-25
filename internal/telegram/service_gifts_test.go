@@ -264,6 +264,30 @@ func TestConvertServiceMessage_SuggestedPosts(t *testing.T) {
 	})
 }
 
+func TestConvertServiceMessage_BoostsAndWallet(t *testing.T) {
+	checkServiceCases(t, map[string]serviceCase{
+		"boosts": {
+			action: &tg.MessageActionBoostApply{Boosts: 4}, want: ServiceAction{Action: ServiceBoostsApplied, Count: 4},
+		},
+		"transfer": {
+			action: &tg.MessageActionGramTransfer{
+				Amount: 1, PeerAddress: "address", TransactionID: "tx", Comment: "for lunch", OnrampProviderName: "provider",
+			},
+			want: ServiceAction{Action: ServiceGramTransfer},
+		},
+		"wallet connection request": {
+			action: &tg.MessageActionWalletTonConnectRequest{
+				Accepted: true, SessionID: 1, Expires: 2, Topic: "topic", TraceID: "trace", DappName: "app",
+			},
+			want: ServiceAction{Action: ServiceTonConnectRequest},
+		},
+		"token": {
+			action: &tg.MessageActionNoPaidMessagesTokenUsed{},
+			want:   ServiceAction{Action: ServiceNoPaidMessagesToken},
+		},
+	})
+}
+
 func TestConvertServiceMessage_Giveaways(t *testing.T) {
 	checkServiceCases(t, map[string]serviceCase{
 		"premium started": {
@@ -376,6 +400,10 @@ func giftFamilyActions() []tg.MessageActionClass {
 		&tg.MessageActionSuggestedPostApproval{Rejected: true},
 		&tg.MessageActionSuggestedPostSuccess{},
 		&tg.MessageActionSuggestedPostRefund{},
+		&tg.MessageActionBoostApply{},
+		&tg.MessageActionGramTransfer{},
+		&tg.MessageActionWalletTonConnectRequest{},
+		&tg.MessageActionNoPaidMessagesTokenUsed{},
 		&tg.MessageActionGiveawayLaunch{},
 		&tg.MessageActionGiveawayResults{},
 		&tg.MessageActionPrizeStars{},
@@ -431,7 +459,7 @@ func TestConvertServiceMessage_SurfacesNoOtherSourceText(t *testing.T) {
 	secrets := map[string]bool{
 		".Slug": false, ".Payload": false, ".Info.Phone": false, ".Charge.ID": false, ".Charge.ProviderChargeID": false,
 		".TransactionID": false, ".InvoiceSlug": false, ".PrepaidUpgradeHash": false,
-		".OfferAddress": false,
+		".OfferAddress": false, ".PeerAddress": false, ".Comment": false, ".Topic": false, ".TraceID": false,
 	}
 
 	for _, action := range giftFamilyActions() {
@@ -465,20 +493,6 @@ func TestConvertServiceMessage_SurfacesNoOtherSourceText(t *testing.T) {
 	for path, marked := range secrets {
 		if !marked {
 			t.Errorf("no action had %s to mark, so nothing checks it", path)
-		}
-	}
-}
-
-func TestConvertServiceMessage_UnmappedMoneyActionsKeepTheirRawType(t *testing.T) {
-	for _, action := range []tg.MessageActionClass{
-		&tg.MessageActionBoostApply{},
-		&tg.MessageActionGramTransfer{},
-		&tg.MessageActionWalletTonConnectRequest{},
-		&tg.MessageActionNoPaidMessagesTokenUsed{},
-	} {
-		want := ServiceAction{Action: ServiceOther, RawType: action.TypeName()}
-		if got := convertServiceMessage(serviceMessage(3, action)).Service; !reflect.DeepEqual(*got, want) {
-			t.Errorf("service = %+v, want %+v", *got, want)
 		}
 	}
 }

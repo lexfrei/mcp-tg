@@ -38,6 +38,10 @@ const (
 	ServiceGiveawayPrize         = "giveaway_prize"
 	ServicePaymentSent           = "payment_sent"
 	ServicePaymentRefunded       = "payment_refunded"
+	ServiceBoostsApplied         = "boosts_applied"
+	ServiceGramTransfer          = "gram_transfer"
+	ServiceTonConnectRequest     = "ton_connect_request"
+	ServiceNoPaidMessagesToken   = "no_paid_messages_token_used"
 	ServiceMessagePriceChanged   = "message_price_changed"
 	ServiceThemeChanged          = "theme_changed"
 	ServiceWallpaperChanged      = "wallpaper_changed"
@@ -81,6 +85,10 @@ func ServiceActions() []string {
 		ServiceGiveawayPrize,
 		ServicePaymentSent,
 		ServicePaymentRefunded,
+		ServiceBoostsApplied,
+		ServiceGramTransfer,
+		ServiceTonConnectRequest,
+		ServiceNoPaidMessagesToken,
 		ServiceMessagePriceChanged,
 		ServiceThemeChanged,
 		ServiceWallpaperChanged,
@@ -126,7 +134,7 @@ type ServiceAction struct {
 	CryptoAmount   string `json:"cryptoAmount,omitempty"`
 	CryptoCurrency string `json:"cryptoCurrency,omitempty"`
 	Recurring      bool   `json:"recurring,omitempty"`
-	Count          int    `json:"count,omitempty"` // giveaway winners, or refunded messages
+	Count          int    `json:"count,omitempty"` // giveaway winners, refunded messages or boosts
 	UnclaimedCount int    `json:"unclaimedCount,omitempty"`
 	Unclaimed      bool   `json:"unclaimed,omitempty"` // the prize had no winner and went back
 	DirectMessages bool   `json:"directMessages,omitempty"`

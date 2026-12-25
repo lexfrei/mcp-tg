@@ -84,7 +84,7 @@ On a change of the chat photo, `tg_media_view`, `tg_media_download` and `tg_medi
 | `amount` / `currency` | A price or payment as an integer in the smallest unit of the currency: `145` with `USD` is $1.45, and one unit of `XTR` is one Telegram Star |
 | `cryptoAmount` / `cryptoCurrency` | The same for a cryptocurrency, with the amount as a decimal string |
 | `recurring` | The payment belongs to a subscription; absent otherwise |
-| `count` | Giveaway winners, or refunded messages |
+| `count` | Giveaway winners, refunded messages or applied boosts |
 | `unclaimedCount` | Giveaway prizes nobody got |
 | `unclaimed` | A prize of Telegram Stars found no winner and went back to the giveaway's creator; absent otherwise |
 | `directMessages` | The channel takes direct messages at this price; absent when it does not, and always absent in a supergroup |
@@ -97,7 +97,7 @@ On a change of the chat photo, `tg_media_view`, `tg_media_download` and `tg_medi
 | `payerInitiated` | The payer refunded the Stars a suggested post was paid with; absent when the post was deleted too early instead |
 | `rawType` | Telegram's own name of the action, only with `other` |
 
-Actions: `chat_created`, `channel_created`, `member_joined`, `member_joined_by_link`, `member_joined_by_request`, `members_added`, `member_left`, `member_removed`, `title_changed`, `photo_changed`, `photo_removed`, `message_pinned`, `migrated_to`, `migrated_from`, `topic_created`, `topic_edited`, `phone_call`, `conference_call`, `group_call_started`, `group_call_ended`, `auto_delete_changed`, `gift`, `gift_offer`, `gift_offer_declined`, `gift_onchain_offer`, `suggested_post_approved`, `suggested_post_rejected`, `suggested_post_paid`, `suggested_post_refunded`, `giveaway_started`, `giveaway_ended`, `giveaway_prize`, `payment_sent`, `payment_refunded`, `message_price_changed`, `theme_changed`, `wallpaper_changed`, `other`. Everything without a value of its own comes as `other`, with `rawType` such as `messageActionBoostApply`.
+Actions: `chat_created`, `channel_created`, `member_joined`, `member_joined_by_link`, `member_joined_by_request`, `members_added`, `member_left`, `member_removed`, `title_changed`, `photo_changed`, `photo_removed`, `message_pinned`, `migrated_to`, `migrated_from`, `topic_created`, `topic_edited`, `phone_call`, `conference_call`, `group_call_started`, `group_call_ended`, `auto_delete_changed`, `gift`, `gift_offer`, `gift_offer_declined`, `gift_onchain_offer`, `suggested_post_approved`, `suggested_post_rejected`, `suggested_post_paid`, `suggested_post_refunded`, `giveaway_started`, `giveaway_ended`, `giveaway_prize`, `payment_sent`, `payment_refunded`, `boosts_applied`, `gram_transfer`, `ton_connect_request`, `no_paid_messages_token_used`, `message_price_changed`, `theme_changed`, `wallpaper_changed`, `other`. Everything without a value of its own comes as `other`, with `rawType` such as `messageActionScreenshotTaken`.
 
 For `message_pinned` the object does not say which message was pinned. The reply header does: `replyTo.messageId` is the ID of the pinned message, and [`resolveReplies: true`](#resolving-parent-messages) puts its text in `replyToMessage.text`. Checked on a live account in a private supergroup.
 
@@ -117,7 +117,7 @@ The value of a gift code is never returned, because it is what redeems the subsc
 
 When `giftFrom` is absent, Telegram did not name the giver in the gift itself. Who the sender of the message is then, for an anonymous gift or a gift to a channel, has not been checked against a live account.
 
-Boosts and wallet transfers have no action of their own and come as `other`.
+Three actions come with nothing but their name: `gram_transfer`, a transfer of Gram, `ton_connect_request`, a request to the wallet over TON Connect, and `no_paid_messages_token_used`. Telegram's API reference does not describe the fields of the first two, so open the message in a Telegram app for the rest; the third has no fields.
 
 ### Offers for collectibles
 

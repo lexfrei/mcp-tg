@@ -7,6 +7,7 @@ package events
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"math"
 
 	"github.com/cockroachdb/errors"
@@ -113,7 +114,10 @@ func list(registry *tools.Registry, params *ListParams) (*ListResult, error) {
 			Name:  MessageReceived,
 			Title: "Message received",
 			Description: "Fires when a message from someone else arrives in a Telegram chat, group or channel. " +
-				"Messages this account sent are not events",
+				"Messages this account sent are not events. " +
+				fmt.Sprintf("One poll normally reads up to %d messages after the cursor, whoever sent them, ", telegram.PageAfterLimit) +
+				"and sets hasMore while more may follow, so an old cursor in a busy chat takes many polls. " +
+				"maxAgeMs drops old events but does not skip reading them: to start from now, poll without a cursor",
 			Delivery:      []string{deliveryPoll},
 			InputSchema:   argumentsSchema(),
 			PayloadSchema: payloadSchema(registry),

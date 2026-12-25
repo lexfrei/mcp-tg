@@ -36,6 +36,7 @@ type scriptedClient struct {
 	thread     map[int][]telegram.Message
 	resolveErr error
 	historyErr error
+	noForward  bool // the forward read is not usable, so the newest page stands in
 	resolves   int
 	selfReads  int
 }
@@ -77,6 +78,37 @@ func (c *scriptedClient) GetNewestPage(_ context.Context, _ telegram.InputPeer, 
 	}
 
 	page.Messages = slices.Clone(raw)
+
+	return page, nil
+}
+
+func (c *scriptedClient) GetPageAfter(
+	ctx context.Context, peer telegram.InputPeer, topicID, after int,
+) (telegram.PageAfter, error) {
+	newest, err := c.GetNewestPage(ctx, peer, topicID)
+	if err != nil || c.noForward {
+		return telegram.PageAfter{
+			Messages: newest.Messages, Oldest: newest.Oldest, Newest: newest.Newest,
+			Truncated: newest.HasMore && newest.Oldest > after+1,
+		}, err
+	}
+
+	raw := c.history
+	if topicID != 0 {
+		raw = c.thread[topicID]
+	}
+
+	above := slices.IndexFunc(raw, func(msg telegram.Message) bool { return msg.ID <= after })
+	if above < 0 {
+		above = len(raw)
+	}
+
+	raw = raw[max(0, above-telegram.PageAfterLimit):min(above+1, len(raw))]
+	page := telegram.PageAfter{Messages: slices.Clone(raw), HasMore: above >= telegram.PageAfterLimit}
+
+	if len(raw) > 0 {
+		page.Newest, page.Oldest = raw[0].ID, raw[len(raw)-1].ID
+	}
 
 	return page, nil
 }
@@ -193,8 +225,72 @@ func TestPoll_MaxEventsDrainsInBatches(t *testing.T) {
 	checkPoll(t, mustPoll(t, poll, params), []int{13}, 13, false, false)
 }
 
-func TestPoll_MoreThanAPageIsTruncated(t *testing.T) {
+// intRange lists the IDs from first to last.
+func intRange(first, last int) []int {
+	ids := make([]int, 0, last-first+1)
+	for id := first; id <= last; id++ {
+		ids = append(ids, id)
+	}
+
+	return ids
+}
+
+func TestPoll_DrainsMoreThanAPage(t *testing.T) {
+	const page = telegram.PageAfterLimit
+
+	last := 10 + page + 5
+	poll := newPoller(newScriptedClient(intRange(10, last)...))
+
+	checkPoll(t, mustPoll(t, poll, pollParams(at(10))), intRange(11, 10+page), 10+page, false, true)
+	checkPoll(t, mustPoll(t, poll, pollParams(at(10+page))), intRange(11+page, last), last, false, false)
+}
+
+func TestPoll_MaxEventsDrainsABacklogOfSeveralPages(t *testing.T) {
+	batch, last := 60, 10+2*telegram.PageAfterLimit
+	poll := newPoller(newScriptedClient(intRange(10, last)...))
+	cursor := 10
+
+	for cursor < last {
+		params := pollParams(at(cursor))
+		params.MaxEvents = &batch
+		next := min(cursor+batch, last)
+
+		checkPoll(t, mustPoll(t, poll, params), intRange(cursor+1, next), next, false, next < last)
+		cursor = next
+	}
+}
+
+// Message IDs of a private chat have gaps, and one above the cursor is not a
+// skipped message.
+func TestPoll_GapAboveTheCursorIsNotTruncated(t *testing.T) {
+	const page = telegram.PageAfterLimit
+
+	poll := newPoller(newScriptedClient(append([]int{10}, intRange(501, 501+page)...)...))
+
+	checkPoll(t, mustPoll(t, poll, pollParams(at(10))), intRange(501, 500+page), 500+page, false, true)
+	checkPoll(t, mustPoll(t, poll, pollParams(at(500+page))), []int{501 + page}, 501+page, false, false)
+}
+
+// Joins are never events, so a page of them has none to return, but what
+// follows them must still be reached.
+func TestPoll_PageOfServiceMessagesIsReadPast(t *testing.T) {
+	const page = telegram.PageAfterLimit
+
+	client := newScriptedClient(10)
+	for _, id := range intRange(11, 10+page) {
+		client.join(id)
+	}
+
+	client.receive(friendID, 11+page)
+	poll := newPoller(client)
+
+	checkPoll(t, mustPoll(t, poll, pollParams(at(10))), nil, 10+page, false, true)
+	checkPoll(t, mustPoll(t, poll, pollParams(at(10+page))), []int{11 + page}, 11+page, false, false)
+}
+
+func TestPoll_MoreThanAPageIsTruncatedWithoutAForwardRead(t *testing.T) {
 	client := newScriptedClient()
+	client.noForward = true
 	want := make([]int, 0, telegram.DefaultLimit)
 
 	for id := range telegram.DefaultLimit + 5 {
@@ -208,10 +304,11 @@ func TestPoll_MoreThanAPageIsTruncated(t *testing.T) {
 	checkPoll(t, mustPoll(t, newPoller(client), pollParams(at(10))), want, want[len(want)-1], true, false)
 }
 
-// A run of joins can push an unread message off the page and leave nothing on
+// Without a forward read a run of joins can push an unread message off the page and leave nothing on
 // it to return. The skip must be reported, and only once.
 func TestPoll_FullPageOfServiceMessagesIsTruncatedOnce(t *testing.T) {
 	client := newScriptedClient(10, 11)
+	client.noForward = true
 	last := 11 + telegram.DefaultLimit
 
 	for id := 12; id <= last; id++ {

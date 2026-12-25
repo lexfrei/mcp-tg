@@ -42,6 +42,12 @@ func (c *eventsChat) GetNewestPage(context.Context, tgclient.InputPeer, int) (tg
 	return page, nil
 }
 
+func (c *eventsChat) GetPageAfter(ctx context.Context, peer tgclient.InputPeer, topicID, _ int) (tgclient.PageAfter, error) {
+	page, err := c.GetNewestPage(ctx, peer, topicID)
+
+	return tgclient.PageAfter{Messages: page.Messages, Oldest: page.Oldest, Newest: page.Newest}, err
+}
+
 func eventsServer(t *testing.T, client tgclient.Client, authDone chan struct{}) *mcp.Server {
 	t.Helper()
 

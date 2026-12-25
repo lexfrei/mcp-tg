@@ -52,33 +52,30 @@ func NewestMessageID(
 	return page.Newest, errors.Wrap(err, "reading the newest messages")
 }
 
-// NewMessagePage is one read of a chat's newest messages: the ones above the
-// baseline that pass the filter, oldest first, whether newer-than-baseline
-// messages may lie beyond the page, and the IDs the page spans, service
-// messages included.
+// NewMessagePage is one read of what follows a baseline: the messages that
+// pass the filter, oldest first, and the IDs the page spans, service messages
+// included. HasMore says that more may follow above Newest. Truncated says that
+// some between the baseline and Oldest may have been skipped.
 type NewMessagePage struct {
-	Fresh          []telegram.Message
-	Truncated      bool
-	Oldest, Newest int
+	Fresh              []telegram.Message
+	HasMore, Truncated bool
+	Oldest, Newest     int
 }
 
-// NewMessages reads one page of up to 100 messages. When more than that
-// arrived since after, the page holds only the newest and the rest are
-// reported as truncated. A non-zero topicID reads one forum topic or reply
-// thread instead of the whole chat.
+// NewMessages reads one page of what GetPageAfter finds after a message. A non-zero
+// topicID reads one forum topic or reply thread instead of the whole chat.
 func NewMessages(
 	ctx context.Context, client telegram.Client, peer telegram.InputPeer, topicID, after int, filter *NewMessageFilter,
 ) (NewMessagePage, error) {
-	read, err := client.GetNewestPage(ctx, peer, topicID)
+	read, err := client.GetPageAfter(ctx, peer, topicID, after)
 	if err != nil {
-		return NewMessagePage{}, errors.Wrap(err, "reading the newest messages")
+		return NewMessagePage{}, errors.Wrap(err, "reading new messages")
 	}
 
 	page := NewMessagePage{
-		Fresh: make([]telegram.Message, 0, len(read.Messages)),
-		// The page was full and even its oldest message is new: what arrived
-		// between after and that one was not read.
-		Truncated: read.HasMore && read.Oldest > after+1,
+		Fresh:     make([]telegram.Message, 0, len(read.Messages)),
+		HasMore:   read.HasMore,
+		Truncated: read.Truncated,
 		Oldest:    read.Oldest,
 		Newest:    read.Newest,
 	}

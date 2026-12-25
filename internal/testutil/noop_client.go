@@ -38,6 +38,10 @@ func (NoopClient) GetNewestPage(context.Context, telegram.InputPeer, int) (teleg
 	return telegram.NewestPage{}, nil
 }
 
+func (NoopClient) GetPageAfter(context.Context, telegram.InputPeer, int, int) (telegram.PageAfter, error) {
+	return telegram.PageAfter{}, nil
+}
+
 func (NoopClient) SearchMessages(
 	_ context.Context, _ telegram.InputPeer, _ string, _ telegram.SearchOpts,
 ) ([]telegram.Message, int, error) {

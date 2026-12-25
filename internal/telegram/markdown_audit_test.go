@@ -271,6 +271,35 @@ func TestAudit_BackslashHardBreakStable(t *testing.T) {
 
 // Known limitations that are sent in a form of their own. They pin what goes
 // out, not what should.
+func TestAudit_ListsAndSpoilersKnownLimitation(t *testing.T) {
+	checkMarkerCases(t, []markerCase{
+		{
+			"asterisk list with a spoiler", "* a\n* b\n* ||secret||",
+			" a\n b\n* secret",
+			[]string{"italic[ a\n]", "spoiler[secret]"},
+		},
+		{
+			"asterisk list with loose bars", "* a || b\n* || secret ||",
+			" a || b\n  secret ",
+			[]string{"italic[ a || b\n]", "spoiler[ secret ]"},
+		},
+		{
+			"dash list with loose bars", "- a || b\n- || secret ||",
+			"- a  b\n-  secret ||",
+			[]string{"spoiler[ b\n- ]"},
+		},
+		{"identifier with a spoiler", "a__b__c ||secret||", "abc secret", []string{"underline[b]", "spoiler[secret]"}},
+	})
+}
+
+func TestAudit_AsteriskPairsAcrossCodeAndItemsKnownLimitation(t *testing.T) {
+	checkMarkerCases(t, []markerCase{
+		{"into a code span", "* see *.go, not `*_test.go`", "* see .go, not `_test.go`", []string{"italic[.go, not `]"}},
+		{"into a code span, dash list", "- see *.go, not `*_test.go`", "- see .go, not `_test.go`", []string{"italic[.go, not `]"}},
+		{"into a later item", "* 5*x one\n* 5*x two", "* 5x one\n* 5x two", []string{"italic[x one\n* 5]"}},
+	})
+}
+
 func TestAudit_UnderscoresAndWordsKnownLimitation(t *testing.T) {
 	checkMarkerCases(t, []markerCase{
 		{"underline inside an italic", "_a __b__ c_", "_a b c_", []string{"underline[b]"}},

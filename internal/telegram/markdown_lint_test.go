@@ -13,6 +13,8 @@ func TestLooksLikeMarkdown_Positives(t *testing.T) {
 		"uneven underline": "__a___",
 		"dunder in parens": "call (or __init__).",
 		"dunder with bars": "a || b || c and __a__b",
+		"bold italic":      "***both***",
+		"bold lead-ins":    "* **Speed**: fast\n* **Size**: small",
 		"strike":           "that idea is ~~dead~~ alive",
 		"spoiler":          "the killer is ||the butler||",
 		"link":             "see [the docs](https://example.com/page)",
@@ -57,12 +59,17 @@ func TestLooksLikeMarkdown_Negatives(t *testing.T) {
 		"dunder mid-word":    "the a__b__c identifier",
 		"dunder then word":   "the __a__b identifier",
 		"dunder with one or": "a || b and __a__b",
+		"bullets with bars":  "* a || b\n* c || d",
 		"dunder then script": "имя __a__я тут",
 		"dunder then accent": "the __a__\u0306 identifier",
 		"dunder then vowel":  "the __क__\u093e identifier",
 		"dunder then run":    "the __a___b identifier",
 		"cyrillic snake":     "имя_поля_тут",
 		"blank to fill in":   "* name: _____\n* date: _____",
+		"rule of asterisks":  "a\n******\n* b",
+		"asterisk bullets":   "* one\n* two",
+		"nested bullets":     "- one\n  * two\n  * three",
+		"quoted bullets":     "> * one\n> * two",
 	}
 
 	for name, text := range cases {

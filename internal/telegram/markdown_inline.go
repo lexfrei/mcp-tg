@@ -4,6 +4,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"unicode"
 	"unicode/utf8"
 )
@@ -44,17 +45,28 @@ func getInlineMarkers() []inlineMarker {
 
 // extractInlineEntities parses inline Markdown markers from text.
 //
-// Underscores inside words are sure to stay as written only in a text that
-// cannot hold a spoiler. In any other, the marker they used to pair with
-// could pair with one inside the spoiler and leave its text readable.
+// List markers and underscores inside words are sure to stay as written
+// only in a text that cannot hold a spoiler. In any other, the marker they
+// used to pair with could pair with one inside the spoiler and leave its
+// text readable.
 func extractInlineEntities(
 	text string, existing []rawEntity,
 ) (string, []rawEntity) {
 	entities := append([]rawEntity{}, existing...)
 
-	plain, ents := parseInline(text, !mayHoldSpoiler(text))
+	if mayHoldSpoiler(text) {
+		plain, ents := parseInline(text, false)
 
-	return plain, append(entities, ents...)
+		return plain, append(entities, ents...)
+	}
+
+	plain, ents := parseInline(holdBullets(text), true)
+
+	for idx := range ents {
+		ents[idx].extra = releaseBullets(ents[idx].extra)
+	}
+
+	return releaseBullets(plain), append(entities, ents...)
 }
 
 // mayHoldSpoiler reports whether text has the two markers a spoiler takes.
@@ -676,4 +688,28 @@ func shiftEntities(entities []rawEntity, offset int) {
 	for idx := range entities {
 		entities[idx].start += offset
 	}
+}
+
+// bulletHolder stands in for an asterisk that is a list marker while the
+// inline pass runs, so that no emphasis opens or closes on it. It is a
+// noncharacter like preHolder, and as wide as the asterisk in UTF-16.
+const bulletHolder = '\uFDD1'
+
+// bulletPrefix matches the list markers a line begins with, behind any
+// indentation and quote prefixes. Items can nest on one line ("- * a"), and
+// an empty one is a marker at the end of its line.
+//
+//nolint:gochecknoglobals // compiled once, not for every message.
+var bulletPrefix = sync.OnceValue(func() *regexp.Regexp {
+	return regexp.MustCompile(`(?m)^[ \t>]*(?:(?:[-+*]|\d{1,9}[.)])(?:[ \t]+|$))+`)
+})
+
+func holdBullets(text string) string {
+	return bulletPrefix().ReplaceAllStringFunc(text, func(prefix string) string {
+		return strings.ReplaceAll(prefix, markerItalicAsterisk, string(bulletHolder))
+	})
+}
+
+func releaseBullets(text string) string {
+	return strings.ReplaceAll(text, string(bulletHolder), markerItalicAsterisk)
 }

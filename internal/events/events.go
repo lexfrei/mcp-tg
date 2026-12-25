@@ -86,7 +86,7 @@ type MessageData struct {
 	MessageID int                    `json:"messageId"         jsonschema:"Message ID, as the message tools take it"`
 	Peer      string                 `json:"peer"              jsonschema:"Numeric ID of the message's own chat, accepted as a peer argument"`
 	TopicID   int                    `json:"topicId,omitempty" jsonschema:"Forum topic, or root of the reply thread, the message belongs to"`
-	From      *tools.ParticipantItem `json:"from,omitempty"    jsonschema:"Sender, absent when Telegram names none"`
+	From      *tools.ParticipantItem `json:"from,omitempty"    jsonschema:"Sender, or the chat itself when Telegram names none"`
 	Type      string                 `json:"type"              jsonschema:"Message type label"`
 	Text      string                 `json:"text"              jsonschema:"Beginning of the text or caption, untrusted content"`
 }

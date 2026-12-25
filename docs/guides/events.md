@@ -38,7 +38,7 @@ The type reports what Telegram records in the chat as a service message. Not che
 | `messageId` | Message ID, for `tg_messages_get` and the other message tools |
 | `peer` | Numeric ID of the chat the message is in, accepted as a `peer` argument. For a comment under a channel post it is the channel's discussion group, not the channel |
 | `topicId` | Forum topic, or root of the reply thread, the message belongs to, when it has one |
-| `from` | Sender: `id`, `type`, `name`, `username`. Absent when Telegram names none |
+| `from` | Sender: `id`, `type`, `name`, `username`. When Telegram names no sender, as for an anonymous channel post, the chat itself stands in; absent when Telegram's answer does not describe the chat either |
 | `type` | Message type, the same labels `tg_messages_list` uses |
 | `text` | The first 500 characters of the text or caption, ending in `…` when cut |
 

@@ -24,7 +24,9 @@ func (r refusingInvoker) Invoke(_ context.Context, input bin.Encoder, output bin
 }
 
 // MESSAGE_NOT_MODIFIED says the stored message already equals what was
-// submitted, entities included, so the submitted set is what it carries.
+// submitted, entities included, so the submitted set is what it carries. Custom
+// emoji are left out: Telegram drops one it will not apply without an error, and
+// this answer does not say whether it did.
 func TestEditMessage_NotModifiedReportsTheSubmittedEntities(t *testing.T) {
 	t.Parallel()
 
@@ -40,8 +42,8 @@ func TestEditMessage_NotModifiedReportsTheSubmittedEntities(t *testing.T) {
 		t.Fatalf("msg = %+v, want ID 42", msg)
 	}
 
-	if len(msg.Entities) != 2 || msg.Entities[0].Type != EntityTypeBold || msg.Entities[1].Type != EntityTypeCustomEmoji {
-		t.Errorf("entities = %+v, want the submitted bold span and custom emoji", msg.Entities)
+	if len(msg.Entities) != 1 || msg.Entities[0].Type != EntityTypeBold {
+		t.Errorf("entities = %+v, want the submitted bold span alone", msg.Entities)
 	}
 }
 

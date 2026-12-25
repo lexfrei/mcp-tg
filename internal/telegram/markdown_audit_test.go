@@ -300,6 +300,17 @@ func TestAudit_AsteriskPairsAcrossCodeAndItemsKnownLimitation(t *testing.T) {
 	})
 }
 
+func TestAudit_BlanksToFillInKnownLimitation(t *testing.T) {
+	checkMarkerCases(t, []markerCase{
+		{
+			"beside a spoiler", "name: _____ date: _____ ||x||", "name: ____ date: ____ x",
+			[]string{"italic[ date: ]", "spoiler[x]"},
+		},
+		{"three underscores", "name: ___ date: ___", "name: _ date: _", []string{"underline[_ date: ]"}},
+		{"unpaired underscore before", "_name: _____", "name: ____", []string{"italic[name: ]"}},
+	})
+}
+
 func TestAudit_UnderscoresAndWordsKnownLimitation(t *testing.T) {
 	checkMarkerCases(t, []markerCase{
 		{"underline inside an italic", "_a __b__ c_", "_a b c_", []string{"underline[b]"}},

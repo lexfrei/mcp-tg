@@ -2,7 +2,9 @@ package telegram
 
 import (
 	"bytes"
+	"regexp"
 	"strings"
+	"sync"
 	"unicode/utf16"
 	"unicode/utf8"
 
@@ -184,8 +186,12 @@ func extractCodeBlocks(text string) (string, []codeBlock) {
 			inner = stripBlockQuotePrefixes(inner)
 		}
 
-		indent := fenceIndent(line)
-		result.Truncate(result.Len() - len(indent))
+		before := parseQuoteLines([]string{line})[0].text
+
+		indent := fenceIndent(before)
+		if indent == before {
+			result.Truncate(result.Len() - len(indent))
+		}
 
 		inner = stripFenceIndent(inner, indent)
 
@@ -403,16 +409,29 @@ func stripBlockQuotePrefixes(inner string) string {
 	return strings.Join(lines, "\n")
 }
 
-// fenceIndent returns the whitespace that line, the text before an opening
-// fence, consists of after its quote prefix. A fence that follows anything
-// else on its line has no indentation.
-func fenceIndent(line string) string {
-	rest := parseQuoteLines([]string{line})[0].text
-	if strings.Trim(rest, " \t") != "" {
-		return ""
+// listMarkers matches the start of a list item, or of nested ones that
+// open on the same line. A tab is left out: its width depends on where it
+// stands.
+//
+//nolint:gochecknoglobals // compiled once, not for every fenced block.
+var listMarkers = sync.OnceValue(func() *regexp.Regexp {
+	return regexp.MustCompile(`^ *(?:(?:[-+*]|\d{1,9}[.)]) +)+$`)
+})
+
+// fenceIndent returns the indentation of a fence that before precedes on
+// its line, quote prefix aside. Whitespace is the indentation itself, and
+// list markers count as spaces, since the item's lines are aligned with
+// the text after them. A fence behind anything else has none.
+func fenceIndent(before string) string {
+	if strings.Trim(before, " \t") == "" {
+		return before
 	}
 
-	return rest
+	if listMarkers().MatchString(before) {
+		return strings.Repeat(" ", len(before))
+	}
+
+	return ""
 }
 
 // stripFenceIndent removes the opening fence's indentation from the lines

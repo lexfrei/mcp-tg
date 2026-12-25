@@ -226,6 +226,37 @@ func TestParseMarkdown_ClosingFenceIndentationIsNotPartOfTheCode(t *testing.T) {
 	}
 }
 
+func TestParseMarkdown_FenceInAListItemOpenedOnItsMarkerLine(t *testing.T) {
+	cases := []struct {
+		name, input, plain string
+		want               []string
+	}{
+		{"bullet", "- ```go\n  x\n    y\n  ```\n- b", "- x\n  y\n- b", []string{"pre[x\n  y]"}},
+		{"number", "10. ```\n    x\n    ```", "10. x", []string{"pre[x]"}},
+		{"number with a parenthesis", "1) ```\n   x\n   ```", "1) x", []string{"pre[x]"}},
+		{"nested item", "- a\n  * ~~~\n    x\n    ~~~", "- a\n  * x", []string{"pre[x]"}},
+		{"item inside an item on one line", "- + ```\n    x\n    ```", "- + x", []string{"pre[x]"}},
+		{"code at the margin", "- ```\nx\n```", "- x", []string{"pre[x]"}},
+		{"code indented by less", "10. ```\n  x\n```", "10. x", []string{"pre[x]"}},
+		{"in a quote", "> - ```\n>   x\n>   ```", "- x", []string{"quote[- x]", "pre[x]"}},
+		{"too many digits for a marker", "1234567890. ```\n x\n```", "1234567890.  x", []string{"pre[ x]"}},
+		{"not a marker", "a. ```\n   x\n```", "a.    x", []string{"pre[   x]"}},
+	}
+
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			plain, entities := ParseMarkdown(test.input)
+			if plain != test.plain {
+				t.Errorf("plain = %q, want %q", plain, test.plain)
+			}
+
+			if got := describeEntities(t, plain, entities); !slices.Equal(got, test.want) {
+				t.Errorf("entities = %q, want %q", got, test.want)
+			}
+		})
+	}
+}
+
 func TestParseMarkdown_MarkupAroundNothingStaysAsWritten(t *testing.T) {
 	for _, text := range []string{
 		"a ** b", "2 ** 3", "****", "a **** b", "a __ b", "____", "a || b", "||||", "~~", "a `` b", "``code``",

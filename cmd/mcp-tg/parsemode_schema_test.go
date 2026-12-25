@@ -175,7 +175,7 @@ func TestParseModeSchema_RejectsBeforeHandler(t *testing.T) {
 }
 
 // TestParseModeSchema_RejectsBeforeHandlerOnEveryTool extends the
-// behavioral pin to all four text tools: they share one helper, but the
+// behavioral pin to every text tool: they share one helper, but the
 // contract is what a client experiences, not what the helper promises.
 func TestParseModeSchema_RejectsBeforeHandlerOnEveryTool(t *testing.T) {
 	baseArgs := map[string]map[string]any{
@@ -183,6 +183,7 @@ func TestParseModeSchema_RejectsBeforeHandlerOnEveryTool(t *testing.T) {
 		"tg_messages_edit":      {"peer": "@x", "messageId": 1, "text": "hi"},
 		"tg_messages_send_file": {"peer": "@x", "path": "/tmp/f"},
 		"tg_media_send_album":   {"peer": "@x", "paths": []any{"/tmp/a"}},
+		"tg_drafts_set":         {"peer": "@x", "text": "hi"},
 	}
 
 	for _, tool := range parseModeTools() {

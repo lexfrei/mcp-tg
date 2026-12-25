@@ -36,12 +36,15 @@ func serverInstructions(policy *tools.ToolPolicy) string {
 	text.WriteString(". ")
 
 	if slices.ContainsFunc(textTools(), policy.Admits) {
-		text.WriteString("Text tools require parseMode ('plain' or 'commonmark'); results report entitiesParsed, " +
+		text.WriteString("Text tools require parseMode ('plain' or 'commonmark'). In commonmark a custom emoji is " +
+			"![\U0001F916](tg://emoji?id=<document id>), with exactly one emoji between the brackets and never inside a link text. ")
+	}
+
+	if slices.ContainsFunc(sentTextTools(), policy.Admits) {
+		text.WriteString("Text tools that send or edit a message report entitiesParsed, " +
 			"the formatting-entity count of the sent message (auto-detected links and hashtags excluded) — " +
 			"0 after a commonmark send whose text CONTAINED formatting means the markdown did not parse, " +
-			"unless that formatting was custom emoji: Telegram drops one it does not accept without an error. " +
-			"In commonmark a custom emoji is ![\U0001F916](tg://emoji?id=<document id>), with exactly one emoji " +
-			"between the brackets and never inside a link text. ")
+			"unless that formatting was custom emoji: Telegram drops one it does not accept without an error. ")
 	}
 
 	text.WriteString("Read-only tools leave the account unchanged")
@@ -57,6 +60,12 @@ func serverInstructions(policy *tools.ToolPolicy) string {
 
 // textTools are the tools that take parseMode.
 func textTools() []*mcp.Tool {
+	return append(sentTextTools(), tools.DraftsSetTool())
+}
+
+// sentTextTools are the text tools whose result carries entitiesParsed.
+// Telegram answers a saved draft with a bool, so there is nothing to count.
+func sentTextTools() []*mcp.Tool {
 	return []*mcp.Tool{
 		tools.MessagesSendTool(), tools.MessagesEditTool(), tools.MessagesSendFileTool(), tools.MediaSendAlbumTool(),
 	}

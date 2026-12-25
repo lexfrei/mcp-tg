@@ -39,7 +39,7 @@ func NewDraftsListHandler(client telegram.Client) mcp.ToolHandlerFor[DraftsListP
 func DraftsListTool() *mcp.Tool {
 	return &mcp.Tool{
 		Name:        "tg_drafts_list",
-		Description: "List the unsent drafts saved in every Telegram chat",
+		Description: "List the unsent drafts saved in every Telegram chat, with their formatting entities",
 		Annotations: readOnlyAnnotations(),
 	}
 }

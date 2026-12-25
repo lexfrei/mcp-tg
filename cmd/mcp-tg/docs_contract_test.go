@@ -732,6 +732,7 @@ var (
 	allowlistDialogCapDecl  = regexp.MustCompile(`(?m)^const allowlistDialogsMaxPages = (\d+)$`)
 	allowlistRetryFirstDecl = regexp.MustCompile(`(?m)^const allowlistRetryFirst = (\d+) \* time\.Second$`)
 	allowlistRetryMaxDecl   = regexp.MustCompile(`(?m)^const allowlistRetryMax = (\d+) \* time\.Minute$`)
+	listingArchiveDecl      = regexp.MustCompile(`(?m)^\s*listingArchiveTimeout = (\d+) \* time\.Second$`)
 )
 
 // The dialog walk's published cap and the failed-entry retry wait come from
@@ -778,6 +779,12 @@ func TestDocsAccessControlNumbers_MatchTheCode(t *testing.T) {
 		if !strings.Contains(page, claim) {
 			t.Errorf("%s does not state %q, derived from allowlistRetryFirst and allowlistRetryMax", docsConfigPage, claim)
 		}
+	}
+
+	listing := readDocsPage(t, "../../internal/completions/listing.go")
+	claim := "cut off after " + strconv.Itoa(number(listing, listingArchiveDecl, "listingArchiveTimeout")) + " seconds"
+	if !strings.Contains(page, claim) {
+		t.Errorf("%s does not state %q, derived from listingArchiveTimeout", docsConfigPage, claim)
 	}
 }
 

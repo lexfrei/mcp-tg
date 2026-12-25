@@ -11,6 +11,13 @@ import (
 // escapes: an even run of them escapes only itself.
 const unescaped = `(?:^|[^\\])(?:\\\\)*`
 
+// angleOpen and linkTitle match what may surround the address in a link
+// target.
+const (
+	angleOpen = `(?:[ \t]*<)`
+	linkTitle = `(?:[ \t]+(?:"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'))?[ \t]*`
+)
+
 // markdownHints compiles conservative approximations of the constructs
 // ParseMarkdown would transform. Precision over recall: single
 // *italic* / _italic_ emphasis and > quotes are deliberately excluded
@@ -35,12 +42,12 @@ const unescaped = `(?:^|[^\\])(?:\\\\)*`
 var markdownHints = sync.OnceValue(func() []*regexp.Regexp {
 	// (?m)(?:^|\s) — the opening marker must start a word.
 	return []*regexp.Regexp{
-		regexp.MustCompile(`(?m)(?:^|\s)\*{2,3}[^\s*](?:[^*\n]*[^\s*])?\*\*`), // bold
-		regexp.MustCompile(`(?m)(?:^|\s)~~\S(?:[^~\n]*\S)?~~`),                // strikethrough
-		regexp.MustCompile(`(?m)(?:^|\s)\|\|\S(?:[^|\n]*\S)?\|\|`),            // spoiler
-		regexp.MustCompile(`(?m)(?:^|\s)\[[^\]\n]+\]\([^)\s]+\)`),             // [text](url)
-		regexp.MustCompile(unescaped + `<https?://[^>\s]+>`),                  // <autolink>
-		regexp.MustCompile(`!\[[^\]\n]*\]\(tg://emoji\?id=[^)\s]*\)`),         // ![alt](tg://emoji?id=N) custom emoji
+		regexp.MustCompile(`(?m)(?:^|\s)\*{2,3}[^\s*](?:[^*\n]*[^\s*])?\*\*`),                                               // bold
+		regexp.MustCompile(`(?m)(?:^|\s)~~\S(?:[^~\n]*\S)?~~`),                                                              // strikethrough
+		regexp.MustCompile(`(?m)(?:^|\s)\|\|\S(?:[^|\n]*\S)?\|\|`),                                                          // spoiler
+		regexp.MustCompile(`(?m)(?:^|\s)\[[^\]\n]+\]\((?:` + angleOpen + `(?:\\.|[^<>\\\n])+>|[^)\s]+)` + linkTitle + `\)`), // [text](url)
+		regexp.MustCompile(unescaped + `<https?://[^>\s]+>`),                                                                // <autolink>
+		regexp.MustCompile(`!\[[^\]\n]*\]\(` + angleOpen + `?tg://emoji\?id=[^)\s]*` + linkTitle + `\)`),                    // custom emoji
 	}
 })
 

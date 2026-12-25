@@ -78,8 +78,9 @@ func mayHoldSpoiler(text string) bool {
 
 // parseInline processes text character by character for inline markers.
 // noSpoiler leaves the underscores inside words of any script and those of
-// a blank to fill in alone, looks for closing markers with findPairClose
-// and reads code spans with codeSpanAt.
+// a blank to fill in alone, looks for closing markers with findPairClose,
+// reads code spans with codeSpanAt, and lets endsTarget and escapedInURL
+// decide where a link target ends.
 func parseInline(text string, noSpoiler bool) (string, []rawEntity) {
 	var result strings.Builder
 
@@ -217,6 +218,7 @@ func parseBracketLink(text string, open int, noSpoiler bool) (bracketLink, bool)
 	)
 
 	lastParen := strings.LastIndexByte(text, ')')
+	unclosed := 0
 	bang := -1
 	pos := open + 1
 
@@ -233,7 +235,7 @@ func parseBracketLink(text string, open int, noSpoiler bool) (bracketLink, bool)
 		case '[':
 			images = append(images, bang == pos-1)
 		case ']':
-			target, end := linkTarget(text, pos+1)
+			target, end := linkTargetOnce(text, pos+1, &unclosed, noSpoiler)
 			hasTarget := end != -1
 
 			if len(images) == 0 {
@@ -265,26 +267,132 @@ func isCustomEmojiTarget(image bool, target string) bool {
 	return image && strings.HasPrefix(target, customEmojiURLPrefix)
 }
 
-// linkTarget reads the "(target)" at pos and returns the target and the
-// position after its closing parenthesis, or -1. A parenthesis may be
-// escaped, as in CommonMark §2.4; a backslash before anything else stays.
+// linkTargetOnce is linkTarget for a search that goes through text from left
+// to right. A line break with no ")" before it is what leaves a target
+// without an end, so none of the others on that line has one. unclosed is the
+// position of that line break, which keeps each of them from being read up to
+// it again. The target of a custom emoji may go past it.
 //
 //nolint:gocritic // unnamedResult conflicts with nonamedreturns linter.
-func linkTarget(text string, pos int) (string, int) {
+func linkTargetOnce(text string, pos int, unclosed *int, noSpoiler bool) (string, int) {
+	if pos < *unclosed && !strings.HasPrefix(text[pos:], "("+customEmojiURL) {
+		return "", -1
+	}
+
+	target, end := linkTarget(text, pos, noSpoiler)
+	if end == -1 && strings.HasPrefix(text[pos:], "(") {
+		*unclosed = pos + strings.IndexByte(text[pos:], '\n')
+	}
+
+	return target, end
+}
+
+// linkTarget reads the "(target)" at pos and returns the target and the
+// position after its closing parenthesis, or -1.
+//
+//nolint:gocritic // unnamedResult conflicts with nonamedreturns linter.
+func linkTarget(text string, pos int, noSpoiler bool) (string, int) {
 	rest, opened := strings.CutPrefix(text[pos:], "(")
 	if !opened {
 		return "", -1
 	}
 
-	length := closingParen(rest)
+	length := closingParen(rest, noSpoiler)
 	if length == -1 {
 		return "", -1
 	}
 
-	target := strings.ReplaceAll(rest[:length], `\(`, "(")
+	return targetURL(rest[:length]), pos + len("(") + length + len(")")
+}
 
-	// A backslash before the closing parenthesis itself is not in target.
-	return strings.ReplaceAll(target, `\)`, ")"), pos + len("(") + length + len(")")
+// targetURL returns the address in what stands between the parentheses of a
+// link: without a quoted title, which no Telegram entity can carry, and
+// without the angle brackets around it. A parenthesis may be escaped, as in
+// CommonMark §2.4; a backslash before anything else stays.
+func targetURL(raw string) string {
+	// tryLink has to see the code block, wherever it stands.
+	if strings.ContainsRune(raw, preHolder) {
+		return unescapeAny(raw, "()")
+	}
+
+	// Trimming behind every quote instead would read a long blank tail each time.
+	trimmed := len(strings.TrimRight(raw, targetBlank))
+
+	for idx := range len(raw) {
+		if end := titleEnd(raw, idx); end != -1 && end >= trimmed {
+			raw = raw[:idx]
+
+			break
+		}
+	}
+
+	inner := strings.Trim(raw, targetBlank)
+	if end := angleEnd(inner); end == len(inner) && inner != "<>" {
+		return unescapeAny(inner[1:end-1], "()<>")
+	}
+
+	return unescapeAny(raw, "()")
+}
+
+// unescapeAny drops the backslash before each of the characters.
+func unescapeAny(text, chars string) string {
+	for _, char := range chars {
+		text = strings.ReplaceAll(text, `\`+string(char), string(char))
+	}
+
+	return text
+}
+
+// targetBlank is the whitespace that may stand around the parts of a link
+// target.
+const targetBlank = " \t"
+
+// titleEnd returns the position after the quoted title that follows the
+// whitespace beginning at pos, or -1. A title is on one line and has a
+// target before it.
+func titleEnd(text string, pos int) int {
+	if pos == 0 || pos == len(text) || !isTargetBlank(text[pos]) || isTargetBlank(text[pos-1]) {
+		return -1
+	}
+
+	quoted := strings.TrimLeft(text[pos:], targetBlank)
+	if quoted == "" || (quoted[0] != '"' && quoted[0] != '\'') {
+		return -1
+	}
+
+	length := findClose(quoted[1:], quoted[:1])
+	if length == -1 || strings.Contains(quoted[:length+1], "\n") {
+		return -1
+	}
+
+	return len(text) - len(quoted) + 1 + length + 1
+}
+
+func isTargetBlank(char byte) bool {
+	return strings.IndexByte(targetBlank, char) != -1
+}
+
+// angleEnd returns the position after the "<target>" that text begins with,
+// or -1.
+func angleEnd(text string) int {
+	if !strings.HasPrefix(text, "<") {
+		return -1
+	}
+
+	for idx := 1; idx < len(text); idx++ {
+		switch text[idx] {
+		case '\\':
+			if !strings.HasPrefix(text[idx+1:], "\n") {
+				idx++
+			}
+		case '>':
+			return idx + 1
+		case '<', '\n':
+			return -1
+		}
+	}
+
+	return -1
 }
 
 // closingParen returns the position of the ")" that ends the link target
@@ -294,28 +402,97 @@ func linkTarget(text string, pos int) (string, int) {
 // Where they do not, CommonMark sees no link; here the first ")" ends the
 // target, because `[a](https://example.com/x_(y)` has one obvious reading.
 // Escaped ones count too: skipping them would let `[a](C:\dir\), (b)`
-// run on into the prose.
-func closingParen(text string) int {
+// run on into the prose. With noSpoiler, titledParen and escapedInURL may
+// decide otherwise, and a line break is allowed nowhere.
+func closingParen(text string, noSpoiler bool) int {
 	first, depth := -1, 0
+	inURL := false
 
 	for idx := range len(text) {
+		inURL = inURL || startsEscapes(text[idx:], noSpoiler)
+
+		if end, ends := endsTarget(text, idx, first, noSpoiler); ends {
+			return end
+		}
+
 		switch {
-		case text[idx] == ')' && depth == 0:
+		case text[idx] == ')' && depth == 0 && !escapedInURL(text, idx, inURL):
 			return idx
 		case text[idx] == ')':
-			depth--
+			depth = max(depth-1, 0)
 
 			if first == -1 {
 				first = idx
 			}
-		case first != -1 && leavesTarget(text[idx:]):
-			return first
 		case text[idx] == '(':
 			depth++
 		}
 	}
 
 	return first
+}
+
+// endsTarget reports whether the search for the closing parenthesis is over
+// at idx, and returns its position, or -1 when there is no target. first is
+// the possible end found so far, or -1.
+func endsTarget(text string, idx, first int, noSpoiler bool) (int, bool) {
+	if noSpoiler {
+		if end := titledParen(text, idx); end != -1 {
+			return end, true
+		}
+
+		// ValidateMarkdown has to see a custom emoji to refuse its id.
+		if text[idx] == '\n' && !strings.HasPrefix(text, customEmojiURL) {
+			return first, true
+		}
+	}
+
+	return first, first != -1 && leavesTarget(text[idx:])
+}
+
+// titledParen returns the position of the parenthesis that closes the
+// target text begins with, when idx is where its angle brackets open or its
+// title begins, or -1. Either may hold any parenthesis.
+func titledParen(text string, idx int) int {
+	end := titleEnd(text, idx)
+
+	if text[idx] == '<' && strings.Trim(text[:idx], targetBlank) == "" && angleEnd(text[idx:]) != -1 {
+		end = idx + angleEnd(text[idx:])
+
+		if title := titleEnd(text, end); title != -1 {
+			end = title
+		}
+	}
+
+	if end == -1 {
+		return -1
+	}
+
+	closing := len(text) - len(strings.TrimLeft(text[end:], targetBlank))
+	if !strings.HasPrefix(text[closing:], ")") {
+		return -1
+	}
+
+	return closing
+}
+
+// startsEscapes reports whether rest begins with what makes the target a URL,
+// so that a parenthesis behind it may be escaped. In any other target the
+// backslash may be the end of a path, as in `[a](C:\dir\)`.
+func startsEscapes(rest string, noSpoiler bool) bool {
+	return noSpoiler && strings.HasPrefix(rest, "://")
+}
+
+// escapedInURL reports whether the ")" at idx is escaped in a target that
+// inURL says is a URL by then.
+func escapedInURL(text string, idx int, inURL bool) bool {
+	if !inURL {
+		return false
+	}
+
+	before := text[:idx]
+
+	return (len(before)-len(strings.TrimRight(before, `\`)))%2 == 1
 }
 
 // leavesTarget reports whether rest, which follows a possible end of a
@@ -858,7 +1035,8 @@ func skipDoubledPair(text string, pos int, doubled string) int {
 	last, _ := utf8.DecodeLastRuneInString(text[:closing])
 	after, _ := utf8.DecodeRuneInString(text[end:])
 
-	if !flanks(first, before) || !flanks(last, after) {
+	inWords := doubled == markerUnderlineStrong && (inWord(before) || inWord(after))
+	if inWords || !flanks(first, before) || !flanks(last, after) {
 		return pos
 	}
 

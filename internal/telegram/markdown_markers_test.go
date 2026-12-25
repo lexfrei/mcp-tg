@@ -31,7 +31,8 @@ func checkMarkerCases(t *testing.T, cases []markerCase) {
 func TestParseMarkdown_UnderscoresInsideAWordStayAsWritten(t *testing.T) {
 	for _, input := range []string{
 		"user__profile__name", "имя_поля_тут", "имя__поля__тут", "か_な_", "1_000_000", "x²_a_",
-		"__a__b", "__a___b", "a__b_", "a__b_ c", "_a__b", "и\u0306_a_", "का__a__", "____a_",
+		"__a__b", "__a___b", "a__b_", "a__b_ c", "_a__b", "__a__b__c__", "__a__b__c_",
+		"_a my__b__c d_", "и\u0306_a_", "का__a__", "____a_",
 	} {
 		plain, entities := ParseMarkdown(input)
 		if plain != input || len(entities) != 0 {
@@ -107,7 +108,8 @@ func TestParseMarkdown_AsteriskBulletsStayBullets(t *testing.T) {
 		{"after a fenced block", "```\nx\n```\n* a\n* b", "x\n* a\n* b", []string{"pre[x]"}},
 		{"inside bold", "**a\n* b\n* c**", "a\n* b\n* c", []string{"bold[a\n* b\n* c]"}},
 		{"inside code", "`a\n* b`", "a\n* b", []string{"code[a\n* b]"}},
-		{"inside a link", "[a\n* b](x\n* y)", "a\n* b", []string{"url[a\n* b]x\n* y"}},
+		{"inside a link", "[a\n* b](x)", "a\n* b", []string{"url[a\n* b]x"}},
+		{"inside brackets that are no link", "[a](x\n* y)", "[a](x\n* y)", nil},
 	})
 }
 
@@ -188,8 +190,8 @@ func TestParseMarkdown_AMarkerDoesNotCloseInsideCodeOrBold(t *testing.T) {
 			[]string{"bold[see docs now]", "url[docs]https://example.com/`x", "code[code]"},
 		},
 		{
-			"italic around a backtick in a target", "*see [docs](https://example.com/`x) now* and `code`", "see docs now and code",
-			[]string{"italic[see docs now]", "url[docs]https://example.com/`x", "code[code]"},
+			"italic around a backtick in a title", "*see [docs](https://example.com \"the `x\") now* and `code`", "see docs now and code",
+			[]string{"italic[see docs now]", "url[docs]https://example.com", "code[code]"},
 		},
 		{
 			"glob before a link", "* see *.go in [x*](https://example.com/a*b)", "* see *.go in x*",

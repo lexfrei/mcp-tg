@@ -463,6 +463,26 @@ func TestValidateMarkdown_NoRepeatedTargetIsCubic(t *testing.T) {
 	}
 }
 
+// Without a ")" on its line no target ends, and every one of them would be
+// read up to the line break again for each open bracket.
+func TestValidateMarkdown_TargetsCutByALineBreakAreNotCubic(t *testing.T) {
+	const (
+		length = MaxMarkdownSource / 6
+		factor = 8
+	)
+
+	budget := factor * parseTime(t, strings.Repeat("[", length)+")", 0)
+
+	for _, unit := range []string{"](", "](<", "](a", `](a "`, "![](", "](\\"} {
+		count := length / (1 + len(unit))
+		source := strings.Repeat("[", count) + strings.Repeat(unit, count) + "\n)"
+
+		if elapsed := parseTime(t, source, budget); elapsed > budget {
+			t.Errorf("%q repeated %d times took %v, budget %v", unit, count, elapsed, budget)
+		}
+	}
+}
+
 // The search for a closing marker steps over a link that is refused. Were
 // the markers inside it parsed, each would start such a search, and every
 // search would read the brackets behind it again.

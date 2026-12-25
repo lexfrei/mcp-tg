@@ -5,7 +5,7 @@
 - `tg://dialogs` — The first 100 dialogs of the main chat list, without the archive (JSON)
 - `tg://profile` — Authenticated user's profile (JSON)
 - `tg://chat/{peer}` — Chat/channel metadata (JSON, URI template)
-- `tg://chat/{peer}/messages` — Recent messages (text, URI template)
+- `tg://chat/{peer}/messages` — Recent messages, [service messages](messages.md#service-messages) such as joins and pins included (text, URI template)
 
 The `{peer}` placeholder accepts the identifier formats described in [Peers](peers.md).
 
@@ -45,3 +45,5 @@ Suggestions come from the first 500 dialogs of the main chat list and then the f
 - `reply_to_message` — Fetch context around a message for composing replies
 - `summarize_chat` — Fetch recent messages for conversation summarization
 - `search_and_reply` — Search messages and prepare reply context
+
+`reply_to_message` and `summarize_chat` leave [service messages](messages.md#service-messages) out, and `search_and_reply` passes on whatever the search returns, which can include them.

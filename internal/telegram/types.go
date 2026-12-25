@@ -24,14 +24,12 @@ const (
 
 // InputPeer identifies a Telegram chat participant or channel.
 //
-// AccessHash is serialized only when non-zero so callers don't mistake
-// an unknown hash (the common case when a peer is constructed from a
-// forwarded message header or a numeric ID) for a valid one — passing
-// AccessHash=0 back to MTProto raises PEER_ID_INVALID or similar.
+// AccessHash is never serialized: it is a 64-bit value no tool takes
+// back.
 type InputPeer struct {
 	Type       PeerType `json:"type"`
 	ID         int64    `json:"id"`
-	AccessHash int64    `json:"accessHash,omitempty"`
+	AccessHash int64    `json:"-"`
 }
 
 // Message represents a simplified Telegram message.
@@ -255,7 +253,7 @@ type Sticker struct {
 	ID         int64  `json:"id"`
 	Emoji      string `json:"emoji,omitempty"`
 	FileID     int64  `json:"fileId"`
-	AccessHash int64  `json:"accessHash"`
+	AccessHash int64  `json:"-"`
 	// Free is Telegram's flag for a custom emoji a non-Premium account may
 	// send; nil for a sticker, which has no such flag.
 	Free *bool `json:"free,omitempty"`
@@ -373,6 +371,17 @@ type NewestPage struct {
 	Messages       []Message
 	Oldest, Newest int
 	HasMore        bool // older messages remain below Oldest
+}
+
+// PageAfter is what one read found after a position in a chat: the page right
+// above it, or the newest page when that one could not be used. Its bounds and
+// Messages are as in NewestPage, and Messages can hold some at or below the
+// position.
+type PageAfter struct {
+	Messages       []Message
+	Oldest, Newest int
+	HasMore        bool // more messages may follow above Newest
+	Truncated      bool // messages between the position and Oldest may have been skipped
 }
 
 // HistoryOpts configures message history retrieval.

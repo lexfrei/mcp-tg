@@ -56,9 +56,7 @@ func dialogToItem(dlg *telegram.Dialog) DialogItem {
 // contains the message. Carried in every MessageItem so a consumer
 // of tg_messages_search_global — where results span arbitrary
 // peers — can attribute each result to its source without an extra
-// resolution call. The embedded InputPeer's AccessHash is omitted
-// when zero (a zero hash looks valid to MTProto but raises
-// PEER_ID_INVALID on round-trip; see the InputPeer godoc).
+// resolution call.
 //
 // PeerID uses json:"peerId,omitzero" — when the upstream MTProto
 // response carried no peer (e.g. tg.UpdateShortSentMessage from
@@ -247,8 +245,8 @@ type StickerItem struct {
 
 // PhotoItem is a structured photo entry for JSON results.
 type PhotoItem struct {
-	ID   int64 `json:"id"`
-	Date int   `json:"date"`
+	ID   string `json:"id"` // decimal: a float64 cannot hold 63 bits
+	Date int    `json:"date"`
 }
 
 // MessageToItem converts a message to the shape every read tool returns it in.
@@ -308,7 +306,7 @@ func usersToItems(users []telegram.User) []UserItem {
 
 func photoToItem(pht *telegram.Photo) PhotoItem {
 	return PhotoItem{
-		ID:   pht.ID,
+		ID:   strconv.FormatInt(pht.ID, 10),
 		Date: pht.Date,
 	}
 }

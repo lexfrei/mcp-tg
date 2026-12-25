@@ -16,6 +16,7 @@ type mockClient struct {
 	// Return values
 	messages       []telegram.Message
 	newestPage     *telegram.NewestPage
+	pageAfterFn    func(after int) telegram.PageAfter
 	parentMessages []telegram.Message // see getMessages for selection rules
 	getMessagesFn  func(ids []int) []telegram.Message
 	// getMessagesErrFn fails a GetMessages call based on the request,
@@ -286,6 +287,23 @@ func (m *mockClient) GetNewestPage(
 	}
 
 	return page, err
+}
+
+// GetPageAfter serves pageAfterFn when set, and otherwise what the wrapper
+// makes of the newest page when it has nothing better.
+func (m *mockClient) GetPageAfter(
+	ctx context.Context, peer telegram.InputPeer, topicID, after int,
+) (telegram.PageAfter, error) {
+	if m.pageAfterFn != nil {
+		return m.pageAfterFn(after), nil
+	}
+
+	page, err := m.GetNewestPage(ctx, peer, topicID)
+
+	return telegram.PageAfter{
+		Messages: page.Messages, Oldest: page.Oldest, Newest: page.Newest,
+		Truncated: page.HasMore && page.Oldest > after+1,
+	}, err
 }
 
 func (m *mockClient) GetTopicMessages(

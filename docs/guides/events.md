@@ -45,10 +45,11 @@ The payload is enough to decide whether the message matters. Read the whole mess
 
 The first `events/poll` with a `null` cursor returns no events and a cursor for "now". Each later poll passes the last cursor back and gets the messages that arrived after it, oldest first, with a new cursor. The server keeps no subscription, so a cursor stays usable across a restart of either side, and messages that arrived in between are returned.
 
-- `nextPollMs` suggests 5000 milliseconds between polls. A poll reads the chat history once. A username lookup is reused for an hour, so after the username moves to another chat the server can go on watching the old one for that long.
-- `maxEvents` caps one answer. When more are waiting, `hasMore` is `true` and the next poll continues from there.
-- `maxAgeMs` drops messages older than that, and sets `truncated` if it dropped any.
-- `truncated: true` means some messages may have been skipped. One poll looks at the newest 100 messages: when more than that arrived since the cursor, the older ones are skipped, and `tg_messages_list` can page them. A cursor the server cannot use, because it is malformed or belongs to another chat, starts over from now with the same flag.
+- `nextPollMs` suggests 5000 milliseconds between polls. A poll normally reads the chat history once, and twice when it has to fall back to the newest messages (see `truncated` below). A username lookup is reused for an hour, so after the username moves to another chat the server can go on watching the old one for that long.
+- One poll normally reads up to the next 99 messages after the cursor, whoever sent them. `hasMore: true` means that more may follow, because Telegram's page came back full or because `maxEvents` cut the answer: poll again at once with the new cursor. It can come with no events, for example when all of them were joins or the account's own messages.
+- `maxEvents` caps one answer.
+- `maxAgeMs` drops messages older than that, and sets `truncated` if it dropped any. It does not skip reading them: there is no limit on how far back a cursor may be, so an old one in a busy chat takes many polls to catch up. To start from now instead, poll with a `null` cursor.
+- `truncated: true` means some messages may have been skipped. Besides `maxAgeMs`, there are two reasons. When the server cannot tell from Telegram's answer what follows the cursor, or the chat or thread was empty when the cursor was taken, it reads the newest 100 messages instead, and older ones may be skipped; `tg_messages_list` can page them. A cursor the server cannot use, because it is malformed or belongs to another chat, starts over from now with the same flag.
 
 Over HTTP, a poll must carry the event name in the `Mcp-Name` header, as the extension requires. Without it, or with another name, the answer is `-32020` (header mismatch). It arrives with HTTP status 200, where the extension asks for 400, so look for the error in the body and not in the status.
 

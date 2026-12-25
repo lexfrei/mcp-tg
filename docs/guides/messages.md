@@ -5,7 +5,7 @@
 **Breaking changes in v0.13.0.** Both text and JSON outputs changed shape.
 
 - **Text** — `output` is no longer a one-line-per-message string with a `[ID ↩parent] ts sender: text` shape. Each message is now a multi-line block separated by a `---` line. The `↩<parent>` marker and the `[<media>]` inline prefix are gone — reply targets land on a dedicated `reply to:` line and every message carries a dedicated `type:` line. Dialog rows in `tg_dialogs_*` switch from `[type] Title` to the unified `Title [@username/user:N/...]` identifier shape.
-- **JSON** — `MessageItem` gains `type`, `fromType`, `fromUsername`, and `forward`; the legacy `mediaType` field is removed. `DialogItem` gains `username`. `ParticipantItem` gains `type` and `username`. `ReactionUserItem.userName` is removed in favour of separate `name` and `username` fields. `ContactStatusItem` gains the same `name`/`username` slots (currently empty pending a follow-up upstream lookup). `InputPeer.accessHash` becomes `omitempty` — a zero value (the common case for peers from forwarded-message headers or numeric IDs) now disappears from JSON rather than serializing as `"accessHash":0`.
+- **JSON** — `MessageItem` gains `type`, `fromType`, `fromUsername`, and `forward`; the legacy `mediaType` field is removed. `DialogItem` gains `username`. `ParticipantItem` gains `type` and `username`. `ReactionUserItem.userName` is removed in favour of separate `name` and `username` fields. `ContactStatusItem` gains the same `name`/`username` slots (currently empty pending a follow-up upstream lookup). `InputPeer.accessHash` becomes `omitempty`, so a zero value no longer serializes as `"accessHash":0`.
 
 Any consumer that parsed the previous formats must be updated.
 
@@ -46,9 +46,9 @@ Deep-links to the original message can be constructed from `forward.channelPost`
 - Public channel: `https://t.me/<username>/<channelPost>`
 - Private channel: `https://t.me/c/<from.peer.id>/<channelPost>`
 
-**`accessHash` is omitted from every serialized `InputPeer` shape when zero** — that includes `messages[].peerId`, `messages[].replyTo.fromPeerId`, and `messages[].forward.from.peer`. The omission is deliberate: a zero hash looks like a valid one to MTProto but raises `PEER_ID_INVALID` when passed back. For follow-up tool calls against a peer whose `accessHash` field is missing, resolve it through `@username` (if exposed) or look it up via `tg_dialogs_list` to obtain a usable access hash.
+**No result carries an `accessHash`.** A serialized peer object is `{type, id}`. To act on such a peer, pass its `@username` (if exposed) or its [numeric ID](peers.md) as the `peer` argument, which is `id` for a user, `-<id>` for a basic group and `-100<id>` for a channel or supergroup; the server looks the access hash up itself where it can, and [Peers](peers.md) covers when a numeric ID does not resolve.
 
-`tg_messages_search_global` is an exception — its `output` is a one-line summary; per-message structure lives only in the JSON `messages` array because results span arbitrary peers. It does NOT return a `participants` field (the per-peer `accessHash` resolution would be unreliable across arbitrary chats). Callers that need to act on a sender or forward-author surfaced by global search must first resolve the peer via `@username` (if present in `messages[].fromUsername`) or `tg_dialogs_list` before passing it back into MTProto — `accessHash` on the embedded `InputPeer` will be omitted whenever it is unknown.
+`tg_messages_search_global` is an exception — its `output` is a one-line summary; per-message structure lives only in the JSON `messages` array because results span arbitrary peers. It does NOT return a `participants` field. To act on a sender or forward-author surfaced by global search, pass its `@username` (if present in `messages[].fromUsername`) or find it with `tg_dialogs_list`.
 
 ## Service Messages
 
@@ -61,10 +61,10 @@ On a change of the chat photo, `tg_media_view`, `tg_media_download` and `tg_medi
 | Field | Meaning |
 | --- | --- |
 | `action` | What happened, one of the values below |
-| `users` | Whom it was done to: the members added or removed, the first members of a new group, or other participants of a conference call |
+| `users` | Whom it was done to: the members added or removed, the first members of a new group, other participants of a conference call, the receiver of a gift when Telegram names one, or who returned a refunded payment |
 | `inviter` | Owner of the invite link somebody joined by |
-| `title` | New chat or topic title |
-| `chat` | The other side of a basic group's upgrade to a supergroup |
+| `title` | New chat or topic title, or the title of a gift or of the collectible a chat theme is based on |
+| `chat` | The other side of a basic group's upgrade to a supergroup, or the chat that a giveaway prize or a gift code boosts |
 | `closed` / `hidden` | A topic was closed or hidden (`true`), or reopened or shown again (`false`); absent when the edit did not touch it |
 | `outgoing` | This account made the call; absent otherwise |
 | `video` | It was a video call |
@@ -73,13 +73,46 @@ On a change of the chat photo, `tg_media_view`, `tg_media_download` and `tg_medi
 | `duration` | Length of a call in seconds |
 | `period` | New auto-delete timer in seconds; absent when it was turned off |
 | `autoSettingFrom` | The participant whose default timer Telegram applied, when it was not changed by hand |
+| `gift` | Kind of gift or giveaway prize, see [Gifts, giveaways and payments](#gifts-giveaways-and-payments) |
+| `origin` | How a gift came about when it was not simply given |
+| `giftFrom` | Sender of a star gift or collectible, when Telegram names one |
+| `number` | Number of a collectible within its series |
+| `stars` | Telegram Stars given or raffled; what was paid is in `amount` |
+| `days` | Length of the gifted Telegram Premium subscription |
+| `message` | The note the giver attached, in their own words |
+| `refunded` | The gift, or its upgrade to a collectible, was refunded; absent otherwise |
+| `amount` / `currency` | A price or payment as an integer in the smallest unit of the currency: `145` with `USD` is $1.45, and one unit of `XTR` is one Telegram Star |
+| `cryptoAmount` / `cryptoCurrency` | The same for a cryptocurrency, with the amount as a decimal string |
+| `recurring` | The payment belongs to a subscription; absent otherwise |
+| `count` | Giveaway winners, or refunded messages |
+| `unclaimedCount` | Giveaway prizes nobody got |
+| `unclaimed` | A prize of Telegram Stars found no winner and went back to the giveaway's creator; absent otherwise |
+| `directMessages` | The channel takes direct messages at this price; absent when it does not, and always absent in a supergroup |
+| `theme` | Emoji of the new chat theme |
+| `forBoth` | The wallpaper was set for both sides of the chat; absent otherwise |
 | `rawType` | Telegram's own name of the action, only with `other` |
 
-Actions: `chat_created`, `channel_created`, `member_joined`, `member_joined_by_link`, `member_joined_by_request`, `members_added`, `member_left`, `member_removed`, `title_changed`, `photo_changed`, `photo_removed`, `message_pinned`, `migrated_to`, `migrated_from`, `topic_created`, `topic_edited`, `phone_call`, `conference_call`, `group_call_started`, `group_call_ended`, `auto_delete_changed`, `other`. Gifts, payments, giveaways and everything else without a value of its own come as `other`, with `rawType` such as `messageActionGiftCode`.
+Actions: `chat_created`, `channel_created`, `member_joined`, `member_joined_by_link`, `member_joined_by_request`, `members_added`, `member_left`, `member_removed`, `title_changed`, `photo_changed`, `photo_removed`, `message_pinned`, `migrated_to`, `migrated_from`, `topic_created`, `topic_edited`, `phone_call`, `conference_call`, `group_call_started`, `group_call_ended`, `auto_delete_changed`, `gift`, `giveaway_started`, `giveaway_ended`, `giveaway_prize`, `payment_sent`, `payment_refunded`, `message_price_changed`, `theme_changed`, `wallpaper_changed`, `other`. Everything without a value of its own comes as `other`, with `rawType` such as `messageActionBoostApply`.
 
 For `message_pinned` the object does not say which message was pinned. When Telegram names a message in the reply header, it is in [`replyTo`](#reply-metadata) as for any other message; whether it does so for pins has not been checked against a live account.
 
-`users`, `inviter`, `chat` and `autoSettingFrom` have the shape of `forward.from`: `peer`, `name`, `username`.
+`users`, `inviter`, `chat`, `giftFrom` and `autoSettingFrom` have the shape of `forward.from`: `peer`, `name`, `username`.
+
+### Gifts, giveaways and payments
+
+Gift kinds: `premium`, `premium_code`, `stars`, `ton`, `star_gift`, `collectible`. All of them come as the one action `gift`, so `tg_messages_wait` cannot wait for a single kind: wait for `gift` and check `service.gift` in the result. A prize of a giveaway is `giveaway_prize`, and `giveaway_started` and `giveaway_ended` name the kind of prize in the same field, always as `premium` or `stars`.
+
+Gift origins: `auction`, `blockchain`, `craft`, `offer`, `prepaid_upgrade`, `resale`, `transfer`, `upgrade`. A gift that was simply given has no `origin`. When Telegram marks a collectible with several of them, only one is reported. `blockchain` with a `cryptoAmount` or `amount` is a purchase on the blockchain, and without one the collectible was only linked to the profile from there.
+
+`amount` is a JSON integer and `cryptoAmount` a decimal string, because an amount of cryptocurrency in its smallest unit can be larger than many JSON parsers keep exact. For a gift, both say what was paid for it, with one exception: for `ton` the gift is `cryptoAmount` itself, and `amount` is what it is worth in an ordinary currency. The price of a star gift includes an upgrade paid for together with it. For a gift won in an auction, whether `amount` equals the winning bid has not been checked against a live account.
+
+A field whose value is zero or empty is absent. So `message_price_changed` without `amount` means messages are free when `directMessages` is `true`; without that field too, either a supergroup made its messages free or a channel turned its direct messages off, and the action does not say which. Likewise `giveaway_ended` without `count` means there were no winners, and `theme_changed` with neither `theme` nor `title` means the chat went back to the default theme.
+
+The value of a gift code is never returned, because it is what redeems the subscription. Neither are the order details, payload and transaction identifiers of a payment.
+
+When `giftFrom` is absent, Telegram did not name the giver in the gift itself. Who the sender of the message is then, for an anonymous gift or a gift to a channel, has not been checked against a live account.
+
+Offers to buy a collectible, suggested posts, boosts and wallet transfers have no action of their own and come as `other`.
 
 ## Reply Metadata
 
@@ -221,10 +254,18 @@ Each entry of a custom emoji pack, and each result of `tg_custom_emoji_search` a
 
 Reactions spell a custom emoji differently, as `custom:<document_id>` — see [Reactions](reactions.md).
 
+### Links
+
+The target of a `[text](url)` link may contain parentheses as long as they balance: `[docs](https://example.com/x_(y))` links to `https://example.com/x_(y)`, and so does the same link with a backslash before either parenthesis of the pair. When they do not balance, or whitespace stands between the first `)` and the one that would balance, the target ends at the first `)`; write a lone parenthesis as `%28` or `%29`. A code block inside a target makes it no link: the brackets are sent as text and the block as a block.
+
+### Code blocks
+
+The indentation of a fenced block is not part of the code: in a list item, the spaces before the opening fence are dropped from the message and removed from the lines of the block. Lines indented further keep the difference. This applies to a fence with nothing but whitespace before it on its line, after a quote prefix if there is one; a block opened behind other text, such as a list marker, keeps the indentation of its lines.
+
 ## Markdown — Known Limitations
 
 The CommonMark subset supported via `parseMode: "commonmark"` covers most everyday formatting, but a handful of CommonMark spec features are intentionally not implemented. Each is captured as a commented-out test in `internal/telegram/markdown_audit_test.go` ready to be unblocked when work begins.
 
-- **Nested blockquotes** (`> > x`). The inner `>` is treated as literal content of the outer blockquote rather than producing a nested level. Telegram renders any depth of `>` as a single quote bar visually, so the practical loss is minor.
+- **Nested blockquotes** (`> > x`). The inner `>` is treated as literal content of the outer blockquote rather than producing a nested level, in a fenced block inside the quote too. Telegram renders any depth of `>` as a single quote bar visually, so the practical loss is minor.
 - **Nested emphasis** (`**bold *italic***`). The inner italic is dropped and its asterisks are kept as literal characters. The other way round, `*a **b***` comes out as two italics, `a` and `b`, with `**` left after them. Implementing the full delimiter-run algorithm from CommonMark §6.4 would be a rewrite of the inline parser.
 - **Hard line breaks via two trailing spaces or `\`** (CommonMark §6.7). Telegram has no break entity; a plain `\n` already renders as a line break. Stripping the trailing whitespace would be silent data corruption when the user did not intend a hard break, so the parser passes both forms through unchanged.

@@ -25,6 +25,15 @@ const (
 	ServiceGroupCallStarted      = "group_call_started"
 	ServiceGroupCallEnded        = "group_call_ended"
 	ServiceAutoDeleteChanged     = "auto_delete_changed"
+	ServiceGift                  = "gift"
+	ServiceGiveawayStarted       = "giveaway_started"
+	ServiceGiveawayEnded         = "giveaway_ended"
+	ServiceGiveawayPrize         = "giveaway_prize"
+	ServicePaymentSent           = "payment_sent"
+	ServicePaymentRefunded       = "payment_refunded"
+	ServiceMessagePriceChanged   = "message_price_changed"
+	ServiceThemeChanged          = "theme_changed"
+	ServiceWallpaperChanged      = "wallpaper_changed"
 	ServiceOther                 = "other"
 )
 
@@ -52,6 +61,15 @@ func ServiceActions() []string {
 		ServiceGroupCallStarted,
 		ServiceGroupCallEnded,
 		ServiceAutoDeleteChanged,
+		ServiceGift,
+		ServiceGiveawayStarted,
+		ServiceGiveawayEnded,
+		ServiceGiveawayPrize,
+		ServicePaymentSent,
+		ServicePaymentRefunded,
+		ServiceMessagePriceChanged,
+		ServiceThemeChanged,
+		ServiceWallpaperChanged,
 		ServiceOther,
 	}
 }
@@ -62,10 +80,10 @@ const callMissed = "missed"
 // normally who did it; with AutoSettingFrom set, nobody did it by hand.
 type ServiceAction struct {
 	Action   string    `json:"action"`
-	Users    []PeerRef `json:"users,omitempty"`    // whom it was done to, or who else is in the call
+	Users    []PeerRef `json:"users,omitempty"`    // whom it was done to, who else is in the call, or who refunded
 	Inviter  *PeerRef  `json:"inviter,omitempty"`  // owner of the invite link used
-	Title    string    `json:"title,omitempty"`    // of the chat or topic
-	Chat     *PeerRef  `json:"chat,omitempty"`     // other side of a basic group's upgrade
+	Title    string    `json:"title,omitempty"`    // of the chat, topic or gift
+	Chat     *PeerRef  `json:"chat,omitempty"`     // other side of a basic group's upgrade, or the chat a prize or gift code boosts
 	Closed   *bool     `json:"closed,omitempty"`   // topic edits: nil = not changed
 	Hidden   *bool     `json:"hidden,omitempty"`   // topic edits: nil = not changed
 	Outgoing bool      `json:"outgoing,omitempty"` // calls: this account made it
@@ -77,7 +95,31 @@ type ServiceAction struct {
 	// AutoSettingFrom is set when nobody changed the auto-delete timer by hand:
 	// it came from this participant's default for new chats.
 	AutoSettingFrom *PeerRef `json:"autoSettingFrom,omitempty"`
-	RawType         string   `json:"rawType,omitempty"` // TL constructor behind ServiceOther
+
+	Gift     string   `json:"gift,omitempty"`     // one of ServiceGiftKinds
+	Origin   string   `json:"origin,omitempty"`   // one of ServiceGiftOrigins; empty for a plain new gift
+	GiftFrom *PeerRef `json:"giftFrom,omitempty"` // nil when Telegram names no giver
+	Number   int      `json:"number,omitempty"`   // of a collectible within its series
+	Stars    int64    `json:"stars,omitempty"`    // given, not paid
+	Days     int      `json:"days,omitempty"`     // of Telegram Premium
+	Message  string   `json:"message,omitempty"`  // the giver's own words
+	Refunded bool     `json:"refunded,omitempty"`
+	// Amount is in the smallest unit of Currency; one XTR is one Star.
+	Amount   int64  `json:"amount,omitempty"`
+	Currency string `json:"currency,omitempty"`
+	// CryptoAmount is a decimal string, since nanotons can outgrow the 2^53 a
+	// JSON number keeps exact in many clients.
+	CryptoAmount   string `json:"cryptoAmount,omitempty"`
+	CryptoCurrency string `json:"cryptoCurrency,omitempty"`
+	Recurring      bool   `json:"recurring,omitempty"`
+	Count          int    `json:"count,omitempty"` // giveaway winners, or refunded messages
+	UnclaimedCount int    `json:"unclaimedCount,omitempty"`
+	Unclaimed      bool   `json:"unclaimed,omitempty"` // the prize had no winner and went back
+	DirectMessages bool   `json:"directMessages,omitempty"`
+	Theme          string `json:"theme,omitempty"`
+	ForBoth        bool   `json:"forBoth,omitempty"`
+
+	RawType string `json:"rawType,omitempty"` // TL constructor behind ServiceOther
 }
 
 func convertServiceMessage(raw *tg.MessageService) Message {
@@ -108,6 +150,10 @@ func serviceAction(raw *tg.MessageService) *ServiceAction {
 
 	if action == nil {
 		action = callAction(raw)
+	}
+
+	if action == nil {
+		action = giftFamilyAction(raw.Action)
 	}
 
 	if action == nil {
@@ -289,6 +335,7 @@ func fillServiceRefs(action *ServiceAction, users, chats map[int64]peerRef) {
 	fillPeerRef(action.Inviter, users, chats)
 	fillPeerRef(action.Chat, users, chats)
 	fillPeerRef(action.AutoSettingFrom, users, chats)
+	fillPeerRef(action.GiftFrom, users, chats)
 }
 
 func fillPeerRef(target *PeerRef, users, chats map[int64]peerRef) {

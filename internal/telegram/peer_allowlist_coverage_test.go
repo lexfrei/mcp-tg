@@ -32,6 +32,7 @@ var allowlistPassThrough = map[string]string{
 	"GetHistory":              viaResolvePeer,
 	"GetTopicMessages":        pageChecked,
 	"GetNewestPage":           pageChecked,
+	"GetPageAfter":            pageChecked,
 	"SearchMessages":          pageChecked,
 	"GetScheduledMessages":    viaResolvePeer,
 	"GetReactions":            idChecked,

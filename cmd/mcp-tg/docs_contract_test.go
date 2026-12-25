@@ -732,6 +732,7 @@ var (
 	allowlistDialogCapDecl  = regexp.MustCompile(`(?m)^const allowlistDialogsMaxPages = (\d+)$`)
 	allowlistRetryFirstDecl = regexp.MustCompile(`(?m)^const allowlistRetryFirst = (\d+) \* time\.Second$`)
 	allowlistRetryMaxDecl   = regexp.MustCompile(`(?m)^const allowlistRetryMax = (\d+) \* time\.Minute$`)
+	listingArchiveDecl      = regexp.MustCompile(`(?m)^\s*listingArchiveTimeout = (\d+) \* time\.Second$`)
 )
 
 // The dialog walk's published cap and the failed-entry retry wait come from
@@ -778,6 +779,12 @@ func TestDocsAccessControlNumbers_MatchTheCode(t *testing.T) {
 		if !strings.Contains(page, claim) {
 			t.Errorf("%s does not state %q, derived from allowlistRetryFirst and allowlistRetryMax", docsConfigPage, claim)
 		}
+	}
+
+	listing := readDocsPage(t, "../../internal/completions/listing.go")
+	claim := "cut off after " + strconv.Itoa(number(listing, listingArchiveDecl, "listingArchiveTimeout")) + " seconds"
+	if !strings.Contains(page, claim) {
+		t.Errorf("%s does not state %q, derived from listingArchiveTimeout", docsConfigPage, claim)
 	}
 }
 
@@ -1804,6 +1811,30 @@ func TestDocsServiceMessages_MatchTheCode(t *testing.T) {
 	}
 }
 
+// TestDocsGiftValues_MatchTheCode pins the documented gift kinds and origins
+// against what a service message can carry.
+func TestDocsGiftValues_MatchTheCode(t *testing.T) {
+	body := readDocsPage(t, docsMessagesPage)
+
+	for label, want := range map[string][]string{
+		"Gift kinds":   telegram.ServiceGiftKinds(),
+		"Gift origins": telegram.ServiceGiftOrigins(),
+	} {
+		match := regexp.MustCompile(`(?m)^` + label + `: ([^.]+)\.`).FindStringSubmatch(body)
+		if match == nil {
+			t.Errorf("%s no longer lists the %s", docsMessagesPage, label)
+
+			continue
+		}
+
+		slices.Sort(want)
+
+		if documented := backtickedValues(match[1]); !slices.Equal(documented, want) {
+			t.Errorf("%s documents %s %v, code has %v", docsMessagesPage, label, documented, want)
+		}
+	}
+}
+
 var docsScopeValues = regexp.MustCompile(`takes ` + "`scope`" + ` \(([^)]+)\)`)
 
 // TestDocsScopeValues_MatchTheCode pins the documented global-search
@@ -1959,6 +1990,15 @@ func TestDocsResourcesAndPrompts_NameTheRegisteredOnes(t *testing.T) {
 
 var docsFilterValues = regexp.MustCompile(`Values: ([^.]+)\.`)
 
+// TestDocsWaitPage_MatchesTheCode pins how many messages the page says one read
+// of tg_messages_wait takes.
+func TestDocsWaitPage_MatchesTheCode(t *testing.T) {
+	claim := fmt.Sprintf("normally read oldest first, up to %d at a time", telegram.PageAfterLimit)
+	if !strings.Contains(readDocsPage(t, docsResourcesPage), claim) {
+		t.Errorf("%s does not state %q", docsResourcesPage, claim)
+	}
+}
+
 // TestDocsEvents_MatchTheRegisteredEvent pins the event a client is told about
 // on the page to the one events/list returns.
 func TestDocsEvents_MatchTheRegisteredEvent(t *testing.T) {
@@ -2011,6 +2051,7 @@ func TestDocsEvents_MatchTheRegisteredEvent(t *testing.T) {
 		fmt.Sprintf("`nextPollMs` suggests %d milliseconds", result.NextPollMs),
 		fmt.Sprintf("The first %d characters", utf8.RuneCountInString(strings.TrimSuffix(result.Events[0].Data.Text, "…"))),
 		fmt.Sprintf("the newest %d messages", telegram.DefaultLimit),
+		fmt.Sprintf("the next %d messages", telegram.PageAfterLimit),
 	} {
 		if !strings.Contains(body, claim) {
 			t.Errorf("%s does not state %q", docsEventsPage, claim)
@@ -2703,6 +2744,11 @@ func TestResolveRepliesDescription_StatesItsCost(t *testing.T) {
 			t.Errorf("%s: %s is described as %q, which never mentions %q — this tool's "+
 				"enrichment costs one request per chunk, and the schema is the only place "+
 				"the caller learns it", tool.Name, resolveRepliesParam, got, perChunk)
+		}
+
+		if !strings.Contains(got, "discussion group") {
+			t.Errorf("%s: %s is described as %q, which leaves out the lookup of a channel's discussion group",
+				tool.Name, resolveRepliesParam, got)
 		}
 
 		if strings.Contains(got, "extra API call)") {

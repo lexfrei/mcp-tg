@@ -503,6 +503,11 @@ func threadReads(ctx context.Context) map[string]func(*Wrapper, InputPeer) (int,
 
 			return len(page.Messages), err
 		},
+		"page after a position": func(w *Wrapper, peer InputPeer) (int, error) {
+			page, err := w.GetPageAfter(ctx, peer, 11, scopeOwn.ID)
+
+			return len(page.Messages), err
+		},
 		"search": func(w *Wrapper, peer InputPeer) (int, error) {
 			msgs, _, err := w.SearchMessages(ctx, peer, "text", SearchOpts{TopicID: 11})
 

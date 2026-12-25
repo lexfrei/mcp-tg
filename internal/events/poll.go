@@ -23,8 +23,8 @@ import (
 )
 
 const (
-	// nextPollMs is the polling interval suggested to clients. A poll costs one
-	// history read.
+	// nextPollMs is the polling interval suggested to clients. A poll normally
+	// costs one history read.
 	nextPollMs = 5000
 
 	// textLimit caps the message text in a payload, in runes.
@@ -124,9 +124,6 @@ func (poll *poller) handle(ctx context.Context, _ *mcp.ServerSession, params *Po
 		return nil, telegramError(err)
 	}
 
-	// Replay is one history page of 100 messages, and older unread
-	// ones are skipped with truncated set. An ascending read from the cursor
-	// (offset_id with a negative add_offset) would lift that.
 	page, err := tools.NewMessages(ctx, poll.client, peer, args.TopicID, after, filter)
 	if err != nil {
 		return nil, telegramError(err)
@@ -263,7 +260,7 @@ func buildResult(peer telegram.InputPeer, after int, page *tools.NewMessagePage,
 	}
 
 	result := newResult(events, position(peer, next), truncated)
-	result.HasMore = hasMore
+	result.HasMore = hasMore || page.HasMore
 
 	return result
 }

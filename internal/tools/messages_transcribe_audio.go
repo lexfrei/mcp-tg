@@ -3,6 +3,7 @@ package tools
 import (
 	"context"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -29,7 +30,7 @@ type MessagesTranscribeAudioResult struct {
 	MessageID             int    `json:"messageId"`
 	Type                  string `json:"type,omitempty"`
 	Pending               bool   `json:"pending,omitempty"`
-	TranscriptionID       int64  `json:"transcriptionId,omitempty"`
+	TranscriptionID       string `json:"transcriptionId,omitempty"` // decimal: a float64 cannot hold 63 bits
 	Text                  string `json:"text,omitempty"`
 	TrialRemainsNum       int    `json:"trialRemainsNum,omitempty"`
 	TrialRemainsUntilDate int    `json:"trialRemainsUntilDate,omitempty"`
@@ -137,11 +138,14 @@ func transcriptionResult(transcription *telegram.Transcription) MessagesTranscri
 		MessageID:             transcription.MessageID,
 		Type:                  transcription.Type,
 		Pending:               transcription.Pending,
-		TranscriptionID:       transcription.TranscriptionID,
 		Text:                  transcription.Text,
 		TrialRemainsNum:       transcription.TrialRemainsNum,
 		TrialRemainsUntilDate: transcription.TrialRemainsUntilDate,
 	}
+	if transcription.TranscriptionID != 0 {
+		res.TranscriptionID = strconv.FormatInt(transcription.TranscriptionID, 10)
+	}
+
 	res.Output = formatTranscription(transcription)
 
 	return res

@@ -158,7 +158,10 @@ func startServer(
 	// Guarded, because a stdio server takes requests before the client runs,
 	// and not every path to Telegram goes through the login gate.
 	api := tg.NewClient(login.Guard(tgClient))
-	client := accessClient(tgclient.NewWrapperWithTranscriptionBroker(api, transcriptionBroker), &cfg.Access)
+	wrapper := tgclient.NewWrapperWithTranscriptionBroker(api, transcriptionBroker)
+	wrapper.LogTo(logger)
+
+	client := accessClient(wrapper, &cfg.Access)
 
 	policy := toolPolicy(&cfg.Access)
 

@@ -23,6 +23,11 @@ func TestLooksLikeMarkdown_Positives(t *testing.T) {
 		"autolink":         "visit <https://example.com/page> now",
 		"bold at start":    "**bold** opens the line",
 		"link after space": "read [the docs](https://example.com) now",
+
+		"autolink behind an escaped backslash":    `\\<https://x_y>`,
+		"autolink behind another escape":          `\*<https://x_y>`,
+		"inline code behind an escaped backslash": "\\\\`a`",
+		"escaped backtick inside inline code":     "`a\\`b`",
 	}
 
 	for name, text := range cases {
@@ -70,6 +75,13 @@ func TestLooksLikeMarkdown_Negatives(t *testing.T) {
 		"asterisk bullets":   "* one\n* two",
 		"nested bullets":     "- one\n  * two\n  * three",
 		"quoted bullets":     "> * one\n> * two",
+
+		"escaped autolink":                      `\<https://x_y>`,
+		"autolink behind three backslashes":     `\\\<https://x_y>`,
+		"escaped backticks":                     "\\`a\\`",
+		"opening backtick escaped":              "\\`a`",
+		"closing backtick escaped":              "`a\\`",
+		"escaped backticks behind a line break": "a\n\\`b\\`",
 	}
 
 	for name, text := range cases {

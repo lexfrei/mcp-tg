@@ -6,6 +6,10 @@ import (
 	"sync"
 )
 
+// unescaped matches what may stand before a marker that no backslash
+// escapes: an even run of them escapes only itself.
+const unescaped = `(?:^|[^\\])(?:\\\\)*`
+
 // markdownHints compiles conservative approximations of the constructs
 // ParseMarkdown would transform. Precision over recall: single
 // *italic* / _italic_ emphasis and > quotes are deliberately excluded
@@ -30,12 +34,12 @@ import (
 var markdownHints = sync.OnceValue(func() []*regexp.Regexp {
 	// (?m)(?:^|\s) — the opening marker must start a word.
 	return []*regexp.Regexp{
-		regexp.MustCompile("`[^`\n]+`"),                                       // inline code
+		regexp.MustCompile(unescaped + "`(?:\\\\.|[^`\\\\\n])+`"),             // inline code
 		regexp.MustCompile(`(?m)(?:^|\s)\*{2,3}[^\s*](?:[^*\n]*[^\s*])?\*\*`), // bold
 		regexp.MustCompile(`(?m)(?:^|\s)~~\S(?:[^~\n]*\S)?~~`),                // strikethrough
 		regexp.MustCompile(`(?m)(?:^|\s)\|\|\S(?:[^|\n]*\S)?\|\|`),            // spoiler
 		regexp.MustCompile(`(?m)(?:^|\s)\[[^\]\n]+\]\([^)\s]+\)`),             // [text](url)
-		regexp.MustCompile(`<https?://[^>\s]+>`),                              // <autolink>
+		regexp.MustCompile(unescaped + `<https?://[^>\s]+>`),                  // <autolink>
 		regexp.MustCompile(`!\[[^\]\n]*\]\(tg://emoji\?id=[^)\s]*\)`),         // ![alt](tg://emoji?id=N) custom emoji
 	}
 })

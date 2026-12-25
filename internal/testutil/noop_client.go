@@ -229,7 +229,7 @@ func (NoopClient) SendSticker(
 	return &telegram.Message{}, nil
 }
 
-func (NoopClient) SetDraft(_ context.Context, _ telegram.InputPeer, _ string, _ int) error {
+func (NoopClient) SetDraft(_ context.Context, _ telegram.InputPeer, _, _ string, _ int) error {
 	return nil
 }
 func (NoopClient) ClearDraft(_ context.Context, _ telegram.InputPeer) error { return nil }

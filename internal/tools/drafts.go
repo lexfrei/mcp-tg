@@ -11,9 +11,13 @@ import (
 
 // DraftsSetParams defines the parameters for the tg_drafts_set tool.
 type DraftsSetParams struct {
-	Peer    string `json:"peer"              jsonschema:"@username, t.me/ link, or numeric ID"`
-	Text    string `json:"text"              jsonschema:"Draft message text"`
-	ReplyTo *int   `json:"replyTo,omitempty" jsonschema:"Message ID to reply to"`
+	Peer      string `json:"peer"              jsonschema:"@username, t.me/ link, or numeric ID"`
+	Text      string `json:"text"              jsonschema:"Draft message text"`
+	ParseMode string `json:"parseMode"         jsonschema:"'plain' (no formatting) or 'commonmark' (CommonMark subset)"`
+	ReplyTo   *int   `json:"replyTo,omitempty" jsonschema:"Message ID to reply to"`
+
+	// AllowRawMarkdown skips the plain-mode markdown lint.
+	AllowRawMarkdown *bool `json:"allowRawMarkdown,omitempty" jsonschema:"Store markdown-looking characters literally in plain mode"`
 }
 
 // DraftsSetResult is the output of the tg_drafts_set tool.
@@ -29,14 +33,9 @@ func NewDraftsSetHandler(client telegram.Client) mcp.ToolHandlerFor[DraftsSetPar
 		_ *mcp.CallToolRequest,
 		params DraftsSetParams,
 	) (*mcp.CallToolResult, DraftsSetResult, error) {
-		if params.Peer == "" {
-			return &mcp.CallToolResult{IsError: true}, DraftsSetResult{},
-				validationErr(ErrPeerRequired)
-		}
-
-		if params.Text == "" {
-			return &mcp.CallToolResult{IsError: true}, DraftsSetResult{},
-				validationErr(ErrTextRequired)
+		validErr := validateDraftParams(&params)
+		if validErr != nil {
+			return &mcp.CallToolResult{IsError: true}, DraftsSetResult{}, validationErr(validErr)
 		}
 
 		peer, err := client.ResolvePeer(ctx, params.Peer)
@@ -45,7 +44,7 @@ func NewDraftsSetHandler(client telegram.Client) mcp.ToolHandlerFor[DraftsSetPar
 				telegramErr("failed to resolve peer", err)
 		}
 
-		err = client.SetDraft(ctx, peer, params.Text, deref(params.ReplyTo))
+		err = client.SetDraft(ctx, peer, params.Text, normalizeParseMode(params.ParseMode), deref(params.ReplyTo))
 		if err != nil {
 			return &mcp.CallToolResult{IsError: true}, DraftsSetResult{},
 				telegramErr("failed to set draft", err)
@@ -58,11 +57,29 @@ func NewDraftsSetHandler(client telegram.Client) mcp.ToolHandlerFor[DraftsSetPar
 	}
 }
 
+func validateDraftParams(params *DraftsSetParams) error {
+	if params.Peer == "" {
+		return ErrPeerRequired
+	}
+
+	if params.Text == "" {
+		return ErrTextRequired
+	}
+
+	pmErr := validateParseMode(params.ParseMode)
+	if pmErr != nil {
+		return pmErr
+	}
+
+	return validateTextMarkup(normalizeParseMode(params.ParseMode), deref(params.AllowRawMarkdown), params.Text)
+}
+
 // DraftsSetTool returns the MCP tool definition for tg_drafts_set.
 func DraftsSetTool() *mcp.Tool {
 	return &mcp.Tool{
 		Name:        "tg_drafts_set",
-		Description: "Set a draft message in a Telegram chat",
+		Description: "Set a draft message in a Telegram chat (parseMode is required: 'plain' or 'commonmark')",
+		InputSchema: textInputSchema[DraftsSetParams](),
 		Annotations: idempotentAnnotations(),
 	}
 }

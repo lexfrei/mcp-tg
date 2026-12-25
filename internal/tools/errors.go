@@ -330,7 +330,7 @@ func telegramErr(msg string, err error) error {
 		telegram.ErrBasicGroupOnly, telegram.ErrChannelHistory, telegram.ErrMessageLinkUnsupported,
 		telegram.ErrNotAnImage, telegram.ErrFolderLinkInvalid, telegram.ErrFolderLinkBasicGroup,
 		telegram.ErrFolderLinkUser, telegram.ErrFolderLinkNotFound, telegram.ErrFolderNotShared,
-		telegram.ErrChatNotInFolder) {
+		telegram.ErrChatNotInFolder, telegram.ErrEmptyDraft) {
 		return validationErr(err)
 	}
 

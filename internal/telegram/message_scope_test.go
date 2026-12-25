@@ -310,7 +310,7 @@ func scopedCalls(t *testing.T) map[string]func(wrapper *Wrapper, peer InputPeer,
 		"pin":   func(w *Wrapper, peer InputPeer, msgID int) error { return w.PinMessage(ctx, peer, msgID, false) },
 		"unpin": func(w *Wrapper, peer InputPeer, msgID int) error { return w.PinMessage(ctx, peer, msgID, true) },
 		"draft a reply": func(w *Wrapper, peer InputPeer, msgID int) error {
-			return w.SetDraft(ctx, peer, "text", msgID)
+			return w.SetDraft(ctx, peer, "text", ParseModePlain, msgID)
 		},
 		"rename a topic": func(w *Wrapper, peer InputPeer, msgID int) error {
 			return w.EditForumTopic(ctx, peer, msgID, "title")

@@ -28,6 +28,12 @@ func TestLooksLikeMarkdown_Positives(t *testing.T) {
 		"autolink behind another escape":          `\*<https://x_y>`,
 		"inline code behind an escaped backslash": "\\\\`a`",
 		"escaped backtick inside inline code":     "`a\\`b`",
+		"two backticks inside one":                "`a `` b`",
+		"one backtick against two, with bars":     "`a`` ||x ||",
+		"one backtick behind two and an escape":   "``\\\\`a`",
+		"two backticks behind an escaped one":     "\\```a`` b",
+		"two backticks":                           "``a ` b``",
+		"two backticks over a line break":         "``a\nb``",
 	}
 
 	for name, text := range cases {
@@ -80,7 +86,10 @@ func TestLooksLikeMarkdown_Negatives(t *testing.T) {
 		"autolink behind three backslashes":     `\\\<https://x_y>`,
 		"escaped backticks":                     "\\`a\\`",
 		"opening backtick escaped":              "\\`a`",
+		"one backtick against two":              "use `a`` here",
+		"two backticks against one":             "use ``a` here",
 		"closing backtick escaped":              "`a\\`",
+		"two backticks, line break and spoiler": "``a\nb`` ||x ||",
 		"escaped backticks behind a line break": "a\n\\`b\\`",
 	}
 

@@ -259,7 +259,7 @@ func TestParseMarkdown_FenceInAListItemOpenedOnItsMarkerLine(t *testing.T) {
 
 func TestParseMarkdown_MarkupAroundNothingStaysAsWritten(t *testing.T) {
 	for _, text := range []string{
-		"a ** b", "2 ** 3", "****", "a **** b", "a __ b", "____", "a || b", "||||", "~~", "a `` b", "``code``",
+		"a ** b", "2 ** 3", "****", "a **** b", "a __ b", "____", "a || b", "||||", "~~", "a `` b", "``code`",
 		"__init", "**bold no close", "a **", "[](https://example.com)",
 	} {
 		plain, entities := ParseMarkdown(text)

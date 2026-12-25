@@ -78,8 +78,8 @@ func mayHoldSpoiler(text string) bool {
 
 // parseInline processes text character by character for inline markers.
 // noSpoiler leaves the underscores inside words of any script and those of
-// a blank to fill in alone, and looks for closing markers with
-// findPairClose.
+// a blank to fill in alone, looks for closing markers with findPairClose
+// and reads code spans with codeSpanAt.
 func parseInline(text string, noSpoiler bool) (string, []rawEntity) {
 	var result strings.Builder
 
@@ -101,7 +101,7 @@ func parseInline(text string, noSpoiler bool) (string, []rawEntity) {
 			continue
 		}
 
-		if handled, newPos := tryCustomEmoji(text, pos, &result, &entities); handled {
+		if handled, newPos := tryCustomEmoji(text, pos, noSpoiler, &result, &entities); handled {
 			pos = newPos
 
 			continue
@@ -208,7 +208,7 @@ type bracketLink struct {
 // do not count, and text that holds another link is not a link itself —
 // the inner one is. A custom emoji in the text is reported instead, so
 // that the caller can refuse the pair rather than send half of it.
-func parseBracketLink(text string, open int) (bracketLink, bool) {
+func parseBracketLink(text string, open int, noSpoiler bool) (bracketLink, bool) {
 	var (
 		// images has an entry per bracket opened inside the text, true
 		// for one that follows an unescaped "!".
@@ -221,7 +221,7 @@ func parseBracketLink(text string, open int) (bracketLink, bool) {
 	pos := open + 1
 
 	for pos < lastParen {
-		if next := skipVerbatim(text, pos); next > pos {
+		if next := skipVerbatim(text, pos, noSpoiler); next > pos {
 			pos = next
 
 			continue
@@ -327,15 +327,21 @@ func leavesTarget(rest string) bool {
 		strings.HasPrefix(rest, "](") || strings.HasPrefix(rest, string(preHolder))
 }
 
-// skipVerbatim returns the position after the escape, code span or
-// autolink that starts at pos, or pos when none does. It must recognise
-// the same spans parseInline does, or a bracket would count here and be
-// literal there.
-func skipVerbatim(text string, pos int) int {
+// skipVerbatim returns the position after the escape, code span, run of
+// backticks that opens none, or autolink that starts at pos, or pos when
+// none does. It must recognise the same spans parseInline does, or a bracket
+// would count here and be literal there.
+func skipVerbatim(text string, pos int, noSpoiler bool) int {
 	switch text[pos] {
 	case '\\':
 		return min(pos+len(`\x`), len(text))
 	case markerCode[0]:
+		if noSpoiler {
+			_, end := codeSpanAt(text, pos)
+
+			return end
+		}
+
 		if length := findClose(text[pos+1:], markerCode); length >= 0 {
 			return pos + 1 + length + 1
 		}
@@ -346,6 +352,66 @@ func skipVerbatim(text string, pos int) int {
 	}
 
 	return pos
+}
+
+// codeSpanAt returns the text of the code span that opens at pos and the
+// position after it. The span ends at the next run of as many backticks
+// (CommonMark §6.1). When there is none, the text is empty and the position
+// is the one after the run, which is literal as a whole.
+//
+// In a span of single backticks a backslash keeps the next one from ending
+// it, unlike in CommonMark.
+//
+//nolint:gocritic // unnamedResult conflicts with nonamedreturns linter.
+func codeSpanAt(text string, pos int) (string, int) {
+	run := runLength(text[pos:])
+	start := pos + run
+
+	for idx := start; idx < len(text); {
+		switch {
+		case text[idx] == '\\' && run == 1:
+			idx += len(`\x`)
+		case text[idx] != markerCode[0]:
+			idx++
+		case runLength(text[idx:]) != run:
+			idx += runLength(text[idx:])
+		default:
+			return trimCodeSpan(text[start:idx], run), idx + run
+		}
+	}
+
+	return "", start
+}
+
+// trimCodeSpan drops the space on each side that lets a span begin or end
+// with a backtick. One written with single backticks holds none, so its
+// spaces stay.
+func trimCodeSpan(inner string, run int) string {
+	if run == 1 || strings.Trim(inner, " ") == "" ||
+		!strings.HasPrefix(inner, " ") || !strings.HasSuffix(inner, " ") {
+		return inner
+	}
+
+	return inner[1 : len(inner)-1]
+}
+
+// writeCodeSpan writes the code span at pos, or the backticks that open
+// none, and returns the position after it.
+func writeCodeSpan(text string, pos int, result *strings.Builder, entities *[]rawEntity) int {
+	inner, end := codeSpanAt(text, pos)
+	if inner == "" {
+		result.WriteString(text[pos:end])
+
+		return end
+	}
+
+	*entities = append(*entities, rawEntity{
+		start: utf16Len(result.String()), length: utf16Len(inner), kind: EntityTypeCode,
+	})
+
+	result.WriteString(inner)
+
+	return end
 }
 
 // linkRefusal returns the mark for a link around a custom emoji, or to one,
@@ -375,7 +441,7 @@ func tryLink(
 		return false, pos
 	}
 
-	link, ok := parseBracketLink(text, pos)
+	link, ok := parseBracketLink(text, pos, noSpoiler)
 	if !ok {
 		return false, pos
 	}
@@ -451,14 +517,14 @@ const (
 //
 //nolint:gocritic // unnamedResult conflicts with nonamedreturns linter.
 func tryCustomEmoji(
-	text string, pos int,
+	text string, pos int, noSpoiler bool,
 	result *strings.Builder, entities *[]rawEntity,
 ) (bool, int) {
 	if !strings.HasPrefix(text[pos:], customEmojiOpen) {
 		return false, pos
 	}
 
-	link, ok := parseBracketLink(text, pos+len("!"))
+	link, ok := parseBracketLink(text, pos+len("!"), noSpoiler)
 	if !ok || link.holdsEmoji {
 		return false, pos
 	}
@@ -594,6 +660,10 @@ func tryMarker(
 	text string, pos int, noSpoiler bool,
 	result *strings.Builder, entities *[]rawEntity,
 ) (bool, int) {
+	if noSpoiler && text[pos] == markerCode[0] {
+		return true, writeCodeSpan(text, pos, result, entities)
+	}
+
 	for _, marker := range getInlineMarkers() {
 		if !strings.HasPrefix(text[pos:], marker.open) {
 			continue
@@ -620,7 +690,7 @@ func matchMarker(
 	after := text[pos+len(marker.open):]
 
 	closeIdx := findClose(after, marker.close)
-	if noSpoiler && marker.kind != EntityTypeCode {
+	if noSpoiler {
 		closeIdx = findPairClose(after, marker.close)
 	}
 
@@ -720,7 +790,7 @@ func findClose(text, marker string) int {
 func findPairClose(text, marker string) int {
 	pos := 0
 	for pos < len(text) {
-		next := skipVerbatim(text, pos)
+		next := skipVerbatim(text, pos, true)
 		if next == pos {
 			next = skipLink(text, pos)
 		}
@@ -755,7 +825,7 @@ func skipLink(text string, pos int) int {
 		return pos
 	}
 
-	link, ok := parseBracketLink(text, pos)
+	link, ok := parseBracketLink(text, pos, true)
 	if !ok || (link.text != "" && strings.ContainsRune(link.target, preHolder)) {
 		return pos
 	}

@@ -288,6 +288,7 @@ func TestAudit_ListsAndSpoilersKnownLimitation(t *testing.T) {
 			"- a  b\n-  secret ||",
 			[]string{"spoiler[ b\n- ]"},
 		},
+		{"two backticks with a spoiler", "``a ` b`` ||x||", "``a  b` x", []string{"code[ b]", "spoiler[x]"}},
 		{"identifier with a spoiler", "a__b__c ||secret||", "abc secret", []string{"underline[b]", "spoiler[secret]"}},
 	})
 }

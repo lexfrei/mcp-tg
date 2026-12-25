@@ -2,6 +2,7 @@ package telegram
 
 import (
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 )
@@ -34,7 +35,6 @@ const unescaped = `(?:^|[^\\])(?:\\\\)*`
 var markdownHints = sync.OnceValue(func() []*regexp.Regexp {
 	// (?m)(?:^|\s) — the opening marker must start a word.
 	return []*regexp.Regexp{
-		regexp.MustCompile(unescaped + "`(?:\\\\.|[^`\\\\\n])+`"),             // inline code
 		regexp.MustCompile(`(?m)(?:^|\s)\*{2,3}[^\s*](?:[^*\n]*[^\s*])?\*\*`), // bold
 		regexp.MustCompile(`(?m)(?:^|\s)~~\S(?:[^~\n]*\S)?~~`),                // strikethrough
 		regexp.MustCompile(`(?m)(?:^|\s)\|\|\S(?:[^|\n]*\S)?\|\|`),            // spoiler
@@ -44,16 +44,28 @@ var markdownHints = sync.OnceValue(func() []*regexp.Regexp {
 	}
 })
 
-// The underline hint takes the parser's two readings: "__a__b" is one only
-// in a text that may hold a spoiler.
+// The parser has two readings of a text, and these hints differ between
+// them. In one that may hold a spoiler, "__a__b" is an underline and code
+// ends at the next backtick; in any other, code ends at a run of as many
+// backticks as it began with.
 //
 //nolint:gochecknoglobals // compiled once, like the hint set.
 var (
-	underlineHint = sync.OnceValue(func() *regexp.Regexp {
-		return regexp.MustCompile(`(?m)(?:^|\s)__\S(?:[^_\n]*\S)?__`)
+	maySpoilerHints = sync.OnceValue(func() []*regexp.Regexp {
+		return []*regexp.Regexp{
+			regexp.MustCompile(unescaped + "`(?:\\\\.|[^`\\\\\n])+`"),
+			regexp.MustCompile(`(?m)(?:^|\s)__\S(?:[^_\n]*\S)?__`),
+		}
 	})
-	underlineOutsideWordHint = sync.OnceValue(func() *regexp.Regexp {
-		return regexp.MustCompile(`(?m)(?:^|\s)_{2,3}[^\s_](?:[^_\n]*[^\s_])?__+(?:$|[^_\p{L}\p{N}\p{Mn}\p{Mc}])`)
+	noSpoilerHints = sync.OnceValue(func() []*regexp.Regexp {
+		// runStart matches what may stand before a whole run of backticks.
+		const runStart = "(?:(?:^|[^`\\\\])(?:\\\\.)*|`(?:\\\\.)+)"
+
+		return []*regexp.Regexp{
+			regexp.MustCompile(runStart + "`(?:(?:``)?(?:\\\\.|[^`\\\\\n]))+`(?:$|[^`])"),
+			regexp.MustCompile(runStart + "``[^`](?:`?[^`])*``(?:$|[^`])"),
+			regexp.MustCompile(`(?m)(?:^|\s)_{2,3}[^\s_](?:[^_\n]*[^\s_])?__+(?:$|[^_\p{L}\p{N}\p{Mn}\p{Mc}])`),
+		}
 	})
 )
 
@@ -67,15 +79,12 @@ func LooksLikeMarkdown(text string) bool {
 		return true
 	}
 
-	for _, hint := range markdownHints() {
-		if hint.MatchString(text) {
-			return true
-		}
-	}
-
+	hints := noSpoilerHints()
 	if mayHoldSpoiler(text) {
-		return underlineHint().MatchString(text)
+		hints = maySpoilerHints()
 	}
 
-	return underlineOutsideWordHint().MatchString(text)
+	return slices.ContainsFunc(slices.Concat(markdownHints(), hints), func(hint *regexp.Regexp) bool {
+		return hint.MatchString(text)
+	})
 }

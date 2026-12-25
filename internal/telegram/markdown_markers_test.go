@@ -213,11 +213,37 @@ func TestParseMarkdown_ADoubledMarkerThatIsNoPairStillCloses(t *testing.T) {
 	})
 }
 
+func TestParseMarkdown_CodeSpanClosesOnARunOfTheSameLength(t *testing.T) {
+	checkMarkerCases(t, []markerCase{
+		{"two backticks", "``a`` b", "a b", []string{"code[a]"}},
+		{"a backtick inside", "``a ` b``", "a ` b", []string{"code[a ` b]"}},
+		{"backticks at the edges", "`` `a` ``", "`a`", []string{"code[`a`]"}},
+		{"one space goes on each side", "``  a  ``", " a ", []string{"code[ a ]"}},
+		{"a space on one side stays", "`` a``", " a", []string{"code[ a]"}},
+		{"only spaces stay", "``  ``", "  ", []string{"code[  ]"}},
+		{"spaces inside one backtick stay", "` a `", " a ", []string{"code[ a ]"}},
+		{"two backticks inside one", "`a `` b`", "a `` b", []string{"code[a `` b]"}},
+		{"markup inside", "``**a** [b](c)``", "**a** [b](c)", []string{"code[**a** [b](c)]"}},
+		{"a backslash before the end", "``C:\\``", "C:\\", []string{"code[C:\\]"}},
+		{"an escaped backtick inside one", "`a\\`b`", "a\\`b", []string{"code[a\\`b]"}},
+		{"an escaped backtick before two", "\\```a`` b", "`a b", []string{"code[a]"}},
+		{"line break inside", "``a\nb``", "a\nb", []string{"code[a\nb]"}},
+		{"no end", "``a` **b**", "``a` b", []string{"bold[b]"}},
+		{"one backtick does not end at two", "`a`` **b**", "`a`` b", []string{"bold[b]"}},
+		{"three do not end at one", "x ```**b**` y", "x ```b` y", []string{"bold[b]"}},
+		{"one does not end at three", "x `**b**``` y", "x `b``` y", []string{"bold[b]"}},
+		{"inside bold", "**a ``**`` b**", "a ** b", []string{"bold[a ** b]", "code[**]"}},
+		{"inside a link text", "[a ``]`` b](https://example.com)", "a ``]`` b", []string{"url[a ``]`` b]https://example.com"}},
+	})
+}
+
 func TestParseMarkdown_AQuoteMarkerInsideCodeOrALinkTextIsNoQuote(t *testing.T) {
 	checkMarkerCases(t, []markerCase{
 		{"code", "`> a`", "> a", []string{"code[> a]"}},
 		{"code that is only the marker", "`>`", ">", []string{"code[>]"}},
 		{"code without a space", "x\n`>= 1`", "x\n>= 1", []string{"code[>= 1]"}},
+		{"code between two backticks", "``>>> a ` b``", ">>> a ` b", []string{"code[>>> a ` b]"}},
+		{"code behind a dropped space", "`` > ` ``", "> `", []string{"code[> `]"}},
 		{"code in bold", "**`> a` b**", "> a b", []string{"code[> a]", "bold[> a b]"}},
 		{"code after an emoji line", "\U0001f642\n`> a`", "\U0001f642\n> a", []string{"code[> a]"}},
 		{"code beside a spoiler", "`> a` ||b||", "> a b", []string{"code[> a]", "spoiler[b]"}},

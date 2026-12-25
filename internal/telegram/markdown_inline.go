@@ -47,14 +47,15 @@ func extractInlineEntities(
 	text string, existing []rawEntity,
 ) (string, []rawEntity) {
 	entities := append([]rawEntity{}, existing...)
-	plain, ents := parseInline(text)
+	plain, ents := parseInline(text, verbatimSpans(text))
 	entities = append(entities, ents...)
 
 	return plain, entities
 }
 
 // parseInline processes text character by character for inline markers.
-func parseInline(text string) (string, []rawEntity) {
+// spans is verbatimSpans of text.
+func parseInline(text string, spans []int) (string, []rawEntity) {
 	var result strings.Builder
 
 	var entities []rawEntity
@@ -87,7 +88,7 @@ func parseInline(text string) (string, []rawEntity) {
 			continue
 		}
 
-		handled, newPos := tryMarker(text, pos, &result, &entities)
+		handled, newPos := tryMarker(text, spans, pos, &result, &entities)
 		if handled {
 			pos = newPos
 
@@ -499,23 +500,243 @@ func isCustomEmojiID(s string) bool {
 	return err == nil && id > 0
 }
 
+// delimiterRun is a run of one repeated marker character. A run followed
+// by whitespace cannot open and one preceded by whitespace cannot close, as
+// in CommonMark §6.2. An underscore run also cannot open right after a word
+// or close right before one. CommonMark's further condition on punctuation
+// is left out: it would keep "**Note:**text" from being bold.
+type delimiterRun struct {
+	length        int
+	opens, closes bool
+	// ends is set on a run between a word and punctuation, which
+	// CommonMark lets only close.
+	ends bool
+}
+
+// delimiterRunAt reads the run at pos. When pos is not where the run starts,
+// length counts the rest of it, and the rest opens or closes as the whole.
+func delimiterRunAt(text string, pos int) delimiterRun {
+	run := delimiterRun{length: runLength(text[pos:])}
+
+	before, size := utf8.DecodeLastRuneInString(strings.TrimRight(text[:pos], text[pos:pos+1]))
+	if size == 0 {
+		before = '\n'
+	}
+
+	after, size := utf8.DecodeRuneInString(text[pos+run.length:])
+	if size == 0 {
+		after = '\n'
+	}
+
+	run.opens, run.closes = !unicode.IsSpace(after), !unicode.IsSpace(before)
+
+	run.ends = run.closes && isPunctuation(after) && !isPunctuation(before)
+
+	if text[pos] == markerItalicUnderline[0] {
+		run.opens = run.opens && !inWord(before)
+		run.closes = run.closes && !inWord(after)
+	}
+
+	return run
+}
+
+// isPunctuation follows CommonMark, which counts symbols too.
+func isPunctuation(char rune) bool {
+	return unicode.IsPunct(char) || unicode.IsSymbol(char)
+}
+
 // inWord reports whether char is part of a word in any script. An emoji's
 // variation selector is a combining mark too, but belongs to no word.
 func inWord(char rune) bool {
 	return unicode.In(char, unicode.L, unicode.N, unicode.Mn, unicode.Mc) && !unicode.Is(unicode.Variation_Selector, char)
 }
 
-// needsWordBoundary reports whether the marker requires word boundaries
-// (CommonMark rule: _ only triggers at word boundaries, * works anywhere).
-func needsWordBoundary(marker inlineMarker) bool {
-	return marker.open[0] == markerItalicUnderline[0]
+// flanks reports whether whitespace decides if the marker may open or
+// close. A code span takes whitespace as content. So does a spoiler: one
+// that failed to parse would show the text it was meant to hide.
+func flanks(marker inlineMarker) bool {
+	return marker.open != markerCode && marker.open != markerSpoiler
+}
+
+// verbatimSpans returns, for each position in text, the length of the
+// escape, code span, autolink, link, custom emoji or spoiler that starts
+// there, or 0. The search for a closing marker steps over them: a marker
+// that closed inside one would break it, and show what a spoiler hides.
+func verbatimSpans(text string) []int {
+	spans := make([]int, len(text))
+
+	for pos := 0; pos < len(text); {
+		if end := verbatimEnd(text, pos); end > pos {
+			spans[pos] = end - pos
+			pos = end
+
+			continue
+		}
+
+		// What stands inside a spoiler is parsed too, and needs its own spans.
+		spans[pos] = closeSpoiler(text[pos:])
+		pos++
+	}
+
+	return spans
+}
+
+// verbatimEnd returns the position after the construct at pos whose content
+// is not parsed for markers, or pos when there is none.
+func verbatimEnd(text string, pos int) int {
+	if end := skipVerbatim(text, pos); end > pos {
+		return end
+	}
+
+	var (
+		discarded strings.Builder
+		entities  []rawEntity
+	)
+
+	if handled, end := tryCustomEmoji(text, pos, &discarded, &entities); handled {
+		return end
+	}
+
+	_, end := tryLink(text, pos, &discarded, &entities)
+
+	return end
+}
+
+// closeSpoiler returns the length of the spoiler text begins with, or 0.
+// One with whitespace inside its markers does not count: the bars of
+// "*a || b* or *c || d*" are more likely text.
+func closeSpoiler(text string) int {
+	rest, opened := strings.CutPrefix(text, markerSpoiler)
+	if !opened {
+		return 0
+	}
+
+	length := findClose(rest, markerSpoiler)
+	if length <= 0 || strings.TrimSpace(rest[:length]) != rest[:length] {
+		return 0
+	}
+
+	return len(markerSpoiler) + length + len(markerSpoiler)
+}
+
+// closingMarker finds the marker that closes one opened right before text.
+// A marker opened on the way is paired off first, so that "*a **b** c*"
+// closes at its end.
+func closingMarker(text string, spans []int, marker inlineMarker) int {
+	if marker.open == markerSpoiler {
+		return closingBars(text)
+	}
+
+	if !flanks(marker) {
+		return findClose(text, marker.close)
+	}
+
+	pairs := openPairs{width: len(marker.close)}
+
+	for pos := 0; pos < len(text); {
+		switch {
+		case spans[pos] > 0 && pos+spans[pos] <= len(text):
+			pos += spans[pos]
+		case text[pos] == '\\':
+			pos += len(`\x`)
+		case text[pos] == marker.close[0]:
+			run := delimiterRunAt(text, pos)
+			if skip := pairs.closeAt(run); skip != -1 {
+				return pos + skip
+			}
+
+			pos += run.length
+		default:
+			pos++
+		}
+	}
+
+	return -1
+}
+
+// closingBars finds the bars that end a spoiler opened right before text.
+// Bars followed by whitespace may be plain text, so they do not end on bars
+// that open a spoiler of their own: that would show what it hides.
+func closingBars(text string) int {
+	length := findClose(text, markerSpoiler)
+	if length == -1 || strings.TrimLeftFunc(text, unicode.IsSpace) == text || closeSpoiler(text[length:]) == 0 {
+		return length
+	}
+
+	return -1
+}
+
+// openPairs tracks the markers opened since the one of the given width whose
+// end is sought. A single marker counts them in open by the character, a
+// doubled one by the doubled marker. inner is a doubled marker inside a word
+// that may open or be literal: it takes a later doubled marker as its end,
+// but does not keep a single one from closing.
+type openPairs struct {
+	width int
+	open  int
+	inner bool
+}
+
+// closeAt takes the next run and returns the position in it of the closing
+// marker, or -1 when the run does not hold it.
+func (pairs *openPairs) closeAt(run delimiterRun) int {
+	const doubled = 2
+
+	if pairs.width == doubled {
+		return pairs.closeDoubledAt(run)
+	}
+
+	if !run.closes {
+		if run.opens {
+			pairs.open += run.length
+		}
+
+		return -1
+	}
+
+	left := run.length
+	if pairs.inner && left >= doubled {
+		left -= doubled
+		pairs.inner = false
+	}
+
+	paired := min(left, pairs.open)
+	pairs.open -= paired
+	left -= paired
+
+	if left == 0 {
+		return -1
+	}
+
+	if run.opens && !run.ends && left == doubled {
+		pairs.inner = true
+
+		return -1
+	}
+
+	return run.length - left
+}
+
+func (pairs *openPairs) closeDoubledAt(run delimiterRun) int {
+	switch {
+	case run.length < pairs.width:
+		return -1
+	case run.closes && pairs.open == 0:
+		return 0
+	case run.closes:
+		pairs.open--
+	case run.opens:
+		pairs.open++
+	}
+
+	return -1
 }
 
 // tryMarker attempts to match an inline marker at position.
 //
 //nolint:gocritic // unnamedResult conflicts with nonamedreturns linter.
 func tryMarker(
-	text string, pos int,
+	text string, spans []int, pos int,
 	result *strings.Builder, entities *[]rawEntity,
 ) (bool, int) {
 	for _, marker := range getInlineMarkers() {
@@ -523,12 +744,11 @@ func tryMarker(
 			continue
 		}
 
-		before, _ := utf8.DecodeLastRuneInString(strings.TrimRight(text[:pos], marker.open[:1]))
-		if needsWordBoundary(marker) && inWord(before) {
+		if flanks(marker) && !delimiterRunAt(text, pos).opens {
 			continue
 		}
 
-		endPos := matchMarker(text, pos, marker, result, entities)
+		endPos := matchMarker(text, spans, pos, marker, result, entities)
 		if endPos > pos {
 			return true, endPos
 		}
@@ -539,37 +759,34 @@ func tryMarker(
 
 // matchMarker finds closing marker and builds the entity.
 func matchMarker(
-	text string, pos int, marker inlineMarker,
+	text string, spans []int, pos int, marker inlineMarker,
 	result *strings.Builder, entities *[]rawEntity,
 ) int {
 	after := text[pos+len(marker.open):]
-	closeIdx := findClose(after, marker.close)
+	spans = spans[pos+len(marker.open):]
 
-	if closeIdx == -1 {
-		return pos
-	}
-
-	// Word-boundary check for closing marker: a run of underscores must
-	// not be followed by a word.
-	if needsWordBoundary(marker) {
-		next, _ := utf8.DecodeRuneInString(strings.TrimLeft(after[closeIdx:], marker.close[:1]))
-		if inWord(next) {
+	if strings.HasPrefix(after, marker.close) {
+		// The second underscore of "__a_" opens an italic of its own.
+		if marker.open == markerItalicUnderline && !delimiterRunAt(text, pos).closes {
 			return pos
 		}
-	}
 
-	// Nothing to format: usually half of a doubled marker that has no
-	// pair, as in "2 ** 3".
-	if closeIdx == 0 {
+		// Nothing to format: usually half of a doubled marker that has no
+		// pair, as in "a**b".
 		result.WriteString(marker.open + marker.close)
 
 		return pos + len(marker.open) + len(marker.close)
 	}
 
+	closeIdx := closingMarker(after, spans, marker)
+	if closeIdx == -1 {
+		return pos
+	}
+
 	inner := after[:closeIdx]
 	start := utf16Len(result.String())
 
-	writeMarkerContent(inner, marker, start, result, entities)
+	writeMarkerContent(inner, spans[:closeIdx], marker, start, result, entities)
 
 	length := utf16Len(result.String()) - start
 	*entities = append(*entities, rawEntity{
@@ -600,7 +817,7 @@ func isDoubledCharMarker(marker inlineMarker) bool {
 
 // writeMarkerContent writes inner content, parsing nested markers if needed.
 func writeMarkerContent(
-	inner string, marker inlineMarker, start int,
+	inner string, spans []int, marker inlineMarker, start int,
 	result *strings.Builder, entities *[]rawEntity,
 ) {
 	if marker.kind == EntityTypeCode {
@@ -609,7 +826,7 @@ func writeMarkerContent(
 		return
 	}
 
-	innerPlain, innerEnts := parseInline(inner)
+	innerPlain, innerEnts := parseInline(inner, spans)
 
 	shiftEntities(innerEnts, start)
 	*entities = append(*entities, innerEnts...)

@@ -269,6 +269,28 @@ func TestAudit_BackslashHardBreakStable(t *testing.T) {
 	}
 }
 
+// A marker may close in a later list item or paragraph, which CommonMark
+// never lets it do. Pin what is sent, so that a change to it is noticed.
+func TestAudit_MarkersPairAcrossItemsKnownLimitation(t *testing.T) {
+	cases := []struct{ input, plain, italic string }{
+		{"* see *.go\n* call f(*args)", "* see .go\n* call f(args)", ".go\n* call f("},
+		{"* see *.go\n\nf(*args, **kwargs)", "* see .go\n\nf(args, **kwargs)", ".go\n\nf("},
+		{"* see *.go\n* 5*x is the price", "* see .go\n* 5x is the price", ".go\n* 5"},
+		{"* 5*x one\n* 5*x two", "* 5x one\n* 5x two", "x one\n* 5"},
+	}
+
+	for _, test := range cases {
+		plain, entities := ParseMarkdown(test.input)
+		if plain != test.plain {
+			t.Errorf("%q: plain = %q, want %q", test.input, plain, test.plain)
+		}
+
+		if got := describeEntities(t, plain, entities); len(got) != 1 || got[0] != "italic["+test.italic+"]" {
+			t.Errorf("%q: entities = %q, want one italic %q", test.input, got, test.italic)
+		}
+	}
+}
+
 // --- Known Limitations: not fixed ---
 //
 // The blocks below describe the expected post-fix behaviour for each known
@@ -322,6 +344,21 @@ func TestAudit_NestedEmphasisKnownLimitation(t *testing.T) {
 
 	if bold == nil || italic == nil {
 		t.Errorf("expected both bold and italic entities, got %+v", entities)
+	}
+}
+*/
+
+/*
+// CommonMark §6.2: a marker between a word and punctuation opens nothing.
+// Current parser looks at whitespace alone, so two globs in one line become
+// italic. The full rule would also leave "**Note:**text" with its asterisks,
+// which is the reason it is not followed.
+func TestAudit_PunctuationFlankingKnownLimitation(t *testing.T) {
+	const input = "a*.go b*.go"
+
+	text, entities := ParseMarkdown(input)
+	if text != input || len(entities) != 0 {
+		t.Errorf("ParseMarkdown(%q) = %q with %+v, want the text alone", input, text, entities)
 	}
 }
 */

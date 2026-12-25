@@ -30,15 +30,15 @@ import (
 var markdownHints = sync.OnceValue(func() []*regexp.Regexp {
 	// (?m)(?:^|\s) — the opening marker must start a word.
 	return []*regexp.Regexp{
-		regexp.MustCompile("`[^`\n]+`"),                            // inline code
-		regexp.MustCompile(`(?m)(?:^|\s)\*\*\S(?:[^*\n]*\S)?\*\*`), // bold
+		regexp.MustCompile("`[^`\n]+`"), // inline code
+		regexp.MustCompile(`(?m)(?:^|\s)\*{2,3}[^\s\p{Z}*](?:[^*\n]*[^\s\p{Z}*])?\*\*`), // bold
 		// Underline: "__a__b" is not one.
-		regexp.MustCompile(`(?m)(?:^|\s)_{2,3}[^\s_](?:[^_\n]*[^\s_])?_{2,3}(?:$|[^_\p{L}\p{N}\p{M}])`),
-		regexp.MustCompile(`(?m)(?:^|\s)~~\S(?:[^~\n]*\S)?~~`),        // strikethrough
-		regexp.MustCompile(`(?m)(?:^|\s)\|\|\S(?:[^|\n]*\S)?\|\|`),    // spoiler
-		regexp.MustCompile(`(?m)(?:^|\s)\[[^\]\n]+\]\([^)\s]+\)`),     // [text](url)
-		regexp.MustCompile(`<https?://[^>\s]+>`),                      // <autolink>
-		regexp.MustCompile(`!\[[^\]\n]*\]\(tg://emoji\?id=[^)\s]*\)`), // ![alt](tg://emoji?id=N) custom emoji
+		regexp.MustCompile(`(?m)(?:^|\s)_{2,3}[^\s\p{Z}_](?:[^_\n]*[^\s\p{Z}_])?_{2,3}(?:$|[^_\p{L}\p{N}\p{M}])`),
+		regexp.MustCompile(`(?m)(?:^|\s)~~[^\s\p{Z}~](?:[^~\n]*[^\s\p{Z}~])?~~`), // strikethrough
+		regexp.MustCompile(`(?m)(?:^|\s)\|\|\S(?:[^|\n]*\S)?\|\|`),               // spoiler
+		regexp.MustCompile(`(?m)(?:^|\s)\[[^\]\n]+\]\([^)\s]+\)`),                // [text](url)
+		regexp.MustCompile(`<https?://[^>\s]+>`),                                 // <autolink>
+		regexp.MustCompile(`!\[[^\]\n]*\]\(tg://emoji\?id=[^)\s]*\)`),            // ![alt](tg://emoji?id=N) custom emoji
 	}
 })
 

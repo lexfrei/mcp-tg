@@ -1206,7 +1206,9 @@ func TestParseMarkdown_BlockquoteFullReproFromBugReport(t *testing.T) {
 // spaces inside still produce an entity in commonmark mode. The lint's
 // negative fixture "a || b || c" is about plain mode, where the text
 // ships literally; in commonmark the parser transforms it, and that
-// asymmetry is intended, not an oversight.
+// asymmetry is intended, not an oversight. The other markers do not parse
+// beside whitespace; a spoiler still does, because one that failed to parse
+// would show the text it was meant to hide.
 func TestParseMarkdown_SpacedSpoilerMarkersStillParse(t *testing.T) {
 	_, entities := ParseMarkdown("a || b || c")
 
@@ -1216,5 +1218,18 @@ func TestParseMarkdown_SpacedSpoilerMarkersStillParse(t *testing.T) {
 
 	if _, ok := entities[0].(*tg.MessageEntitySpoiler); !ok {
 		t.Errorf("got %T, want *tg.MessageEntitySpoiler", entities[0])
+	}
+}
+
+// Bars used as text must not take the opening bars of a spoiler for their
+// own end: the spoiler would cover the text between and show the secret.
+func TestParseMarkdown_SpacedBarsLeaveALaterSpoilerWhole(t *testing.T) {
+	for _, input := range []string{"* a || b\n* ||secret||", "- a || b\n- ||secret||", "a || b || c || d ||secret||"} {
+		plain, entities := ParseMarkdown(input)
+
+		got := describeEntities(t, plain, entities)
+		if len(got) == 0 || got[len(got)-1] != "spoiler[secret]" || strings.Contains(plain, "secret||") {
+			t.Errorf("ParseMarkdown(%q) = %q with %q, want the secret hidden", input, plain, got)
+		}
 	}
 }

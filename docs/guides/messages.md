@@ -256,7 +256,13 @@ Reactions spell a custom emoji differently, as `custom:<document_id>` — see [R
 
 ### Emphasis Markers
 
+`*`, `**`, `_`, `__` and `~~` format only when they touch the text they enclose: a marker followed by whitespace opens nothing, and one preceded by whitespace closes nothing. So a list written with asterisks keeps its bullets, and `2 * 3 * 4` is sent as written, while `2*3*4` puts the 3 in italics.
+
 Underscores inside a word, in any script, are part of the word: `user__profile__name` is sent as written.
+
+Pairs nest, so `*a **b** c*` is italic with a bold `b` in it; `**bold *italic***` does not, see Known Limitations below. An asterisk, underscore or tilde outside inline code, a link or a `||spoiler||` with no space inside its bars does not pair with one inside. Escape an asterisk that must stay (`\*`).
+
+`||spoiler||` is the exception: it parses with spaces inside as well, because a spoiler that failed to parse would show the text it was meant to hide. Shell text such as `a || b || c` therefore needs backticks or `parseMode: "plain"`. Bars followed by a space do not take the opening bars of a later `||spoiler||` for their end, so that spoiler stays hidden.
 
 ### Links
 
@@ -274,8 +280,10 @@ Windows line endings (CRLF) are read as line feeds, in code and outside it.
 
 ## Markdown — Known Limitations
 
-The CommonMark subset supported via `parseMode: "commonmark"` covers most everyday formatting, but a handful of CommonMark spec features are intentionally not implemented. Each is captured as a commented-out test in `internal/telegram/markdown_audit_test.go` ready to be unblocked when work begins.
+The CommonMark subset supported via `parseMode: "commonmark"` covers most everyday formatting, but a handful of CommonMark spec features are intentionally not implemented. Each is captured in `internal/telegram/markdown_audit_test.go`.
 
 - **Nested blockquotes** (`> > x`). The inner `>` is treated as literal content of the outer blockquote rather than producing a nested level, in a fenced block inside the quote too. Telegram renders any depth of `>` as a single quote bar visually, so the practical loss is minor.
-- **Nested emphasis** (`**bold *italic***`). The inner italic is dropped and its asterisks are kept as literal characters. The other way round, `*a **b***` comes out as two italics, `a` and `b`, with `**` left after them. Implementing the full delimiter-run algorithm from CommonMark §6.4 would be a rewrite of the inline parser.
+- **Nested emphasis** (`**bold *italic***`). The inner italic is dropped and its asterisks are kept as literal characters. The other way round, `*a **b***`, works. Implementing the full delimiter-run algorithm from CommonMark §6.4 would be a rewrite of the inline parser.
+- **Markers between a word and punctuation** (CommonMark §6.2). Only whitespace is looked at, so `a*.go b*.go` puts `.go b` in italics and drops both asterisks; write such names in backticks. The full rule would also send `**Note:**text` with its asterisks instead of in bold.
+- **Pairs across list items and paragraphs.** A marker may close in a later item, which CommonMark does not allow. `* see *.go` followed by `* call f(*args)` is sent as `* see .go` and `* call f(args)`, with the text between the two lost asterisks in italics. In the same way `* see *.go` pairs with a later `f(*args, **kwargs)` or `5*x`, and `5*x` in one item with `5*x` in the next. Write such names in backticks or escape the asterisk.
 - **Hard line breaks via two trailing spaces or `\`** (CommonMark §6.7). Telegram has no break entity; a plain `\n` already renders as a line break. Stripping the trailing whitespace would be silent data corruption when the user did not intend a hard break, so the parser passes both forms through unchanged.

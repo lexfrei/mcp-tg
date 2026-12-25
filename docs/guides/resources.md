@@ -46,4 +46,4 @@ Suggestions come from the first 500 dialogs of the main chat list and then the f
 - `summarize_chat` — Fetch recent messages for conversation summarization
 - `search_and_reply` — Search messages and prepare reply context
 
-`reply_to_message` and `summarize_chat` leave [service messages](messages.md#service-messages) out, and `search_and_reply` passes on whatever the search returns, which can include them.
+`reply_to_message` and `summarize_chat` leave [service messages](messages.md#service-messages) out, and `search_and_reply` passes on whatever the search returns, which can include them. `reply_to_message` fails when the chat has no message with that ID or when it is a service message.

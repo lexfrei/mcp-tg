@@ -982,8 +982,8 @@ func shortSentEntities(upd *tg.UpdateShortSentMessage, submitted []tg.MessageEnt
 // on a live account one whose placeholder was not a single emoji came
 // back as bare text from a send that succeeded. So an echo that carries
 // no entities, or cannot be read, says nothing about the custom emoji the
-// request submitted, and counting them would report as applied what the
-// server may have removed.
+// request submitted, and neither does the refusal of an unchanged edit;
+// counting them would report as applied what the server may have removed.
 func withoutCustomEmoji(entities []tg.MessageEntityClass) []tg.MessageEntityClass {
 	return slices.DeleteFunc(slices.Clone(entities), func(ent tg.MessageEntityClass) bool {
 		_, isCustomEmoji := ent.(*tg.MessageEntityCustomEmoji)

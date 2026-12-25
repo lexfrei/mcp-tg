@@ -10,6 +10,7 @@ import (
 
 	"github.com/cockroachdb/errors"
 	"github.com/gotd/td/tg"
+	"github.com/gotd/td/tgerr"
 )
 
 // folderLinkTimeout bounds the folder-link writes that get no request
@@ -194,9 +195,23 @@ func (w *Wrapper) CreateFolderLink(ctx context.Context, folderID int, title stri
 	return &link, nil
 }
 
-// ListFolderLinks returns the invite links this account made for a folder.
+// ListFolderLinks returns the invite links this account made for a folder,
+// none for one that is not shared.
 func (w *Wrapper) ListFolderLinks(ctx context.Context, folderID int) ([]FolderLink, error) {
 	result, err := w.api.ChatlistsGetExportedInvites(ctx, tg.InputChatlistDialogFilter{FilterID: folderID})
+	if tgerr.Is(err, "FILTER_ID_INVALID") {
+		// Telegram answers this for a folder that is not shared; its
+		// description, an invalid ID, fits a missing folder as well.
+		folder, folderErr := w.rawFolder(ctx, folderID)
+		if folderErr != nil {
+			return nil, folderErr
+		}
+
+		if _, shared := folder.(*tg.DialogFilterChatlist); !shared {
+			return nil, nil
+		}
+	}
+
 	if err != nil {
 		return nil, errors.Wrap(err, "listing folder links")
 	}

@@ -10,6 +10,8 @@ A chat folder can be shared by an invite link, `t.me/addlist/<slug>`. Whoever op
 - A basic group is refused and nothing is shared. Telegram would convert it to a supergroup to share it, and that cannot be undone. Run `tg_groups_upgrade` first if you want that.
 - Creating a link turns the folder into a shared one, marked `shared` in `tg_folders_list`. A shared folder lists its chats one by one: no rules such as "all channels" and no excluded chats.
 - A revoke first looks for the link in the folder's own list, so a mistyped link is an error and never reads as revoked. Revoking a link a second time is the same error.
+- Edit and revoke take the whole link or its slug alone, and send Telegram the slug. A live account accepted that for both.
+- Revoking the last link of a folder left the folder in place and no longer shared on a live account. A folder that is not shared lists no links; an ID you have no folder for is an error.
 
 ## Joining a Folder
 
@@ -23,6 +25,8 @@ When a create or a join ends in a connection or server error, this server's own 
 
 `tg_folders_leave` deletes a shared folder. Your account stays in its chats, except the ones you name in `leavePeers`, which must be in the folder. Use `tg_folders_delete` for a folder that is not shared.
 
+On a live account, leaving a folder that account had shared itself deleted the folder, and its links then answered `INVITE_SLUG_EXPIRED`.
+
 ## Limits
 
 Telegram limits how many links a folder can have and how many shared folders an account can have; both limits are higher with Telegram Premium. The current values are the `chatlist_invites_limit_*` and `chatlists_joined_limit_*` parameters of its [client configuration](https://core.telegram.org/api/config). When you reach one, the error says which.
@@ -32,8 +36,6 @@ Telegram limits how many links a folder can have and how many shared folders an 
 Telegram does not document these points, and they have not been checked against a live account:
 
 - How it refuses a link to a folder with chat-kind rules or excluded chats. The server passes Telegram's error on, with an explanation when it knows the code.
-- Whether edit and revoke accept the slug alone. The method reference asks for the slug, and that is what is sent, as the Android client does; Telegram Desktop and TDLib send the whole link.
 - What it answers to a second join, revoke or leave of the same thing.
 - Whether the reply to a join always names the new folder. If it does not, the link is checked again for the ID; if that fails as well, `folderId` is left out and the join still stands.
-- What leaving does to a folder you shared yourself, and to its links. The method reference describes leaving only for folders joined by a link. Revoke the links first if they must stop working.
 - What happens to a chat in the link whose admins approve new members. Check the chat itself before relying on having joined it.

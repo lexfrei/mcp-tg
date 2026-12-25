@@ -463,54 +463,6 @@ func TestValidateMarkdown_NoRepeatedTargetIsCubic(t *testing.T) {
 	}
 }
 
-// Without a ")" on its line no target ends, and every one of them would be
-// read up to the line break again for each open bracket.
-func TestValidateMarkdown_TargetsCutByALineBreakAreNotCubic(t *testing.T) {
-	const (
-		length = MaxMarkdownSource / 6
-		factor = 8
-	)
-
-	budget := factor * parseTime(t, strings.Repeat("[", length)+")", 0)
-
-	for _, unit := range []string{"](", "](<", "](a", `](a "`, "![](", "](\\"} {
-		count := length / (1 + len(unit))
-		source := strings.Repeat("[", count) + strings.Repeat(unit, count) + "\n)"
-
-		if elapsed := parseTime(t, source, budget); elapsed > budget {
-			t.Errorf("%q repeated %d times took %v, budget %v", unit, count, elapsed, budget)
-		}
-	}
-}
-
-// The search for a closing marker steps over a link that is refused. Were
-// the markers inside it parsed, each would start such a search, and every
-// search would read the brackets behind it again.
-func TestValidateMarkdown_MarkersInRefusedLinksAreNotCubic(t *testing.T) {
-	const (
-		length = MaxMarkdownSource / 3
-		factor = 8
-	)
-
-	budget := factor * parseTime(t, strings.Repeat("[", length)+")", 0)
-
-	for _, units := range [][]string{
-		{"[**](tg://emoji?", "[)"},
-		{"[**!](tg://emoji?id=5", "<[)"},
-		{"**![", ")](tg://emoji?id=5", "["},
-		{"[_](tg://emoji?id=5)", "]"},
-	} {
-		source := ""
-		for _, unit := range units {
-			source += strings.Repeat(unit, length/len(units)/len(unit))
-		}
-
-		if elapsed := parseTime(t, source, budget); elapsed > budget {
-			t.Errorf("%q took %v, budget %v", units, elapsed, budget)
-		}
-	}
-}
-
 func TestValidateMarkdown_IsNotCubicAtTheCap(t *testing.T) {
 	const unit = `](\) `
 
@@ -523,7 +475,7 @@ func TestValidateMarkdown_IsNotCubicAtTheCap(t *testing.T) {
 }
 
 // Unlike a link, an emoji lets the search for the closing bracket go on
-// behind it, so its target is read again for every open bracket.
+// behind it, so every open bracket searches past every emoji.
 func TestValidateMarkdown_UnbalancedEmojiTargetsAreNotCubic(t *testing.T) {
 	const (
 		length = MaxMarkdownSource / 2
@@ -547,5 +499,87 @@ func TestValidateMarkdown_UnbalancedEmojiTargetsAreNotCubic(t *testing.T) {
 func TestMaxMarkdownSource_LeavesRoomForMarkup(t *testing.T) {
 	if MaxMarkdownSource < 2*messageLengthFastPath {
 		t.Errorf("MaxMarkdownSource = %d, too close to the message limit %d", MaxMarkdownSource, messageLengthFastPath)
+	}
+}
+
+// Each of these makes a parser that reads on from the same place more than
+// once take seconds or minutes at the cap.
+// The budget is far above what they take, to leave room for a loaded
+// machine and the race detector.
+func TestValidateMarkdown_HostileSourcesAtTheCap(t *testing.T) {
+	const budget = 20 * time.Second
+
+	// repeated gives every unit an equal share of the cap.
+	repeated := func(tail string, units ...string) string {
+		source := ""
+		for _, unit := range units {
+			source += strings.Repeat(unit, (MaxMarkdownSource-len(tail))/len(units)/len(unit))
+		}
+
+		return source + tail
+	}
+
+	// nested puts one long target behind as many brackets.
+	nested := func(start, unit string) string {
+		half := MaxMarkdownSource/2 - len("](a://)")
+
+		return strings.Repeat("[", half) + "](" + start + strings.Repeat(unit, half/len(unit)) + ")"
+	}
+
+	// Each of these markers has no pair, so each searches to the end.
+	const unpaired = "**a ~~a __a *a _a "
+
+	nestedMarkers := func(source string) string {
+		return unpaired[:len(unpaired)-2] + source + " a* a__ a~~ a**"
+	}
+
+	half := strings.Repeat("[", (MaxMarkdownSource-len(unpaired))/2-1)
+
+	backticks := ""
+	for run := 125; run > 0; run-- {
+		backticks += strings.Repeat("`", run) + "a"
+	}
+
+	for name, source := range map[string]string{
+		"targets cut by a line break":         repeated("\n)", "[", "[", "]("),
+		"angle targets cut by a line break":   repeated("\n)", "[", "[", "](<"),
+		"bold in links to an emoji":           repeated("", "[**](tg://emoji?", "[)"),
+		"bold before brackets in autolinks":   repeated("", "[**!](tg://emoji?id=5", "<[)"),
+		"links around an emoji":               repeated("", "**![", ")](tg://emoji?id=5", "["),
+		"italic in links to an emoji":         repeated("", "[_](tg://emoji?id=5)", "]"),
+		"links to an emoji inside each other": repeated("", "](tg://emoji?id=5)>[_", "](tg://emoji?[*", "**![[)"),
+		"escaped parentheses in a URL":        nested("a://", `\)`),
+		"unpaired quotes in a target":         nested("", ` "`),
+		"quotes before a blank tail": strings.Repeat("[](tg://emoji?", 390) + strings.Repeat(" '", 2730) +
+			"y" + strings.Repeat(" ", 5458) + ")||||",
+		"runs of backticks of every length":   half + backticks + ")",
+		"unpaired markers and backticks":      unpaired + half + backticks + ")",
+		"unpaired markers and open brackets":  unpaired + half + half + ")",
+		"unpaired markers and angle brackets": unpaired + half + strings.Repeat("<", len(half)) + ")",
+		"nested markers and open targets":     nestedMarkers(repeated("\n)", "[", "](<")[len(unpaired)*4:]),
+		"nested markers and angle brackets":   nestedMarkers(half + strings.Repeat("<", len(half)-len(unpaired)) + ")"),
+		"unpaired markers and open targets":   unpaired + repeated("\n)", "[", "](")[len(unpaired)*2:],
+	} {
+		t.Run(name, func(t *testing.T) {
+			if len(source) > MaxMarkdownSource {
+				t.Fatalf("%d bytes are over the cap and would not be parsed", len(source))
+			}
+
+			done := make(chan time.Duration, 1)
+			started := time.Now()
+
+			go func() {
+				_ = ValidateMarkdown(source)
+
+				done <- time.Since(started)
+			}()
+
+			select {
+			case elapsed := <-done:
+				t.Logf("%d bytes took %v", len(source), elapsed)
+			case <-time.After(budget):
+				t.Fatalf("%d bytes took more than %v", len(source), budget)
+			}
+		})
 	}
 }

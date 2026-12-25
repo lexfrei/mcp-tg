@@ -255,3 +255,12 @@ func TestParseMarkdown_AQuoteMarkerInsideCodeOrALinkTextIsNoQuote(t *testing.T) 
 		{"link text", "[> a](https://example.com)", "> a", []string{"url[> a]https://example.com"}},
 	})
 }
+
+// The link reaches past the closing marker as long as the code block counts as
+// part of its target. The text between the markers holds a shorter one.
+func TestParseMarkdown_AMarkerMayCloseInsideATargetWithACodeBlock(t *testing.T) {
+	checkMarkerCases(t, []markerCase{
+		{"title", "**[a](b \"c)** ```x```\")", "a x\")", []string{"url[a]b \"c", "bold[a]", "pre[x]"}},
+		{"angle brackets", "_[a](<b)_ ```x```>)", "a x>)", []string{"url[a]<b", "italic[a]", "pre[x]"}},
+	})
+}

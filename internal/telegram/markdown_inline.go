@@ -55,12 +55,12 @@ func extractInlineEntities(
 	entities := append([]rawEntity{}, existing...)
 
 	if mayHoldSpoiler(text) {
-		plain, ents := parseInline(text, false)
+		plain, ents := parseInline(text, newReading(false))
 
 		return plain, append(entities, ents...)
 	}
 
-	plain, ents := parseInline(holdBullets(text), true)
+	plain, ents := parseInline(holdBullets(text), newReading(true))
 
 	for idx := range ents {
 		ents[idx].extra = releaseBullets(ents[idx].extra)
@@ -77,11 +77,11 @@ func mayHoldSpoiler(text string) bool {
 }
 
 // parseInline processes text character by character for inline markers.
-// noSpoiler leaves the underscores inside words of any script and those of
+// read.noSpoiler leaves the underscores inside words of any script and those of
 // a blank to fill in alone, looks for closing markers with findPairClose,
 // reads code spans with codeSpanAt, and lets endsTarget and escapedInURL
 // decide where a link target ends.
-func parseInline(text string, noSpoiler bool) (string, []rawEntity) {
+func parseInline(text string, read *reading) (string, []rawEntity) {
 	var result strings.Builder
 
 	var entities []rawEntity
@@ -102,19 +102,19 @@ func parseInline(text string, noSpoiler bool) (string, []rawEntity) {
 			continue
 		}
 
-		if handled, newPos := tryCustomEmoji(text, pos, noSpoiler, &result, &entities); handled {
+		if handled, newPos := tryCustomEmoji(text, pos, read, &result, &entities); handled {
 			pos = newPos
 
 			continue
 		}
 
-		if handled, newPos := tryLink(text, pos, noSpoiler, &result, &entities); handled {
+		if handled, newPos := tryLink(text, pos, read, &result, &entities); handled {
 			pos = newPos
 
 			continue
 		}
 
-		handled, newPos := tryMarker(text, pos, noSpoiler, &result, &entities)
+		handled, newPos := tryMarker(text, pos, read, &result, &entities)
 		if handled {
 			pos = newPos
 
@@ -203,13 +203,120 @@ type bracketLink struct {
 	holdsEmoji bool
 }
 
-// parseBracketLink reads the `[text](target)` whose opening bracket is at
-// open. The closing bracket is the one that balances it, as in CommonMark
+// reading keeps what was found by reading on from a position of the text, so
+// that it is read once. A bracket that opens no link, a run of backticks
+// that opens no code span or a target without an end takes the rest of the
+// text, and every bracket before it and every search for a closing marker
+// meets it again.
+//
+// A position is known by its distance from the end of the message: the
+// functions get tails of the text parseInline was given, and tail is what the
+// message has behind that text.
+type reading struct {
+	noSpoiler bool
+	tail      int
+	codeEnds  map[int]int
+	targets   map[int]foundTarget
+	links     map[int]foundLink
+}
+
+type foundTarget struct {
+	target string
+	length int
+}
+
+type foundLink struct {
+	link bracketLink
+	ok   bool
+}
+
+func newReading(noSpoiler bool) *reading {
+	return &reading{
+		noSpoiler: noSpoiler,
+		codeEnds:  map[int]int{},
+		targets:   map[int]foundTarget{},
+		links:     map[int]foundLink{},
+	}
+}
+
+// inside returns the reading for the text between two markers, which has rest
+// more bytes behind it. It shares what was found, because findPairClose steps
+// over code spans and links. The exception is a link with a code block in its
+// target, which skipLink leaves alone: the inner text may end inside it, so
+// whatever goes past that end is read afresh. findClose may end anywhere, and
+// then nothing is shared.
+func (read *reading) inside(rest int) *reading {
+	if !read.noSpoiler {
+		return newReading(false)
+	}
+
+	inner := *read
+	inner.tail += rest
+
+	return &inner
+}
+
+// codeEnd returns the position after the code span at pos, or after the run
+// of backticks that opens none.
+func (read *reading) codeEnd(text string, pos int) int {
+	key := read.tail + len(text) - pos
+
+	length, known := read.codeEnds[key]
+	if !known || pos+length > len(text) {
+		_, length = codeSpanAt(text[pos:], 0)
+		read.codeEnds[key] = length
+	}
+
+	return pos + length
+}
+
+// linkTarget returns the target in the "(target)" at pos and the position
+// after its closing parenthesis, or -1.
+//
+//nolint:gocritic // unnamedResult conflicts with nonamedreturns linter.
+func (read *reading) linkTarget(text string, pos int) (string, int) {
+	if !strings.HasPrefix(text[pos:], "(") {
+		return "", -1
+	}
+
+	key := read.tail + len(text) - pos
+
+	found, known := read.targets[key]
+	if !known || pos+found.length > len(text) {
+		found.target, found.length = linkTarget(text[pos:], read.noSpoiler)
+		read.targets[key] = found
+	}
+
+	if found.length == -1 {
+		return "", -1
+	}
+
+	return found.target, pos + found.length
+}
+
+// bracketLink is parseBracketLink for the bracket at open.
+func (read *reading) bracketLink(text string, open int) (bracketLink, bool) {
+	key := read.tail + len(text) - open
+
+	found, known := read.links[key]
+	if !known || open+found.link.end > len(text) {
+		found.link, found.ok = parseBracketLink(text[open:], read)
+		read.links[key] = found
+	}
+
+	link := found.link
+	link.end += open
+
+	return link, found.ok
+}
+
+// parseBracketLink reads the `[text](target)` that text begins with. The
+// closing bracket is the one that balances it, as in CommonMark
 // §6.3: brackets that are escaped or sit inside a code span or an autolink
 // do not count, and text that holds another link is not a link itself —
 // the inner one is. A custom emoji in the text is reported instead, so
 // that the caller can refuse the pair rather than send half of it.
-func parseBracketLink(text string, open int, noSpoiler bool) (bracketLink, bool) {
+func parseBracketLink(text string, read *reading) (bracketLink, bool) {
 	var (
 		// images has an entry per bracket opened inside the text, true
 		// for one that follows an unescaped "!".
@@ -218,12 +325,11 @@ func parseBracketLink(text string, open int, noSpoiler bool) (bracketLink, bool)
 	)
 
 	lastParen := strings.LastIndexByte(text, ')')
-	unclosed := 0
 	bang := -1
-	pos := open + 1
+	pos := len("[")
 
 	for pos < lastParen {
-		if next := skipVerbatim(text, pos, noSpoiler); next > pos {
+		if next := skipVerbatim(text, pos, read); next > pos {
 			pos = next
 
 			continue
@@ -235,11 +341,11 @@ func parseBracketLink(text string, open int, noSpoiler bool) (bracketLink, bool)
 		case '[':
 			images = append(images, bang == pos-1)
 		case ']':
-			target, end := linkTargetOnce(text, pos+1, &unclosed, noSpoiler)
+			target, end := read.linkTarget(text, pos+1)
 			hasTarget := end != -1
 
 			if len(images) == 0 {
-				return bracketLink{text: text[open+1 : pos], target: target, end: end, holdsEmoji: holdsEmoji}, hasTarget
+				return bracketLink{text: text[len("["):pos], target: target, end: end, holdsEmoji: holdsEmoji}, hasTarget
 			}
 
 			image := images[len(images)-1]
@@ -267,42 +373,19 @@ func isCustomEmojiTarget(image bool, target string) bool {
 	return image && strings.HasPrefix(target, customEmojiURLPrefix)
 }
 
-// linkTargetOnce is linkTarget for a search that goes through text from left
-// to right. A line break with no ")" before it is what leaves a target
-// without an end, so none of the others on that line has one. unclosed is the
-// position of that line break, which keeps each of them from being read up to
-// it again. The target of a custom emoji may go past it.
+// linkTarget reads the "(target)" that text begins with and returns the
+// target and the length of it all, or -1.
 //
 //nolint:gocritic // unnamedResult conflicts with nonamedreturns linter.
-func linkTargetOnce(text string, pos int, unclosed *int, noSpoiler bool) (string, int) {
-	if pos < *unclosed && !strings.HasPrefix(text[pos:], "("+customEmojiURL) {
-		return "", -1
-	}
-
-	target, end := linkTarget(text, pos, noSpoiler)
-	if end == -1 && strings.HasPrefix(text[pos:], "(") {
-		*unclosed = pos + strings.IndexByte(text[pos:], '\n')
-	}
-
-	return target, end
-}
-
-// linkTarget reads the "(target)" at pos and returns the target and the
-// position after its closing parenthesis, or -1.
-//
-//nolint:gocritic // unnamedResult conflicts with nonamedreturns linter.
-func linkTarget(text string, pos int, noSpoiler bool) (string, int) {
-	rest, opened := strings.CutPrefix(text[pos:], "(")
-	if !opened {
-		return "", -1
-	}
+func linkTarget(text string, noSpoiler bool) (string, int) {
+	rest := text[len("("):]
 
 	length := closingParen(rest, noSpoiler)
 	if length == -1 {
 		return "", -1
 	}
 
-	return targetURL(rest[:length]), pos + len("(") + length + len(")")
+	return targetURL(rest[:length]), len("(") + length + len(")")
 }
 
 // targetURL returns the address in what stands between the parentheses of a
@@ -497,8 +580,8 @@ func escapedInURL(text string, idx int, inURL bool) bool {
 
 // leavesTarget reports whether rest, which follows a possible end of a
 // link target, starts with something that belongs to the text after it.
-// Stopping at the next target also keeps the search linear over a run of
-// custom emoji, whose targets are all read again for every open bracket.
+// Stopping at the next target also keeps a run of targets that do not end
+// from each being searched to the end of the text.
 func leavesTarget(rest string) bool {
 	return strings.IndexByte(" \t\n", rest[0]) != -1 ||
 		strings.HasPrefix(rest, "](") || strings.HasPrefix(rest, string(preHolder))
@@ -508,15 +591,13 @@ func leavesTarget(rest string) bool {
 // backticks that opens none, or autolink that starts at pos, or pos when
 // none does. It must recognise the same spans parseInline does, or a bracket
 // would count here and be literal there.
-func skipVerbatim(text string, pos int, noSpoiler bool) int {
+func skipVerbatim(text string, pos int, read *reading) int {
 	switch text[pos] {
 	case '\\':
 		return min(pos+len(`\x`), len(text))
 	case markerCode[0]:
-		if noSpoiler {
-			_, end := codeSpanAt(text, pos)
-
-			return end
+		if read.noSpoiler {
+			return read.codeEnd(text, pos)
 		}
 
 		if length := findClose(text[pos+1:], markerCode); length >= 0 {
@@ -611,14 +692,14 @@ func linkRefusal(link bracketLink) string {
 //
 //nolint:gocritic // unnamedResult conflicts with nonamedreturns linter.
 func tryLink(
-	text string, pos int, noSpoiler bool,
+	text string, pos int, read *reading,
 	result *strings.Builder, entities *[]rawEntity,
 ) (bool, int) {
 	if text[pos] != '[' {
 		return false, pos
 	}
 
-	link, ok := parseBracketLink(text, pos, noSpoiler)
+	link, ok := read.bracketLink(text, pos)
 	if !ok {
 		return false, pos
 	}
@@ -630,7 +711,7 @@ func tryLink(
 
 		// skipLink steps over the link, so nothing in it may be parsed: each
 		// marker there would search the rest of the text for its other half.
-		if noSpoiler {
+		if read.noSpoiler {
 			result.WriteString(text[pos:link.end])
 
 			return true, link.end
@@ -694,14 +775,14 @@ const (
 //
 //nolint:gocritic // unnamedResult conflicts with nonamedreturns linter.
 func tryCustomEmoji(
-	text string, pos int, noSpoiler bool,
+	text string, pos int, read *reading,
 	result *strings.Builder, entities *[]rawEntity,
 ) (bool, int) {
 	if !strings.HasPrefix(text[pos:], customEmojiOpen) {
 		return false, pos
 	}
 
-	link, ok := parseBracketLink(text, pos+len("!"), noSpoiler)
+	link, ok := read.bracketLink(text, pos+len("!"))
 	if !ok || link.holdsEmoji {
 		return false, pos
 	}
@@ -834,10 +915,10 @@ func inBlank(text string, pos int) bool {
 //
 //nolint:gocritic // unnamedResult conflicts with nonamedreturns linter.
 func tryMarker(
-	text string, pos int, noSpoiler bool,
+	text string, pos int, read *reading,
 	result *strings.Builder, entities *[]rawEntity,
 ) (bool, int) {
-	if noSpoiler && text[pos] == markerCode[0] {
+	if read.noSpoiler && text[pos] == markerCode[0] {
 		return true, writeCodeSpan(text, pos, result, entities)
 	}
 
@@ -846,11 +927,11 @@ func tryMarker(
 			continue
 		}
 
-		if (noSpoiler && inBlank(text, pos)) || opensInWord(text, pos, marker, noSpoiler) {
+		if (read.noSpoiler && inBlank(text, pos)) || opensInWord(text, pos, marker, read.noSpoiler) {
 			continue
 		}
 
-		endPos := matchMarker(text, pos, marker, noSpoiler, result, entities)
+		endPos := matchMarker(text, pos, marker, read, result, entities)
 		if endPos > pos {
 			return true, endPos
 		}
@@ -861,14 +942,14 @@ func tryMarker(
 
 // matchMarker finds closing marker and builds the entity.
 func matchMarker(
-	text string, pos int, marker inlineMarker, noSpoiler bool,
+	text string, pos int, marker inlineMarker, read *reading,
 	result *strings.Builder, entities *[]rawEntity,
 ) int {
 	after := text[pos+len(marker.open):]
 
 	closeIdx := findClose(after, marker.close)
-	if noSpoiler {
-		closeIdx = findPairClose(after, marker.close)
+	if read.noSpoiler {
+		closeIdx = findPairClose(after, marker.close, read)
 	}
 
 	if closeIdx == -1 {
@@ -880,7 +961,7 @@ func matchMarker(
 	// The two halves of "__" enclose nothing, so there is no word to keep.
 	// Before an ASCII letter or digit the first half is still refused: that lets
 	// the second one open the italic of "__a_".
-	if closesInWord(text, endPos, marker, noSpoiler && closeIdx > 0) {
+	if closesInWord(text, endPos, marker, read.noSpoiler && closeIdx > 0) {
 		return pos
 	}
 
@@ -895,7 +976,7 @@ func matchMarker(
 	inner := after[:closeIdx]
 	start := utf16Len(result.String())
 
-	writeMarkerContent(inner, marker, start, noSpoiler, result, entities)
+	writeMarkerContent(inner, marker, start, read.inside(len(after)-closeIdx), result, entities)
 
 	length := utf16Len(result.String()) - start
 	*entities = append(*entities, rawEntity{
@@ -924,7 +1005,7 @@ func isDoubledCharMarker(marker inlineMarker) bool {
 
 // writeMarkerContent writes inner content, parsing nested markers if needed.
 func writeMarkerContent(
-	inner string, marker inlineMarker, start int, noSpoiler bool,
+	inner string, marker inlineMarker, start int, read *reading,
 	result *strings.Builder, entities *[]rawEntity,
 ) {
 	if marker.kind == EntityTypeCode {
@@ -933,7 +1014,7 @@ func writeMarkerContent(
 		return
 	}
 
-	innerPlain, innerEnts := parseInline(inner, noSpoiler)
+	innerPlain, innerEnts := parseInline(inner, read)
 
 	shiftEntities(innerEnts, start)
 	*entities = append(*entities, innerEnts...)
@@ -964,16 +1045,16 @@ func findClose(text, marker string) int {
 // findPairClose is findClose for a marker other than a backtick. It steps
 // over code spans, links and, for a single marker, over doubled pairs, so
 // that a closing marker is not taken from inside one of them.
-func findPairClose(text, marker string) int {
+func findPairClose(text, marker string, read *reading) int {
 	pos := 0
 	for pos < len(text) {
-		next := skipVerbatim(text, pos, true)
+		next := skipVerbatim(text, pos, read)
 		if next == pos {
-			next = skipLink(text, pos)
+			next = skipLink(text, pos, read)
 		}
 
 		if next == pos && len(marker) == 1 {
-			next = skipDoubledPair(text, pos, marker+marker)
+			next = skipDoubledPair(text, pos, marker+marker, read)
 		}
 
 		if next > pos {
@@ -994,15 +1075,16 @@ func findPairClose(text, marker string) int {
 
 // skipLink returns the position after the link or custom emoji whose
 // opening bracket is at pos, or pos when none is there or a code block
-// stands in its target. A backtick in a target would otherwise be taken for the start of a code
-// span that hides the closing marker. A link that holds a custom emoji is
-// passed over too, so that tryLink reaches it and marks it to be refused.
-func skipLink(text string, pos int) int {
+// stands in its target. A backtick in a target would otherwise be taken for
+// the start of a code span that hides the closing marker. A link that holds a
+// custom emoji is passed over too, so that tryLink reaches it and marks it to
+// be refused.
+func skipLink(text string, pos int, read *reading) int {
 	if text[pos] != '[' {
 		return pos
 	}
 
-	link, ok := parseBracketLink(text, pos, true)
+	link, ok := read.bracketLink(text, pos)
 	if !ok || (link.text != "" && strings.ContainsRune(link.target, preHolder)) {
 		return pos
 	}
@@ -1015,14 +1097,14 @@ func skipLink(text string, pos int) int {
 // text between them as in CommonMark §6.2, or the "**" in "*Note**: x"
 // could not close the italic. A run of three is left out: matchMarker does
 // not read "***b***" as two pairs.
-func skipDoubledPair(text string, pos int, doubled string) int {
+func skipDoubledPair(text string, pos int, doubled string, read *reading) int {
 	if !strings.HasPrefix(text[pos:], doubled) || strings.HasPrefix(text[pos:], doubled+doubled[:1]) {
 		return pos
 	}
 
 	start := pos + len(doubled)
 
-	length := findPairClose(text[start:], doubled)
+	length := findPairClose(text[start:], doubled, read)
 	if length <= 0 {
 		return pos
 	}

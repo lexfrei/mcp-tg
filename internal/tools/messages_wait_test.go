@@ -647,7 +647,12 @@ func TestWaiter_BaselineReadIsTheFirstLook(t *testing.T) {
 		timeout: 500 * time.Millisecond, poll: time.Hour, minGap: 200 * time.Millisecond,
 	}
 
-	result, err := wait.fromBaseline(context.Background(), 0)
+	after, lastRead, err := wait.baseline(context.Background(), 0)
+	if err != nil {
+		t.Fatalf("baseline: %v", err)
+	}
+
+	result, err := wait.run(context.Background(), after, lastRead)
 	if err != nil || !result.TimedOut || result.LastMessageID != 10 {
 		t.Fatalf("result = %+v, err = %v; want a timeout at baseline 10", result, err)
 	}
@@ -885,5 +890,98 @@ func TestMessagesWait_OutputDoesNotClaimWhatItCannotKnow(t *testing.T) {
 		if err != nil || !strings.Contains(result.Output, tt.want) {
 			t.Errorf("%s: err = %v, output = %.120q; want %q in it", name, err, result.Output, tt.want)
 		}
+	}
+}
+
+// slowSetup delays one of the calls a wait makes before it starts waiting,
+// and gives the call up when the context ends, as the RPC would.
+type slowSetup struct {
+	*mockClient
+
+	call  string
+	delay time.Duration
+}
+
+func (slow slowSetup) ResolvePeer(ctx context.Context, ref string) (telegram.InputPeer, error) {
+	err := slow.stall(ctx, "ResolvePeer")
+	if err != nil {
+		return telegram.InputPeer{}, err
+	}
+
+	return slow.mockClient.ResolvePeer(ctx, ref)
+}
+
+func (slow slowSetup) GetSelf(ctx context.Context) (*telegram.User, error) {
+	err := slow.stall(ctx, "GetSelf")
+	if err != nil {
+		return nil, err
+	}
+
+	return slow.mockClient.GetSelf(ctx)
+}
+
+func (slow slowSetup) GetNewestPage(
+	ctx context.Context, peer telegram.InputPeer, topicID int,
+) (telegram.NewestPage, error) {
+	err := slow.stall(ctx, "GetNewestPage")
+	if err != nil {
+		return telegram.NewestPage{}, err
+	}
+
+	return slow.mockClient.GetNewestPage(ctx, peer, topicID)
+}
+
+func (slow slowSetup) stall(ctx context.Context, call string) error {
+	if call != slow.call {
+		return nil
+	}
+
+	_, bounded := ctx.Deadline()
+	if bounded {
+		return errors.New("a setup request carries a deadline")
+	}
+
+	select {
+	case <-ctx.Done():
+		return errors.Wrap(ctx.Err(), call)
+	case <-time.After(slow.delay):
+		return nil
+	}
+}
+
+func TestMessagesWait_TimeoutCoversTheSetup(t *testing.T) {
+	const timeout = 20 * time.Second
+
+	for name, setup := range map[string]struct {
+		call  string
+		delay time.Duration
+		after int
+	}{
+		"slow resolution":           {call: "ResolvePeer", delay: time.Minute},
+		"slow resolution, baseline": {call: "ResolvePeer", delay: time.Minute, after: 7},
+		"slow own ID":               {call: "GetSelf", delay: time.Minute},
+		"slow baseline read":        {call: "GetNewestPage", delay: time.Minute},
+		"setup within the timeout":  {call: "ResolvePeer", delay: 15 * time.Second},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				client := slowSetup{mockClient: newWaitMock(&historyScript{}), call: setup.call, delay: setup.delay}
+				started := time.Now()
+
+				result, got, err := NewMessagesWaitHandler(client, newFakeListener())(context.Background(), nil,
+					MessagesWaitParams{Peer: "@friend", AfterMessageID: setup.after, TimeoutSeconds: 20})
+				if err != nil || result != nil {
+					t.Fatalf("result = %+v, err = %v; want a timeout, not an error", result, err)
+				}
+
+				if !got.TimedOut || got.Count != 0 || got.LastMessageID != setup.after {
+					t.Errorf("got %+v, want timedOut at %d", got, setup.after)
+				}
+
+				if waited := time.Since(started); waited != timeout {
+					t.Errorf("the call took %v, want %v", waited, timeout)
+				}
+			})
+		})
 	}
 }

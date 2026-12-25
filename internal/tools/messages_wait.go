@@ -77,34 +77,98 @@ func NewMessagesWaitHandler(
 			return &mcp.CallToolResult{IsError: true}, MessagesWaitResult{}, validationErr(ErrPeerRequired)
 		}
 
-		peer, err := client.ResolvePeer(ctx, params.Peer)
-		if err != nil {
-			return &mcp.CallToolResult{IsError: true}, MessagesWaitResult{},
-				telegramErr("failed to resolve peer", err)
-		}
-
-		filter, err := newWaitFilter(ctx, client, &params)
-		if err != nil {
-			return &mcp.CallToolResult{IsError: true}, MessagesWaitResult{}, err
-		}
-
-		// Listen BEFORE the first read: a message landing between the read
-		// and the wait would otherwise go unnoticed until the next poll.
-		listening := listener.Listen(peer)
-		defer listening.Stop()
-
-		wait := waiter{
-			client: client, peer: peer, filter: &filter, signal: listening.Signal,
-			timeout: timeout, poll: waitPollInterval, minGap: waitMinReadGap,
-		}
-
-		result, err := wait.fromBaseline(ctx, params.AfterMessageID)
+		result, err := waitForMessages(ctx, client, listener, &params, timeout)
 		if err != nil {
 			return &mcp.CallToolResult{IsError: true}, MessagesWaitResult{}, err
 		}
 
 		return nil, result, nil
 	}
+}
+
+// waiter re-reads the chat on every wake-up and poll tick until a message
+// newer than the baseline passes the filter, or the timeout runs out.
+type waiter struct {
+	client  telegram.Client
+	peer    telegram.InputPeer
+	filter  *NewMessageFilter
+	signal  <-chan struct{}
+	timeout time.Duration
+	until   time.Time // when timeout runs out; zero: timeout from the start of run
+	poll    time.Duration
+	minGap  time.Duration
+	seen    int  // nothing up to this ID is left to read
+	behind  bool // the last page read may not have reached the newest message
+}
+
+// waitForMessages counts the requests made before the wait against its
+// timeout. It cancels them by timer instead of giving them a context deadline:
+// another call may be sharing one of those lookups, and a shared lookup is
+// retried for it after a cancellation, not after a deadline.
+func waitForMessages(
+	ctx context.Context, client telegram.Client, listener MessageListener,
+	params *MessagesWaitParams, timeout time.Duration,
+) (MessagesWaitResult, error) {
+	setup, cancel := context.WithCancel(ctx)
+	defer cancel()
+
+	expiry := time.AfterFunc(timeout, cancel)
+	defer expiry.Stop()
+
+	wait := waiter{
+		client: client, timeout: timeout, until: time.Now().Add(timeout),
+		poll: waitPollInterval, minGap: waitMinReadGap,
+	}
+
+	var (
+		after    int
+		lastRead time.Time
+	)
+
+	stop, err := wait.prepare(setup, listener, params)
+	defer stop()
+
+	if err == nil {
+		after, lastRead, err = wait.baseline(setup, params.AfterMessageID)
+	}
+
+	if errors.Is(err, context.Canceled) && setup.Err() != nil && ctx.Err() == nil {
+		return MessagesWaitResult{
+			TimedOut: true, LastMessageID: params.AfterMessageID,
+			Output: fmt.Sprintf("The %s timeout ran out before the wait could start", timeout),
+		}, nil
+	}
+
+	if err != nil {
+		return MessagesWaitResult{}, err
+	}
+
+	return wait.run(ctx, after, lastRead)
+}
+
+// prepare resolves what the wait needs and starts listening. stop ends the
+// listening and is never nil.
+func (wait *waiter) prepare(
+	ctx context.Context, listener MessageListener, params *MessagesWaitParams,
+) (func(), error) {
+	stop := func() {}
+
+	peer, err := wait.client.ResolvePeer(ctx, params.Peer)
+	if err != nil {
+		return stop, telegramErr("failed to resolve peer", err)
+	}
+
+	filter, err := newWaitFilter(ctx, wait.client, params)
+	if err != nil {
+		return stop, err
+	}
+
+	// Listen BEFORE the first read: a message landing between the read
+	// and the wait would otherwise go unnoticed until the next poll.
+	listening := listener.Listen(peer)
+	wait.peer, wait.filter, wait.signal = peer, &filter, listening.Signal
+
+	return listening.Stop, nil
 }
 
 func waitTimeout(seconds int) (time.Duration, error) {
@@ -144,45 +208,34 @@ func newWaitFilter(ctx context.Context, client telegram.Client, params *Messages
 	return filter, nil
 }
 
-// waiter re-reads the chat on every wake-up and poll tick until a message
-// newer than the baseline passes the filter, or the timeout runs out.
-type waiter struct {
-	client  telegram.Client
-	peer    telegram.InputPeer
-	filter  *NewMessageFilter
-	signal  <-chan struct{}
-	timeout time.Duration
-	poll    time.Duration
-	minGap  time.Duration
-	seen    int  // nothing up to this ID is left to read
-	behind  bool // the last page read may not have reached the newest message
-}
-
-// fromBaseline waits for messages newer than after, or, when after is 0,
-// newer than the newest one at call time. The baseline read then doubles as
-// the first look: nothing on it is newer than itself, and reading the same
-// page again right away would break the minGap between reads.
-func (wait *waiter) fromBaseline(ctx context.Context, after int) (MessagesWaitResult, error) {
-	var baselineAt time.Time
-
-	if after == 0 {
-		baselineAt = time.Now()
-
-		newest, err := NewestMessageID(ctx, wait.client, wait.peer, 0)
-		if err != nil {
-			return MessagesWaitResult{}, telegramErr("failed to read the chat", err)
-		}
-
-		after = newest
+// baseline is after, or, when after is 0, the newest message at call time.
+// That read then doubles as the first look, and its time is returned: nothing
+// on the page is newer than itself, and reading it again right away would
+// break the minGap between reads.
+func (wait *waiter) baseline(ctx context.Context, after int) (int, time.Time, error) {
+	if after != 0 {
+		return after, time.Time{}, nil
 	}
 
-	return wait.run(ctx, after, baselineAt)
+	readAt := time.Now()
+
+	newest, err := NewestMessageID(ctx, wait.client, wait.peer, 0)
+	if err != nil {
+		return 0, time.Time{}, telegramErr("failed to read the chat", err)
+	}
+
+	return newest, readAt, nil
 }
 
 // run waits for messages newer than after. A non-zero lastRead is the time
 // of a read already made at that baseline, which stands in for the first.
 func (wait *waiter) run(ctx context.Context, after int, lastRead time.Time) (MessagesWaitResult, error) {
-	deadline := time.NewTimer(wait.timeout)
+	left := wait.timeout
+	if !wait.until.IsZero() {
+		left = time.Until(wait.until)
+	}
+
+	deadline := time.NewTimer(left)
 	defer deadline.Stop()
 
 	ticker := time.NewTicker(wait.poll)

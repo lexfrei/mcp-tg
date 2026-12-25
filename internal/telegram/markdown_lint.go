@@ -32,7 +32,6 @@ var markdownHints = sync.OnceValue(func() []*regexp.Regexp {
 	return []*regexp.Regexp{
 		regexp.MustCompile("`[^`\n]+`"),                               // inline code
 		regexp.MustCompile(`(?m)(?:^|\s)\*\*\S(?:[^*\n]*\S)?\*\*`),    // bold
-		regexp.MustCompile(`(?m)(?:^|\s)__\S(?:[^_\n]*\S)?__`),        // underline
 		regexp.MustCompile(`(?m)(?:^|\s)~~\S(?:[^~\n]*\S)?~~`),        // strikethrough
 		regexp.MustCompile(`(?m)(?:^|\s)\|\|\S(?:[^|\n]*\S)?\|\|`),    // spoiler
 		regexp.MustCompile(`(?m)(?:^|\s)\[[^\]\n]+\]\([^)\s]+\)`),     // [text](url)
@@ -40,6 +39,19 @@ var markdownHints = sync.OnceValue(func() []*regexp.Regexp {
 		regexp.MustCompile(`!\[[^\]\n]*\]\(tg://emoji\?id=[^)\s]*\)`), // ![alt](tg://emoji?id=N) custom emoji
 	}
 })
+
+// The underline hint takes the parser's two readings: "__a__b" is one only
+// in a text that may hold a spoiler.
+//
+//nolint:gochecknoglobals // compiled once, like the hint set.
+var (
+	underlineHint = sync.OnceValue(func() *regexp.Regexp {
+		return regexp.MustCompile(`(?m)(?:^|\s)__\S(?:[^_\n]*\S)?__`)
+	})
+	underlineOutsideWordHint = sync.OnceValue(func() *regexp.Regexp {
+		return regexp.MustCompile(`(?m)(?:^|\s)_{2,3}[^\s_](?:[^_\n]*[^\s_])?__+(?:$|[^_\p{L}\p{N}\p{Mn}\p{Mc}])`)
+	})
+)
 
 // LooksLikeMarkdown reports whether text contains constructs the
 // CommonMark parser would transform, so a plain-mode send can be
@@ -57,5 +69,9 @@ func LooksLikeMarkdown(text string) bool {
 		}
 	}
 
-	return false
+	if mayHoldSpoiler(text) {
+		return underlineHint().MatchString(text)
+	}
+
+	return underlineOutsideWordHint().MatchString(text)
 }

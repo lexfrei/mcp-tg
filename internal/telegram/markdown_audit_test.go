@@ -269,6 +269,21 @@ func TestAudit_BackslashHardBreakStable(t *testing.T) {
 	}
 }
 
+// Known limitations that are sent in a form of their own. They pin what goes
+// out, not what should.
+func TestAudit_UnderscoresAndWordsKnownLimitation(t *testing.T) {
+	checkMarkerCases(t, []markerCase{
+		{"underline inside an italic", "_a __b__ c_", "_a b c_", []string{"underline[b]"}},
+		{"spaced underscore after a doubled one", "x __ж _", "x __ж _", nil},
+		{"identifier inside an italic", "_a_b c_", "_a_b c_", nil},
+		{"text without spaces", "これは__たいせつ__で_ここ_です", "これは__たいせつ__で_ここ_です", nil},
+		{
+			"asterisks in text without spaces", "これは**たいせつ**で*ここ*です", "これはたいせつでここです",
+			[]string{"bold[たいせつ]", "italic[ここ]"},
+		},
+	})
+}
+
 // --- Known Limitations: not fixed ---
 //
 // The blocks below describe the expected post-fix behaviour for each known

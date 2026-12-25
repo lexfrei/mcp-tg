@@ -9,6 +9,10 @@ func TestLooksLikeMarkdown_Positives(t *testing.T) {
 		"inline code":      "run `go build` first",
 		"bold":             "this is **important** stuff",
 		"underline":        "dunder __init__ method",
+		"triple underline": "see ___both___ now",
+		"uneven underline": "__a___",
+		"dunder in parens": "call (or __init__).",
+		"dunder with bars": "a || b || c and __a__b",
 		"strike":           "that idea is ~~dead~~ alive",
 		"spoiler":          "the killer is ||the butler||",
 		"link":             "see [the docs](https://example.com/page)",
@@ -51,6 +55,14 @@ func TestLooksLikeMarkdown_Negatives(t *testing.T) {
 		"go generic call":    "call Foo[T](x) with the type param",
 		"index then call":    "see arr[0](fn) there",
 		"dunder mid-word":    "the a__b__c identifier",
+		"dunder then word":   "the __a__b identifier",
+		"dunder with one or": "a || b and __a__b",
+		"dunder then script": "имя __a__я тут",
+		"dunder then accent": "the __a__\u0306 identifier",
+		"dunder then vowel":  "the __क__\u093e identifier",
+		"dunder then run":    "the __a___b identifier",
+		"cyrillic snake":     "имя_поля_тут",
+		"blank to fill in":   "* name: _____\n* date: _____",
 	}
 
 	for name, text := range cases {

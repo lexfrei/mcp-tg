@@ -41,7 +41,7 @@ Documentation that makes a claim the code can contradict is pinned by `cmd/mcp-t
 - Every action the docs workflows use is pinned to a full commit SHA with a version comment (`TestDocsWorkflows_PinActionsBySHA`); they run on master with `pages: write` and `id-token: write`, so a moving tag would execute unreviewed code with those permissions.
 - `docs/guides/search.md` — the `Values: ...` list against `telegram.SearchFilters` (`TestDocsFilterValues_MatchSearchFilters`) and the `scope` values against `telegram.IsSearchScope` (`TestDocsScopeValues_MatchTheCode`).
 - `docs/guides/messages.md` — the `Values are ...` list of `type` labels against `telegram.MessageTypes` (`TestDocsTypeValues_MatchMessageTypes`). `MessageTypes` is exported for exactly this, like `SearchFilters`.
-- `docs/guides/messages.md` — the "Service Messages" section: the field table against `telegram.ServiceAction`'s JSON tags and the action list against `telegram.ServiceActions`, both ways (`TestDocsServiceMessages_MatchTheCode`).
+- `docs/guides/messages.md` — the "Service Messages" section: the field table against `telegram.ServiceAction`'s JSON tags and the action list against `telegram.ServiceActions`, both ways (`TestDocsServiceMessages_MatchTheCode`), and the gift kinds and origins against `telegram.ServiceGiftKinds` and `telegram.ServiceGiftOrigins` (`TestDocsGiftValues_MatchTheCode`).
 - `docs/guides/messages.md` — the "Link Previews" sentence: the `noWebpage` default it states and the tools it names, against the registered schemas (`TestDocsNoWebpage_MatchesTheSchemaDefault`).
 - `docs/guides/resources.md` — the resource URIs and prompt names against a live session (`TestDocsResourcesAndPrompts_NameTheRegisteredOnes`). The counts alone cannot catch a rename.
 - `docs/guides/events.md` — the event name, its delivery modes, arguments and payload fields against the `events/list` result of a live session, both ways, and the text cap and polling interval against the code (`TestDocsEvents_MatchTheRegisteredEvent`).
@@ -80,6 +80,7 @@ internal/telegram/           Telegram abstraction layer
   wrapper_helpers.go         Helper functions for wrapper (extractors, converters)
   convert.go                 tg types → domain types conversion
   service.go                 Service messages: tg.MessageService → ServiceAction
+  service_gifts.go           Its gift, giveaway, payment and chat-appearance actions
   login.go                   Login: a step-wise Telegram login driven one answer at a time
   login_api.go               NewLoginAPI: gotd's auth client plus the email requests the login makes
   resolve.go                 Peer resolution (@username, numeric ID, t.me/ URLs, invite links)
@@ -106,6 +107,7 @@ internal/tools/              MCP tool handlers (116 tools)
   helpers.go                 Shared helpers (deref, FormatPeer, formatPeerRef, formatUserName, peerLabel)
   format.go                  Output formatting (timestamps, messages, dialogs)
   service_text.go            One-line wording of a service action
+  service_gift_text.go       The same for gifts, giveaways, payments and chat appearance
   file_roots.go              File path validation against the TELEGRAM_FILE_ROOTS allowlist
   new_messages.go            One-page read of what is new in a chat or thread, behind tg_messages_wait and events/poll
   progress.go                Progress notification helper
@@ -302,6 +304,8 @@ A main listing holds no archived chat. A request without `folder_id` was seen re
 ### Service messages
 
 `convertMessages` turns `tg.MessageService` into a `Message` with `Type: "service"` and a `ServiceAction` (`internal/telegram/service.go`); only `tg.MessageEmpty` is still dropped. `Text` stays empty, and so does `replyToMessage.text` for a service parent, which carries `service` instead: our wording must never read as something the sender wrote. The wording is `serviceText` (`tools/service_text.go`), and every name and title in it goes through `singleLine`, which blanks line breaks and control characters, since a chat title with a line break could forge a `from:` line; format characters stay, or a joined emoji would fall apart. An action without a mapping is `other` with the TL constructor name in `rawType`.
+
+Gifts, giveaways and payments (`service_gifts.go`) never surface what can be redeemed or identifies a payer: a gift code's slug, a payment's order info, payload and charge, transaction IDs, invoice slugs, the upgrade hash. `TestConvertServiceMessage_SurfacesNoOtherSourceText` marks the string and byte fields of every mapped constructor, nested structs included and lists not, and fails on one that comes out without being on its public list, so such a field added by a gotd bump is covered too. The giver's note is a message in their own words; it sits in `service.message`, not in `Text`, and goes through `singleLine` like the names and titles (`TestFormatMessage_GiftTextCannotForgeALine`). `amount` is an integer and `cryptoAmount` a decimal string, for the reason `stickerFileId` is one. `unclaimed` is set for a prize of Stars only: for a gift code Telegram's documentation reads the flag as "not redeemed yet" and TDLib as "no winner was chosen". The order of `collectibleOrigin` is TDLib's, except that TDLib names a purchase on the blockchain separately and here it is `blockchain` with a price. The sum in `starGiftPrice` is Telegram Desktop's; neither was checked against a live account.
 
 `tg_media_view`, `tg_media_download` and `tg_media_get_info` read through `getMessageMedia`, where the photo of a chat-photo change or a profile-photo suggestion counts as media (`messageMedia`); polls, buttons and transcription read through `getRawMessage`, which takes only an ordinary message.
 

@@ -67,18 +67,29 @@ func TestChatMessagesTemplateMIMETypeMatchesHandler(t *testing.T) {
 	}
 }
 
-func TestChatMessagesHandler_LeavesServiceMessagesOut(t *testing.T) {
-	mock := &chatMessagesMock{resolved: telegram.InputPeer{Type: telegram.PeerUser, ID: 1}}
+// A subscriber is notified of a join, so the read that follows has to show it.
+func TestChatMessagesHandler_ReturnsServiceMessages(t *testing.T) {
+	mock := &chatMessagesMock{
+		resolved: telegram.InputPeer{Type: telegram.PeerUser, ID: 1},
+		messages: []telegram.Message{{
+			ID: 1, Date: 1700000000, Type: telegram.MessageTypeService,
+			Service: &telegram.ServiceAction{Action: telegram.ServiceMemberJoined},
+		}},
+	}
 
-	_, err := chatMessagesHandler(mock)(context.Background(), &mcp.ReadResourceRequest{
+	result, err := chatMessagesHandler(mock)(context.Background(), &mcp.ReadResourceRequest{
 		Params: &mcp.ReadResourceParams{URI: "tg://chat/durov/messages"},
 	})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
-	if mock.opts.Limit == 0 || mock.opts.IncludeService {
-		t.Errorf("history opts = %+v, want a read without service messages", mock.opts)
+	if mock.opts.Limit == 0 || !mock.opts.IncludeService {
+		t.Errorf("history opts = %+v, want a read with service messages", mock.opts)
+	}
+
+	if out := result.Contents[0].Text; !strings.Contains(out, "\nservice: ") {
+		t.Errorf("resource output has no service line:\n%s", out)
 	}
 }
 

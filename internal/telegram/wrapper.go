@@ -2951,8 +2951,8 @@ func (w *Wrapper) warmSettled() (bool, error) {
 }
 
 // recordWarm stamps a completed warm or schedules the retry of a failed one.
-// Its hold is separate from warmedAt because resolveByID clears that stamp on
-// a throttled miss, which would let every second lookup repeat a scan that
+// Its hold is separate from warmedAt because resolveUserByID clears that stamp
+// on a throttled miss, which would let every second lookup repeat a scan that
 // fails each time. A capped scan waits the whole throttle window at once: the
 // next one stops at the same cap. A cancellation schedules nothing, since it
 // says nothing about the dialog list.

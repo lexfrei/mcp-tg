@@ -26,6 +26,10 @@ const (
 	// often signals come: in a busy chat every message would cost a
 	// getHistory, and a FLOOD_WAIT there stalls every tool on the connection.
 	waitMinReadGap = 2 * time.Second
+
+	// waitLastLookGrace is how far past the timeout a look at the history may
+	// run: one owed at the timeout only starts there.
+	waitLastLookGrace = 2 * time.Second
 )
 
 // ErrWaitTimeoutRange is returned when timeoutSeconds is outside 1..300.
@@ -42,7 +46,7 @@ type MessagesWaitParams struct {
 	Peer           string   `json:"peer"                     jsonschema:"@username, t.me/ link, or numeric ID"`
 	AfterMessageID int      `json:"afterMessageId,omitempty" jsonschema:"Return messages newer than this ID (default: newest at call time)"`
 	From           string   `json:"from,omitempty"           jsonschema:"Only count messages from this sender (@username or numeric ID)"`
-	TimeoutSeconds int      `json:"timeoutSeconds,omitempty" jsonschema:"How long to wait, 1-300 seconds (default 60)"`
+	TimeoutSeconds int      `json:"timeoutSeconds,omitempty" jsonschema:"Seconds to wait, 1-300 (default 60); a last read may add a little"`
 	IncludeOwn     *bool    `json:"includeOwn,omitempty"     jsonschema:"Also count this account's own messages (default false)"`
 	ServiceActions []string `json:"serviceActions,omitempty" jsonschema:"Wait for service messages with these actions, not for ordinary ones"`
 }
@@ -101,19 +105,59 @@ type waiter struct {
 	behind  bool // the last page read may not have reached the newest message
 }
 
+// cancelAfter returns a context that a timer cancels, instead of one with a
+// deadline: another call may be sharing a lookup made under it, and a shared
+// lookup is retried for that call after a cancellation, not after a deadline.
+func cancelAfter(ctx context.Context, limit time.Duration) (context.Context, context.CancelFunc) {
+	timed, cancel := context.WithCancel(ctx)
+	timer := time.AfterFunc(limit, cancel)
+
+	return timed, func() {
+		timer.Stop()
+		cancel()
+	}
+}
+
+// promptly makes a request and stops waiting for it when ctx ends. Cancelling
+// is not enough: gotd first tells the server to drop the request and waits for
+// the answer to that, which a connection gone silent never gives.
+func promptly[T any](ctx context.Context, request func() (T, error)) (T, error) {
+	type answer struct {
+		value T
+		err   error
+	}
+
+	answers := make(chan answer, 1)
+
+	go func() {
+		value, err := request()
+		answers <- answer{value, err}
+	}()
+
+	select {
+	case got := <-answers:
+		return got.value, got.err
+	case <-ctx.Done():
+		var none T
+
+		return none, errors.Wrap(ctx.Err(), "waiting for an answer from Telegram")
+	}
+}
+
+// cutOff reports whether err is a request ended by the timer of timed, which
+// cancelAfter made from ctx, and not by the caller.
+func cutOff(ctx, timed context.Context, err error) bool {
+	return errors.Is(err, context.Canceled) && timed.Err() != nil && ctx.Err() == nil
+}
+
 // waitForMessages counts the requests made before the wait against its
-// timeout. It cancels them by timer instead of giving them a context deadline:
-// another call may be sharing one of those lookups, and a shared lookup is
-// retried for it after a cancellation, not after a deadline.
+// timeout.
 func waitForMessages(
 	ctx context.Context, client telegram.Client, listener MessageListener,
 	params *MessagesWaitParams, timeout time.Duration,
 ) (MessagesWaitResult, error) {
-	setup, cancel := context.WithCancel(ctx)
+	setup, cancel := cancelAfter(ctx, timeout)
 	defer cancel()
-
-	expiry := time.AfterFunc(timeout, cancel)
-	defer expiry.Stop()
 
 	wait := waiter{
 		client: client, timeout: timeout, until: time.Now().Add(timeout),
@@ -132,10 +176,15 @@ func waitForMessages(
 		after, lastRead, err = wait.baseline(setup, params.AfterMessageID)
 	}
 
-	if errors.Is(err, context.Canceled) && setup.Err() != nil && ctx.Err() == nil {
+	if cutOff(ctx, setup, err) {
+		positioned, next := params.AfterMessageID != 0, "No position was read, "+nextStartsAnew
+		if positioned {
+			next = moreFollow
+		}
+
 		return MessagesWaitResult{
-			TimedOut: true, LastMessageID: params.AfterMessageID,
-			Output: fmt.Sprintf("The %s timeout ran out before the wait could start", timeout),
+			TimedOut: true, HasMore: positioned, LastMessageID: params.AfterMessageID,
+			Output: fmt.Sprintf("The %s timeout ran out before the wait could start. %s", timeout, next),
 		}, nil
 	}
 
@@ -153,7 +202,7 @@ func (wait *waiter) prepare(
 ) (func(), error) {
 	stop := func() {}
 
-	peer, err := wait.client.ResolvePeer(ctx, params.Peer)
+	peer, err := promptly(ctx, func() (telegram.InputPeer, error) { return wait.client.ResolvePeer(ctx, params.Peer) })
 	if err != nil {
 		return stop, telegramErr("failed to resolve peer", err)
 	}
@@ -184,7 +233,9 @@ func waitTimeout(seconds int) (time.Duration, error) {
 }
 
 func newWaitFilter(ctx context.Context, client telegram.Client, params *MessagesWaitParams) (NewMessageFilter, error) {
-	from, err := resolveOptionalPeer(ctx, client, params.From, "from")
+	from, err := promptly(ctx, func() (*telegram.InputPeer, error) {
+		return resolveOptionalPeer(ctx, client, params.From, "from")
+	})
 	if err != nil {
 		return NewMessageFilter{}, err
 	}
@@ -196,7 +247,7 @@ func newWaitFilter(ctx context.Context, client telegram.Client, params *Messages
 		return filter, nil
 	}
 
-	self, err := client.GetSelf(ctx)
+	self, err := promptly(ctx, func() (*telegram.User, error) { return client.GetSelf(ctx) })
 	if err != nil {
 		return NewMessageFilter{}, telegramErr("failed to identify the account", err)
 	}
@@ -219,7 +270,7 @@ func (wait *waiter) baseline(ctx context.Context, after int) (int, time.Time, er
 
 	readAt := time.Now()
 
-	newest, err := NewestMessageID(ctx, wait.client, wait.peer, 0)
+	newest, err := promptly(ctx, func() (int, error) { return NewestMessageID(ctx, wait.client, wait.peer, 0) })
 	if err != nil {
 		return 0, time.Time{}, telegramErr("failed to read the chat", err)
 	}
@@ -235,6 +286,9 @@ func (wait *waiter) run(ctx context.Context, after int, lastRead time.Time) (Mes
 		left = time.Until(wait.until)
 	}
 
+	looks, cancel := cancelAfter(ctx, left+waitLastLookGrace)
+	defer cancel()
+
 	deadline := time.NewTimer(left)
 	defer deadline.Stop()
 
@@ -248,7 +302,7 @@ func (wait *waiter) run(ctx context.Context, after int, lastRead time.Time) (Mes
 		if read {
 			readAt = time.Now()
 
-			result, found, err := wait.look(ctx)
+			result, found, err := wait.lookWithin(ctx, looks, after)
 			if err != nil || found {
 				return result, err
 			}
@@ -302,12 +356,24 @@ func (wait *waiter) rest(ctx context.Context, deadline, ticker <-chan time.Time,
 	return readDue, err
 }
 
+// lookWithin is a look that ends the wait when the timer of timed cuts it off.
+func (wait *waiter) lookWithin(ctx, timed context.Context, after int) (MessagesWaitResult, bool, error) {
+	result, found, err := wait.look(timed)
+	if cutOff(ctx, timed, err) {
+		return wait.cutShort(after), true, nil
+	}
+
+	return result, found, err
+}
+
 // look reads one page and reports whether it ends the wait. A page the filter
 // rejects whole does not, however many follow it. A truncated
 // page does even when the filter rejects all of it: the awaited message may
 // be among the unread older ones, and waiting on would report that none came.
 func (wait *waiter) look(ctx context.Context) (MessagesWaitResult, bool, error) {
-	page, err := NewMessages(ctx, wait.client, wait.peer, 0, wait.seen, wait.filter)
+	page, err := promptly(ctx, func() (NewMessagePage, error) {
+		return NewMessages(ctx, wait.client, wait.peer, 0, wait.seen, wait.filter)
+	})
 	if err != nil {
 		return MessagesWaitResult{}, false, telegramErr("failed to read new messages", err)
 	}
@@ -372,7 +438,24 @@ func (wait *waiter) timedOut(after int) MessagesWaitResult {
 	return MessagesWaitResult{TimedOut: true, HasMore: wait.behind, LastMessageID: wait.seen, Output: output}
 }
 
-const moreFollow = "More messages may follow: pass lastMessageId back as afterMessageId to read on."
+// cutShort is the timeout of a wait whose last read did not finish.
+func (wait *waiter) cutShort(after int) MessagesWaitResult {
+	next := moreFollow
+	if wait.seen == 0 {
+		next = "The chat had no messages when the wait started, " + nextStartsAnew
+	}
+
+	return MessagesWaitResult{
+		TimedOut: true, HasMore: wait.seen != 0, LastMessageID: wait.seen,
+		Output: fmt.Sprintf("No matching message after %d was found before the last read was cut off after the %s timeout. %s",
+			after, wait.timeout, next),
+	}
+}
+
+const (
+	moreFollow     = "More messages may follow: pass lastMessageId back as afterMessageId to read on."
+	nextStartsAnew = "so a next call without afterMessageId starts from the newest message."
+)
 
 // buildMessagesWaitResult reports a page with new messages or a truncated
 // one. lastMessageId is the newest message returned, or, when the filter
@@ -448,7 +531,7 @@ func MessagesWaitTool() *mcp.Tool {
 				"about %d messages per second of timeoutSeconds. ",
 				telegram.PageAfterLimit, telegram.DefaultLimit/int(waitMinReadGap.Seconds())) +
 			"Expect hasMore when a lot has arrived: more may follow, nothing was skipped, and passing lastMessageId back reads on. " +
-			"It can come with timedOut, when the backlog may not have been read to its end in time. " +
+			"It can come with timedOut, when the backlog may not have been read to its end in time or a read was cut off. " +
 			"truncated is rare: the server could not tell what follows afterMessageId, so the newest messages were read instead " +
 			"and older ones may have been skipped (even with count 0). Page those from the message history. " +
 			"It leaves service messages out by default: read it with type service for them",

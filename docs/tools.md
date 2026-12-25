@@ -11,7 +11,7 @@ Every tool that takes a `peer` accepts the identifier formats described in [Peer
 - `tg_messages_context` — Get messages around a specific message
 - `tg_messages_search` — Search messages in a chat (optional topic, sender, kind and date filters)
 - `tg_messages_search_global` — Search messages across all chats (optional kind, date and dialog-kind filters, cursor pagination)
-- `tg_messages_transcribe_audio` — Transcribe a Telegram voice message or video note by message ID
+- `tg_messages_transcribe_audio` — Transcribe a Telegram voice message or video note by message ID; `transcriptionId` is a decimal string
 - `tg_messages_send` — Send a text message
 - `tg_messages_edit` — Edit an existing message
 - `tg_messages_delete` — Delete messages
@@ -42,7 +42,7 @@ Every tool that takes a `peer` accepts the identifier formats described in [Peer
 - `tg_contacts_get` — Get contact info
 - `tg_contacts_search` — Search contacts; users outside the contact list are left out
 - `tg_users_get` — Get user info
-- `tg_users_get_photos` — Get user profile photos
+- `tg_users_get_photos` — Get user profile photos; each `id` is a decimal string
 - `tg_users_block` — Block or unblock a user
 - `tg_users_get_common_chats` — Get chats shared with a user
 - `tg_contacts_add` — Add a contact

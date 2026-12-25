@@ -247,8 +247,8 @@ type StickerItem struct {
 
 // PhotoItem is a structured photo entry for JSON results.
 type PhotoItem struct {
-	ID   int64 `json:"id"`
-	Date int   `json:"date"`
+	ID   string `json:"id"` // decimal: a float64 cannot hold 63 bits
+	Date int    `json:"date"`
 }
 
 // MessageToItem converts a message to the shape every read tool returns it in.
@@ -308,7 +308,7 @@ func usersToItems(users []telegram.User) []UserItem {
 
 func photoToItem(pht *telegram.Photo) PhotoItem {
 	return PhotoItem{
-		ID:   pht.ID,
+		ID:   strconv.FormatInt(pht.ID, 10),
 		Date: pht.Date,
 	}
 }

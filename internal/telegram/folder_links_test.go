@@ -27,6 +27,8 @@ type chatlistInvoker struct {
 	err      error
 	// stall makes export and join wait for their context.
 	stall bool
+	// listErr refuses the listing of a folder's links.
+	listErr error
 	// onRequest, when set, runs before each request is answered.
 	onRequest func()
 }
@@ -42,6 +44,10 @@ func (c *chatlistInvoker) Invoke(ctx context.Context, input bin.Encoder, output 
 	case *tg.MessagesGetDialogFiltersRequest:
 		return encodeAndDecode(&tg.MessagesDialogFilters{Filters: c.filters}, output)
 	case *tg.ChatlistsGetExportedInvitesRequest:
+		if c.listErr != nil {
+			return c.listErr
+		}
+
 		return encodeAndDecode(c.exported, output)
 	case *tg.ChatlistsCheckChatlistInviteRequest:
 		return encodeAndDecode(c.check, output)
@@ -227,6 +233,36 @@ func TestListFolderLinks_CachesTheChatsItNames(t *testing.T) {
 
 	if peer, ok := wrap.cache.Lookup(PeerChannel, 10); !ok || peer.AccessHash != 100 {
 		t.Errorf("cached peer = %+v, %v; want the channel with its hash", peer, ok)
+	}
+}
+
+// Telegram answers FILTER_ID_INVALID for a folder that is not shared, so the
+// folder itself has to tell that from an ID the account has no folder for.
+func TestListFolderLinks_RefusedIDIsJudgedByTheFolder(t *testing.T) {
+	invoker := &chatlistInvoker{
+		filters: []tg.DialogFilterClass{&tg.DialogFilter{ID: 4}, &tg.DialogFilterChatlist{ID: 5}},
+		listErr: tgerr.New(400, "FILTER_ID_INVALID"),
+	}
+	wrap := newWrapperWithInvoker(invoker)
+
+	links, err := wrap.ListFolderLinks(t.Context(), 4)
+	if err != nil || len(links) != 0 {
+		t.Errorf("not shared: links = %+v, err = %v; want none", links, err)
+	}
+
+	err = wrap.RevokeFolderLink(t.Context(), 4, linkInvite.URL)
+	if !errors.Is(err, ErrFolderLinkNotFound) {
+		t.Errorf("revoke in a folder that is not shared: %v, want ErrFolderLinkNotFound", err)
+	}
+
+	_, err = wrap.ListFolderLinks(t.Context(), 3)
+	if !errors.Is(err, ErrFolderNotFound) {
+		t.Errorf("no such folder: %v, want ErrFolderNotFound", err)
+	}
+
+	_, err = wrap.ListFolderLinks(t.Context(), 5)
+	if !tgerr.Is(err, "FILTER_ID_INVALID") {
+		t.Errorf("shared folder: %v, want Telegram's refusal", err)
 	}
 }
 

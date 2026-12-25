@@ -44,7 +44,7 @@ func (p *pagedDialogsInvoker) Invoke(_ context.Context, input bin.Encoder, outpu
 	// An archive request gets dialogs the server files under the archive,
 	// the way the real one does; without the folder they would all be
 	// filtered out and the walk would never reach a second page.
-	_, archive := req.GetFolderID()
+	archive := req.FolderID == warmArchiveFolderID
 
 	dialog := func(userID int64, top int) *tg.Dialog {
 		dlg := &tg.Dialog{Peer: &tg.PeerUser{UserID: userID}, TopMessage: top}

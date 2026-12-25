@@ -2,7 +2,7 @@
 
 ## Resources
 
-- `tg://dialogs` — List of all dialogs (JSON)
+- `tg://dialogs` — The first 100 dialogs of the main chat list, without the archive (JSON)
 - `tg://profile` — Authenticated user's profile (JSON)
 - `tg://chat/{peer}` — Chat/channel metadata (JSON, URI template)
 - `tg://chat/{peer}/messages` — Recent messages (text, URI template)

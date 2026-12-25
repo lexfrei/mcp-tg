@@ -13,3 +13,5 @@ A reactor is not always a user. When a chat's default identity is a channel (see
 - `emojis` — an array to set several reactions at once. Setting more than one reaction on a message requires Telegram Premium. When both `emoji` and `emojis` are supplied, `emojis` wins.
 - `big` — play the large animated reaction.
 - `remove` — clear all reactions on the message; `emoji`/`emojis` are ignored.
+
+Setting a reaction the message already has from this account, or removing one when there is none, succeeds and says so.

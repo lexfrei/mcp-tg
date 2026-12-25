@@ -30,7 +30,7 @@ Every tool that takes a `peer` accepts the identifier formats described in [Peer
 
 ### Dialogs (6)
 
-- `tg_dialogs_list` — List all dialogs
+- `tg_dialogs_list` — List the dialogs of the main chat list, or of the archive
 - `tg_dialogs_search` — Search dialogs by query
 - `tg_dialogs_get_info` — Get chat/channel metadata
 - `tg_dialogs_pin` — Pin or unpin a dialog
@@ -54,7 +54,7 @@ Every tool that takes a `peer` accepts the identifier formats described in [Peer
 
 ### Groups (20)
 
-- `tg_groups_list` — List groups
+- `tg_groups_list` — List the groups of the main chat list, or of the archive
 - `tg_groups_info` — Get group info
 - `tg_groups_join` — Join a public channel or supergroup; reports `requestSent` when the chat approves new members
 - `tg_groups_leave` — Leave a group or channel

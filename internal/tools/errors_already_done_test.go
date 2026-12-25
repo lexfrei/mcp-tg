@@ -74,6 +74,24 @@ func alreadyDoneCalls() map[string]alreadyDoneCall {
 
 			return res, out.Output, err
 		},
+		"tg_messages_react": func(c telegram.Client) (*mcp.CallToolResult, string, error) {
+			res, out, err := NewMessagesReactHandler(c)(ctx, nil, MessagesReactParams{Peer: "@grp", MessageID: 7, Emoji: "👍"})
+
+			return res, out.Output, err
+		},
+		"tg_messages_react several": func(c telegram.Client) (*mcp.CallToolResult, string, error) {
+			res, out, err := NewMessagesReactHandler(c)(ctx, nil, MessagesReactParams{
+				Peer: "@grp", MessageID: 7, Emojis: []string{"👍", "🔥"},
+			})
+
+			return res, out.Output, err
+		},
+		"tg_messages_react remove": func(c telegram.Client) (*mcp.CallToolResult, string, error) {
+			remove := true
+			res, out, err := NewMessagesReactHandler(c)(ctx, nil, MessagesReactParams{Peer: "@grp", MessageID: 7, Remove: &remove})
+
+			return res, out.Output, err
+		},
 		"tg_topics_edit": func(c telegram.Client) (*mcp.CallToolResult, string, error) {
 			res, out, err := NewTopicsEditHandler(c)(ctx, nil, TopicsEditParams{Peer: "@grp", TopicID: 7, Title: "Same"})
 
@@ -112,6 +130,9 @@ func TestAlreadyDone_RefusalStatingThePostconditionIsSuccess(t *testing.T) {
 		{"tg_chats_set_description", "CHAT_ABOUT_NOT_MODIFIED", "Description for @grp already matches"},
 		{"tg_chats_set_description", "CHAT_NOT_MODIFIED", "Description for @grp already matches"},
 		{"tg_chats_set_permissions", "CHAT_NOT_MODIFIED", "Chat permissions for @grp already match"},
+		{"tg_messages_react", "MESSAGE_NOT_MODIFIED", "Message 7 already has the reaction 👍"},
+		{"tg_messages_react several", "MESSAGE_NOT_MODIFIED", "Message 7 already has the reactions 👍 🔥"},
+		{"tg_messages_react remove", "MESSAGE_NOT_MODIFIED", "Message 7 has no reaction to remove"},
 		{"tg_topics_edit", "TOPIC_NOT_MODIFIED", `Topic 7 in @grp already has the title "Same"`},
 		{"tg_groups_set_forum", "CHAT_NOT_MODIFIED", "Forum topics are on in @grp"},
 		{"tg_chats_delete_photo", "CHAT_NOT_MODIFIED", "@grp has no chat photo"},
@@ -163,6 +184,8 @@ func TestAlreadyDone_OtherRefusalsStillFail(t *testing.T) {
 		{"tg_groups_slowmode", "USER_ALREADY_PARTICIPANT"},
 		{"tg_chats_set_description", "CHAT_ADMIN_REQUIRED"},
 		{"tg_chats_set_permissions", "CHAT_ABOUT_NOT_MODIFIED"},
+		{"tg_messages_react", "REACTION_INVALID"},
+		{"tg_messages_react remove", "MESSAGE_ID_INVALID"},
 		{"tg_topics_edit", "CHAT_NOT_MODIFIED"},
 		{"tg_groups_set_forum", "CHAT_ADMIN_REQUIRED"},
 		{"tg_chats_delete_photo", "USER_ALREADY_PARTICIPANT"},

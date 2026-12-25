@@ -64,13 +64,15 @@ func NewMessagesReactHandler(client telegram.Client) mcp.ToolHandlerFor[Messages
 			Big:    deref(params.Big),
 			Remove: remove,
 		})
-		if err != nil {
+
+		unchanged := alreadyDone(err, "MESSAGE_NOT_MODIFIED")
+		if err != nil && !unchanged {
 			return &mcp.CallToolResult{IsError: true}, MessagesReactResult{},
 				telegramErr("failed to send reaction", err)
 		}
 
 		return nil, MessagesReactResult{
-			Output: reactionOutput(remove, emojis, params.MessageID),
+			Output: reactionOutput(remove, unchanged, emojis, params.MessageID),
 		}, nil
 	}
 }
@@ -112,17 +114,26 @@ func validateReactions(emojis []string) error {
 	return nil
 }
 
-func reactionOutput(remove bool, emojis []string, msgID int) string {
-	if remove {
+func reactionOutput(remove, unchanged bool, emojis []string, msgID int) string {
+	switch {
+	case remove && unchanged:
+		return fmt.Sprintf("Message %d has no reaction to remove", msgID)
+	case remove:
 		return fmt.Sprintf("Removed reactions on message %d", msgID)
+	case unchanged:
+		return fmt.Sprintf("Message %d already has the %s", msgID, reactionList(emojis))
+	default:
+		return fmt.Sprintf("Added %s on message %d", reactionList(emojis), msgID)
 	}
+}
 
+func reactionList(emojis []string) string {
 	noun := "reaction"
 	if len(emojis) > 1 {
 		noun = "reactions"
 	}
 
-	return fmt.Sprintf("Added %s %s on message %d", noun, strings.Join(emojis, " "), msgID)
+	return noun + " " + strings.Join(emojis, " ")
 }
 
 // MessagesReactTool returns the MCP tool definition for tg_messages_react.

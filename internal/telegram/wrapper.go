@@ -33,9 +33,9 @@ const (
 	// Each further failure doubles the wait, up to warmDialogsThrottle.
 	warmRetryFirst = 5 * time.Second
 	// warmArchiveFolderID is the peer folder holding archived dialogs.
-	// messages.getDialogs returns one folder per call and omits archived
-	// chats when folder_id is unset, so the archive needs its own pass —
-	// in the warm, and when tg_dialogs_list is asked for the archive.
+	// A request without a folder was seen returning part of the archive
+	// with the main list, not checked to return all of it, so the archive
+	// has its own pass in the warm.
 	warmArchiveFolderID = 1
 )
 
@@ -213,10 +213,10 @@ func (w *Wrapper) GetDialogs(ctx context.Context, opts DialogOpts) ([]Dialog, er
 
 // GetDialogsResult is GetDialogs with its paging signal: HasMore is true when
 // Limit was reached before the end of the list or the cursor stalled on a full
-// page, and Next then continues after the dialogs returned. HasMore is false
-// when the list ended, and also when warmDialogsMaxPages stopped the walk
-// short of Limit, which pages that yield few new dialogs can reach. A count
-// against Limit alone would read a stall as the end.
+// page, and Next then continues after the dialogs returned. It is true as well
+// when warmDialogsMaxPages stopped the walk short of Limit, which a long run
+// of dialogs from the other folder can do; Next then goes on from the date
+// reached. A count against Limit alone would read either as the end.
 //
 // Every request asks for a full server page, however small Limit is. A short
 // one can hold nothing to continue from: only pinned dialogs, whose dates say
@@ -236,10 +236,6 @@ func (w *Wrapper) GetDialogsResult(ctx context.Context, opts DialogOpts) (Dialog
 		cursor  = w.dialogOffsetOf(&opts)
 	)
 
-	// warmDialogsMaxPages is a safety bound only: the cursor checks in
-	// readDialogsPage end every walk that behaves.
-	hasMore := false
-
 	for range warmDialogsMaxPages {
 		read, err := w.readDialogsPage(ctx, cursor, warmDialogsPageLimit, opts.Archived)
 		if err != nil {
@@ -249,15 +245,22 @@ func (w *Wrapper) GetDialogsResult(ctx context.Context, opts DialogOpts) (Dialog
 		overflow := appendNewDialogs(&dialogs, seen, read.dialogs, limit)
 
 		if len(dialogs) >= limit || !read.more {
-			hasMore = overflow || read.more || read.stalled
-
-			break
+			return newDialogResult(opts, dialogs, overflow || read.more || read.stalled), nil
 		}
 
 		cursor = read.next
 	}
 
-	return newDialogResult(opts, dialogs, hasMore), nil
+	return DialogResult{Dialogs: dialogs, HasMore: true, Next: continueFromDate(opts, cursor.date)}, nil
+}
+
+// continueFromDate returns opts moved to the place a bounded walk reached,
+// whose chat the caller has not seen. The date alone marks it one second late,
+// so the next call repeats that second's dialogs instead of skipping some.
+func continueFromDate(opts DialogOpts, date int) *DialogOpts {
+	opts.OffsetDate, opts.OffsetID, opts.OffsetPeer = date+1, 0, nil
+
+	return &opts
 }
 
 // newDialogResult pairs a listing with the request that continues it.
@@ -347,20 +350,12 @@ func dialogsRequest(cursor dialogOffset, limit int, archived bool) *tg.MessagesG
 	return req
 }
 
-// archivedOnly drops the main list's pinned dialogs, which the server
-// returns ahead of an archive page as well (seen on a live account with an
-// empty archive), keeping only dialogs the server itself files under the
-// archive folder.
-func archivedOnly(page []Dialog) []Dialog {
-	kept := page[:0]
-
-	for _, dlg := range page {
-		if dlg.Archived {
-			kept = append(kept, dlg)
-		}
-	}
-
-	return kept
+// inFolder keeps the dialogs the server itself files under the archive, or
+// under the main list. A reply can hold both: the main list's pinned dialogs
+// came ahead of an archive page, and archived ones among the main list when
+// the request named no folder (both seen on a live account).
+func inFolder(page []Dialog, archived bool) []Dialog {
+	return slices.DeleteFunc(page, func(dlg Dialog) bool { return dlg.Archived != archived })
 }
 
 // appendNewDialogs appends the page's dialogs not already in seen, up to
@@ -2453,7 +2448,7 @@ func (w *Wrapper) pinnedDialogs(ctx context.Context, archived bool) ([]Dialog, e
 	dialogs := buildDialogs(result.Dialogs, result.Messages, result.Chats, result.Users)
 	w.cacheDialogPeers(dialogs)
 
-	return dialogs, nil
+	return inFolder(dialogs, archived), nil
 }
 
 // afterPinnedPeer returns the dialogs after peer's, which must be pinned: the
@@ -2470,11 +2465,14 @@ func afterPinnedPeer(dialogs []Dialog, peer InputPeer) ([]Dialog, error) {
 }
 
 // requestDialogsPage sends one messages.getDialogs from cursor and returns the
-// converted dialogs (only the archived ones when archived is set) and where
-// the list goes from there.
+// converted dialogs of the folder asked for and where the list goes from there.
+//
+// The main list is named by an explicit folder 0, as TDLib does. Whether the
+// server then leaves the archive out is not verified, so the reply is filtered
+// either way.
 //
 // The walk ends on the RAW page, never on what survived the conversion or
-// the archive filter: an archive page can hold only the main list's pinned
+// the folder filter: an archive page can hold only the main list's pinned
 // dialogs and filter to nothing while archived ones follow. A reply that is
 // not a slice, or a slice shorter than asked for, is the end of the list. A
 // dialog without a date (its top message missing from the reply) gives no
@@ -2487,17 +2485,19 @@ func afterPinnedPeer(dialogs []Dialog, peer InputPeer) ([]Dialog, error) {
 func (w *Wrapper) requestDialogsPage(
 	ctx context.Context, cursor dialogOffset, pageSize int, archived bool,
 ) (dialogPageRead, error) {
-	result, err := w.api.MessagesGetDialogs(ctx, dialogsRequest(cursor, pageSize, archived))
+	req := dialogsRequest(cursor, pageSize, archived)
+	if !archived {
+		req.SetFolderID(0)
+	}
+
+	result, err := w.api.MessagesGetDialogs(ctx, req)
 	if err != nil {
 		return dialogPageRead{}, errors.Wrap(err, "getting dialogs")
 	}
 
 	page := extractDialogs(result)
 	w.cacheDialogPeers(page)
-
-	if archived {
-		page = archivedOnly(page)
-	}
+	page = inFolder(page, archived)
 
 	slice, ok := result.(*tg.MessagesDialogsSlice)
 	if !ok || len(slice.Dialogs) < pageSize {
@@ -2927,9 +2927,9 @@ func (w *Wrapper) warmThrottled() bool {
 // paginateWarmDialogs scans both folders. It reports whether either hit the
 // scan cap apart from the error, which may be the other folder's.
 func (w *Wrapper) paginateWarmDialogs(ctx context.Context) (bool, error) {
-	// Scan the main list (folder 0, left implicit so the request stays
-	// byte-identical to a plain listing) AND the archive — always both,
-	// even if one fails. An archived dialog lives only in folder 1, so a
+	// Scan the main list (folder 0, left implicit: the cache wants whatever
+	// the server returns, archived or not) AND the archive — always both,
+	// even if one fails. Only folder 1 is sure to list the archive, so a
 	// main-folder failure (a page error, or the scan cap on a huge list)
 	// must not skip the archive; the target may be cached there and
 	// ResolvePeer's cache check would then still succeed. The first error

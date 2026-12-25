@@ -30,7 +30,7 @@ func dialogsResource() *mcp.Resource {
 	return &mcp.Resource{
 		URI:         "tg://dialogs",
 		Name:        "dialogs",
-		Description: "List of all Telegram dialogs (chats, groups, channels)",
+		Description: "The first 100 chats, groups and channels of the main Telegram chat list; the archive is left out",
 		MIMEType:    mimeJSON,
 	}
 }

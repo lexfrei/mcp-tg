@@ -128,8 +128,119 @@ func TestParseMarkdown_FenceIndentationIsNotPartOfTheCode(t *testing.T) {
 		{"on one line", "  ```x``` ```y```", "x y", []string{"pre[x]", "pre[y]"}},
 		{"only spaces between the fences", "  ```   ``` a", "    a", []string{"pre[   ]"}},
 		{"unclosed", "a\n  ``` x", "a\n  ``` x", nil},
-		{"fence after text", "a   ```\n   x\n   ```", "a      x\n   ", []string{"pre[   x\n   ]"}},
-		{"fence at the margin", "```\n  x\n  ```", "  x\n  ", []string{"pre[  x\n  ]"}},
+		{"fence after text", "a   ```\n   x\n   ```", "a      x", []string{"pre[   x]"}},
+		{"fence at the margin", "```\n  x\n  ```", "  x", []string{"pre[  x]"}},
+	}
+
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			plain, entities := ParseMarkdown(test.input)
+			if plain != test.plain {
+				t.Errorf("plain = %q, want %q", plain, test.plain)
+			}
+
+			if got := describeEntities(t, plain, entities); !slices.Equal(got, test.want) {
+				t.Errorf("entities = %q, want %q", got, test.want)
+			}
+		})
+	}
+}
+
+func TestParseMarkdown_FenceClosesOnARunAtLeastAsLong(t *testing.T) {
+	cases := []struct {
+		name, input, plain string
+		want               []string
+	}{
+		{"four backticks", "````\nx\n````", "x", []string{"pre[x]"}},
+		{"four tildes", "~~~~\nx\n~~~~", "x", []string{"pre[x]"}},
+		{"shorter block inside", "````md\n```go\ny\n```\n````\nz", "```go\ny\n```\nz", []string{"pre[```go\ny\n```]"}},
+		{"shorter tilde block inside", "~~~~\n~~~\ny\n~~~\n~~~~", "~~~\ny\n~~~", []string{"pre[~~~\ny\n~~~]"}},
+		{"two levels inside", "`````\n````\n```\ny\n```\n````\n`````", "````\n```\ny\n```\n````", []string{"pre[````\n```\ny\n```\n````]"}},
+		{"longer closing fence", "```\nx\n`````\ny", "x\ny", []string{"pre[x]"}},
+		{"tildes not closed by backticks", "~~~\nx\n```\ny\n~~~", "x\n```\ny", []string{"pre[x\n```\ny]"}},
+		{"backticks not closed by tildes", "```\nx\n~~~~\ny\n```", "x\n~~~~\ny", []string{"pre[x\n~~~~\ny]"}},
+		{"in a quote", "> ````\n> ```\n> y\n> ```\n> ````", "```\ny\n```", []string{"quote[```\ny\n```]", "pre[```\ny\n```]"}},
+		{"in a list", "  ````\n  ```\n  y\n  ```\n  ````", "```\ny\n```", []string{"pre[```\ny\n```]"}},
+		{"on one line", "````a ``` b````", "a ``` b", []string{"pre[a ``` b]"}},
+		{"closing fence too short", "~~~~\nx\n~~~", "~~~~\nx\n~~~", nil},
+		{"unclosed, then a block", "```` a\n~~~\nx\n~~~", "```` a\nx", []string{"pre[x]"}},
+		{"tail of an unclosed run", "`````` a ```", "`````` a ```", nil},
+		{"a run alone", "a `````` b", "a `````` b", nil},
+	}
+
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			plain, entities := ParseMarkdown(test.input)
+			if plain != test.plain {
+				t.Errorf("plain = %q, want %q", plain, test.plain)
+			}
+
+			if got := describeEntities(t, plain, entities); !slices.Equal(got, test.want) {
+				t.Errorf("entities = %q, want %q", got, test.want)
+			}
+		})
+	}
+}
+
+func TestParseMarkdown_WindowsLineEndingsReadAsLineFeeds(t *testing.T) {
+	for _, source := range []string{
+		"```go\nx\n\ny\n```", "    a\n    b\n\n~~~\nc\n~~~", "> a\n>\n> ```\n> x\n> ```\nb", "- a\n  ```\n  x\n  ```\n**b\nc** d",
+	} {
+		wantPlain, want := ParseMarkdown(source)
+
+		plain, entities := ParseMarkdown(strings.ReplaceAll(source, "\n", "\r\n"))
+		if plain != wantPlain {
+			t.Errorf("%q with CRLF: plain = %q, want %q", source, plain, wantPlain)
+		}
+
+		if got := describeEntities(t, plain, entities); !slices.Equal(got, describeEntities(t, wantPlain, want)) {
+			t.Errorf("%q with CRLF: entities = %q", source, got)
+		}
+	}
+}
+
+func TestParseMarkdown_ClosingFenceIndentationIsNotPartOfTheCode(t *testing.T) {
+	cases := []struct {
+		name, input, plain string
+		want               []string
+	}{
+		{"at the margin", "```\nx\n  ```", "x", []string{"pre[x]"}},
+		{"tab", "```\nx\n\t```", "x", []string{"pre[x]"}},
+		{"blank last line stays", "```\nx\n  \n  ```", "x\n  ", []string{"pre[x\n  ]"}},
+		{"in a quote", "> ```\n> x\n>   ```", "x", []string{"quote[x]", "pre[x]"}},
+		{"on a quoted line after unquoted code", "> ```\nx\n>   ```", "x", []string{"quote[x]", "pre[x]"}},
+		{"after code on its line", "```\nx\n  y```", "x\n  y", []string{"pre[x\n  y]"}},
+	}
+
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			plain, entities := ParseMarkdown(test.input)
+			if plain != test.plain {
+				t.Errorf("plain = %q, want %q", plain, test.plain)
+			}
+
+			if got := describeEntities(t, plain, entities); !slices.Equal(got, test.want) {
+				t.Errorf("entities = %q, want %q", got, test.want)
+			}
+		})
+	}
+}
+
+func TestParseMarkdown_FenceInAListItemOpenedOnItsMarkerLine(t *testing.T) {
+	cases := []struct {
+		name, input, plain string
+		want               []string
+	}{
+		{"bullet", "- ```go\n  x\n    y\n  ```\n- b", "- x\n  y\n- b", []string{"pre[x\n  y]"}},
+		{"number", "10. ```\n    x\n    ```", "10. x", []string{"pre[x]"}},
+		{"number with a parenthesis", "1) ```\n   x\n   ```", "1) x", []string{"pre[x]"}},
+		{"nested item", "- a\n  * ~~~\n    x\n    ~~~", "- a\n  * x", []string{"pre[x]"}},
+		{"item inside an item on one line", "- + ```\n    x\n    ```", "- + x", []string{"pre[x]"}},
+		{"code at the margin", "- ```\nx\n```", "- x", []string{"pre[x]"}},
+		{"code indented by less", "10. ```\n  x\n```", "10. x", []string{"pre[x]"}},
+		{"in a quote", "> - ```\n>   x\n>   ```", "- x", []string{"quote[- x]", "pre[x]"}},
+		{"too many digits for a marker", "1234567890. ```\n x\n```", "1234567890.  x", []string{"pre[ x]"}},
+		{"not a marker", "a. ```\n   x\n```", "a.    x", []string{"pre[   x]"}},
 	}
 
 	for _, test := range cases {

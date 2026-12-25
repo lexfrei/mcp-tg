@@ -2,7 +2,9 @@ package telegram
 
 import (
 	"bytes"
+	"regexp"
 	"strings"
+	"sync"
 	"unicode/utf16"
 	"unicode/utf8"
 
@@ -120,7 +122,7 @@ func ValidateMarkdown(text string) error {
 // parseMarkdown runs the pipeline ParseMarkdown documents and stops short
 // of converting the entities.
 func parseMarkdown(text string) (string, []rawEntity) {
-	text = sanitizePlaceholders(text)
+	text = strings.ReplaceAll(sanitizePlaceholders(text), "\r\n", "\n")
 
 	plain, blocks := extractCodeBlocks(text)
 	plain, blocks = extractIndentedCodeBlocks(plain, blocks)
@@ -153,7 +155,8 @@ func utf16Len(str string) int {
 // placeholder rune. Body and language are stored in order for substitution
 // later, after all other passes finish mutating the text. Both backtick
 // (```) and tilde (~~~) fences are recognised per CommonMark §4.5; the
-// closing fence must use the SAME character as the opening one.
+// closing fence is a run of the SAME character at least as long as the
+// opening one, so a longer fence can hold a shorter one as code.
 func extractCodeBlocks(text string) (string, []codeBlock) {
 	var result bytes.Buffer
 
@@ -170,8 +173,8 @@ func extractCodeBlocks(text string) (string, []codeBlock) {
 			// Unclosed fence: write everything up through this opener as
 			// literal and resume scanning past it. Without this, a later
 			// well-formed fence of either kind would never be extracted.
-			result.WriteString(text[:idx+fenceLen])
-			text = text[idx+fenceLen:]
+			result.WriteString(text[:idx+len(fence)])
+			text = text[idx+len(fence):]
 
 			continue
 		}
@@ -183,11 +186,14 @@ func extractCodeBlocks(text string) (string, []codeBlock) {
 			inner = stripBlockQuotePrefixes(inner)
 		}
 
-		if indent := fenceIndent(line); indent != "" {
-			result.Truncate(result.Len() - len(indent))
+		before := parseQuoteLines([]string{line})[0].text
 
-			inner = stripFenceIndent(inner, indent)
+		indent := fenceIndent(before)
+		if indent == before {
+			result.Truncate(result.Len() - len(indent))
 		}
+
+		inner = stripFenceIndent(inner, indent)
 
 		result.WriteRune(preHolder)
 
@@ -272,30 +278,30 @@ func isIndentedCode(line string) bool {
 	return strings.HasPrefix(line, indentedCodePrefix) && !strings.ContainsRune(line, preHolder)
 }
 
-// findOpenFence returns the index of the first opening code fence (``` or
-// ~~~) in text, plus the marker string itself. Whichever marker appears
-// first wins; in case of a tie the backtick form is preferred since it is
-// the more common style.
+// findOpenFence returns the index of the first opening code fence in text,
+// plus the fence itself: the whole run of backticks or tildes.
 //
 //nolint:gocritic // unnamedResult conflicts with nonamedreturns linter.
 func findOpenFence(text string) (int, string) {
-	idxBacktick := strings.Index(text, fenceBacktick)
-	idxTilde := strings.Index(text, fenceTilde)
+	backtick := strings.Index(text, fenceBacktick)
+	tilde := strings.Index(text, fenceTilde)
 
-	switch {
-	case idxBacktick == -1 && idxTilde == -1:
-		return -1, ""
-	case idxBacktick == -1:
-		return idxTilde, fenceTilde
-	case idxTilde == -1:
-		return idxBacktick, fenceBacktick
-	case idxBacktick < idxTilde:
-		return idxBacktick, fenceBacktick
-	default:
-		// idxBacktick > idxTilde — equality is impossible because the
-		// two markers cannot start at the same byte.
-		return idxTilde, fenceTilde
+	idx := backtick
+	if idx == -1 || (tilde != -1 && tilde < idx) {
+		idx = tilde
 	}
+
+	if idx == -1 {
+		return -1, ""
+	}
+
+	return idx, text[idx : idx+runLength(text[idx:])]
+}
+
+// runLength returns how many times the first byte of text repeats at its
+// start.
+func runLength(text string) int {
+	return len(text) - len(strings.TrimLeft(text, text[:1]))
 }
 
 // substituteCodeBlocks walks text, replacing each preHolder rune with the
@@ -362,7 +368,6 @@ func makeRoom(entities []rawEntity, pos, delta int) {
 const (
 	fenceBacktick = "```"
 	fenceTilde    = "~~~"
-	fenceLen      = 3
 )
 
 // findCodeBlockEnd locates the closing fence matching the supplied opener
@@ -372,20 +377,22 @@ const (
 func findCodeBlockEnd(
 	text string, idx int, fence string,
 ) (int, string) {
-	after := text[idx+fenceLen:]
-	closePos := strings.Index(after, fence)
+	start := idx + len(fence)
 
+	closePos := strings.Index(text[start:], fence)
 	if closePos == -1 {
 		return -1, ""
 	}
 
-	return idx + fenceLen + closePos + fenceLen, after[:closePos]
+	end := start + closePos
+
+	return end + runLength(text[end:]), text[start:end]
 }
 
 // stripBlockQuotePrefixes removes the quote prefixes from what stands
 // between the fences of a block opened inside a quote. The first line that
 // has none ends the quote, as in CommonMark §5.1, so a ">" further down is
-// code, unless it is all that precedes the closing fence on its line.
+// code, unless only whitespace stands between it and the closing fence.
 func stripBlockQuotePrefixes(inner string) string {
 	lines := strings.Split(inner, "\n")
 	parsed := parseQuoteLines(lines[1:])
@@ -394,7 +401,7 @@ func stripBlockQuotePrefixes(inner string) string {
 	for idx, line := range parsed {
 		inQuote = inQuote && line.isQuote
 
-		if inQuote || (idx == len(parsed)-1 && line.text == "") {
+		if inQuote || (idx == len(parsed)-1 && strings.Trim(line.text, " \t") == "") {
 			lines[idx+1] = line.text
 		}
 	}
@@ -402,16 +409,29 @@ func stripBlockQuotePrefixes(inner string) string {
 	return strings.Join(lines, "\n")
 }
 
-// fenceIndent returns the whitespace that line, the text before an opening
-// fence, consists of after its quote prefix. A fence that follows anything
-// else on its line has no indentation.
-func fenceIndent(line string) string {
-	rest := parseQuoteLines([]string{line})[0].text
-	if strings.Trim(rest, " \t") != "" {
-		return ""
+// listMarkers matches the start of a list item, or of nested ones that
+// open on the same line. A tab is left out: its width depends on where it
+// stands.
+//
+//nolint:gochecknoglobals // compiled once, not for every fenced block.
+var listMarkers = sync.OnceValue(func() *regexp.Regexp {
+	return regexp.MustCompile(`^ *(?:(?:[-+*]|\d{1,9}[.)]) +)+$`)
+})
+
+// fenceIndent returns the indentation of a fence that before precedes on
+// its line, quote prefix aside. Whitespace is the indentation itself, and
+// list markers count as spaces, since the item's lines are aligned with
+// the text after them. A fence behind anything else has none.
+func fenceIndent(before string) string {
+	if strings.Trim(before, " \t") == "" {
+		return before
 	}
 
-	return rest
+	if listMarkers().MatchString(before) {
+		return strings.Repeat(" ", len(before))
+	}
+
+	return ""
 }
 
 // stripFenceIndent removes the opening fence's indentation from the lines

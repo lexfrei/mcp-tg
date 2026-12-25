@@ -260,7 +260,13 @@ The target of a `[text](url)` link may contain parentheses as long as they balan
 
 ### Code blocks
 
-The indentation of a fenced block is not part of the code: in a list item, the spaces before the opening fence are dropped from the message and removed from the lines of the block. Lines indented further keep the difference. This applies to a fence with nothing but whitespace before it on its line, after a quote prefix if there is one; a block opened behind other text, such as a list marker, keeps the indentation of its lines.
+A fence is a run of three or more backticks or tildes. The block ends at the next run of the same character that is at least as long, so a block fenced with four backticks can show one fenced with three, and backticks do not end a tilde block. A fence that nothing closes does not start a block.
+
+The indentation of a fenced block is not part of the code: in a list item, the spaces before the opening fence are dropped from the message and removed from the lines of the block. Lines indented further keep the difference. When the fence stands on the line of a list marker, such as `-` or `1.`, the marker stays in the message and the lines lose up to as many spaces as everything before the fence takes up: the marker, its own indentation and the spaces after it. This applies to a fence with nothing but whitespace, or nothing but list markers and spaces, before it on its line, after a quote prefix if there is one; a block opened behind other text keeps the indentation of its lines. Whitespace before a closing fence that stands on its own line is dropped too.
+
+A line indented by four spaces that holds a fenced block after other text is not an indented code block: the rest of the line is sent as ordinary text, and markup in it is parsed.
+
+Windows line endings (CRLF) are read as line feeds, in code and outside it.
 
 ## Markdown — Known Limitations
 

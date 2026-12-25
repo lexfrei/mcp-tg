@@ -177,9 +177,14 @@ func waitForMessages(
 	}
 
 	if cutOff(ctx, setup, err) {
+		positioned, next := params.AfterMessageID != 0, "No position was read, "+nextStartsAnew
+		if positioned {
+			next = moreFollow
+		}
+
 		return MessagesWaitResult{
-			TimedOut: true, LastMessageID: params.AfterMessageID,
-			Output: fmt.Sprintf("The %s timeout ran out before the wait could start", timeout),
+			TimedOut: true, HasMore: positioned, LastMessageID: params.AfterMessageID,
+			Output: fmt.Sprintf("The %s timeout ran out before the wait could start. %s", timeout, next),
 		}, nil
 	}
 
@@ -437,7 +442,7 @@ func (wait *waiter) timedOut(after int) MessagesWaitResult {
 func (wait *waiter) cutShort(after int) MessagesWaitResult {
 	next := moreFollow
 	if wait.seen == 0 {
-		next = "The chat had no messages when the wait started, so a next call without afterMessageId starts from the newest message."
+		next = "The chat had no messages when the wait started, " + nextStartsAnew
 	}
 
 	return MessagesWaitResult{
@@ -447,7 +452,10 @@ func (wait *waiter) cutShort(after int) MessagesWaitResult {
 	}
 }
 
-const moreFollow = "More messages may follow: pass lastMessageId back as afterMessageId to read on."
+const (
+	moreFollow     = "More messages may follow: pass lastMessageId back as afterMessageId to read on."
+	nextStartsAnew = "so a next call without afterMessageId starts from the newest message."
+)
 
 // buildMessagesWaitResult reports a page with new messages or a truncated
 // one. lastMessageId is the newest message returned, or, when the filter

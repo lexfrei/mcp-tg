@@ -999,6 +999,15 @@ func TestMessagesWait_TimeoutCoversTheSetup(t *testing.T) {
 					t.Errorf("got %+v, want timedOut at %d", got, setup.after)
 				}
 
+				if unread := setup.delay > timeout && setup.after != 0; got.HasMore != unread {
+					t.Errorf("hasMore = %v, want %v: only a known position can be read on from", got.HasMore, unread)
+				}
+
+				startsAnew := strings.Contains(got.Output, "No position was read, so a next call without afterMessageId starts from the newest message")
+				if timedOutInSetup := setup.delay > timeout; startsAnew != (timedOutInSetup && setup.after == 0) {
+					t.Errorf("output = %q; it must say where a next call starts exactly when no position is known", got.Output)
+				}
+
 				if waited := time.Since(started); waited != timeout {
 					t.Errorf("the call took %v, want %v", waited, timeout)
 				}

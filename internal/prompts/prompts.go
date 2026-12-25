@@ -4,6 +4,8 @@ package prompts
 import (
 	"context"
 	"fmt"
+	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/cockroachdb/errors"
@@ -12,7 +14,12 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-const defaultContextMessages = 10
+const (
+	defaultContextMessages = 10
+	replyContextRadius     = 10
+)
+
+var errMessageNotShown = errors.New("not found in the chat, or a service message, which this prompt leaves out")
 
 // Argument and prompt names. Pulled into constants because the same names
 // are referenced in the prompt definitions and in the handlers; keeping
@@ -76,21 +83,24 @@ func replyHandler(client telegram.Client) mcp.PromptHandler {
 			return nil, errors.New("peer and messageId are required")
 		}
 
+		msgID, err := strconv.Atoi(msgIDStr)
+		if err != nil || msgID <= 0 {
+			return nil, errors.Newf("messageId must be a positive number, got %q", msgIDStr)
+		}
+
 		peer, err := client.ResolvePeer(ctx, peerStr)
 		if err != nil {
 			return nil, errors.Wrap(err, "resolving peer")
 		}
 
-		msgs, _, _, err := client.GetHistory(ctx, peer, telegram.HistoryOpts{
-			Limit: defaultContextMessages,
-		})
+		msgs, err := messagesAround(ctx, client, peer, msgID)
 		if err != nil {
-			return nil, errors.Wrap(err, "getting message context")
+			return nil, err
 		}
 
 		var buf strings.Builder
 
-		fmt.Fprintf(&buf, "Recent messages in %s:\n\n", peerStr)
+		fmt.Fprintf(&buf, "Messages around message %d in %s:\n\n", msgID, peerStr)
 
 		buf.WriteString(tools.FormatMessageList(msgs))
 
@@ -103,6 +113,26 @@ func replyHandler(client telegram.Client) mcp.PromptHandler {
 			},
 		}, nil
 	}
+}
+
+// messagesAround reads the messages on both sides of msgID and fails when
+// msgID itself is not among them: a prompt to answer a message it does not show
+// invites a made-up reply.
+func messagesAround(
+	ctx context.Context, client telegram.Client, peer telegram.InputPeer, msgID int,
+) ([]telegram.Message, error) {
+	msgs, _, _, err := client.GetHistory(ctx, peer, telegram.HistoryOpts{
+		Limit: 2*replyContextRadius + 1, OffsetID: msgID + replyContextRadius, SinglePage: true,
+	})
+	if err != nil {
+		return nil, errors.Wrap(err, "getting message context")
+	}
+
+	if !slices.ContainsFunc(msgs, func(msg telegram.Message) bool { return msg.ID == msgID }) {
+		return nil, errors.Wrapf(errMessageNotShown, "message %d", msgID)
+	}
+
+	return msgs, nil
 }
 
 func summarizeHandler(client telegram.Client) mcp.PromptHandler {

@@ -146,6 +146,42 @@ func TestParseMarkdown_FenceIndentationIsNotPartOfTheCode(t *testing.T) {
 	}
 }
 
+func TestParseMarkdown_FenceClosesOnARunAtLeastAsLong(t *testing.T) {
+	cases := []struct {
+		name, input, plain string
+		want               []string
+	}{
+		{"four backticks", "````\nx\n````", "x", []string{"pre[x]"}},
+		{"four tildes", "~~~~\nx\n~~~~", "x", []string{"pre[x]"}},
+		{"shorter block inside", "````md\n```go\ny\n```\n````\nz", "```go\ny\n```\nz", []string{"pre[```go\ny\n```]"}},
+		{"shorter tilde block inside", "~~~~\n~~~\ny\n~~~\n~~~~", "~~~\ny\n~~~", []string{"pre[~~~\ny\n~~~]"}},
+		{"two levels inside", "`````\n````\n```\ny\n```\n````\n`````", "````\n```\ny\n```\n````", []string{"pre[````\n```\ny\n```\n````]"}},
+		{"longer closing fence", "```\nx\n`````\ny", "x\ny", []string{"pre[x]"}},
+		{"tildes not closed by backticks", "~~~\nx\n```\ny\n~~~", "x\n```\ny", []string{"pre[x\n```\ny]"}},
+		{"backticks not closed by tildes", "```\nx\n~~~~\ny\n```", "x\n~~~~\ny", []string{"pre[x\n~~~~\ny]"}},
+		{"in a quote", "> ````\n> ```\n> y\n> ```\n> ````", "```\ny\n```", []string{"quote[```\ny\n```]", "pre[```\ny\n```]"}},
+		{"in a list", "  ````\n  ```\n  y\n  ```\n  ````", "```\ny\n```", []string{"pre[```\ny\n```]"}},
+		{"on one line", "````a ``` b````", "a ``` b", []string{"pre[a ``` b]"}},
+		{"closing fence too short", "~~~~\nx\n~~~", "~~~~\nx\n~~~", nil},
+		{"unclosed, then a block", "```` a\n~~~\nx\n~~~", "```` a\nx", []string{"pre[x]"}},
+		{"tail of an unclosed run", "`````` a ```", "`````` a ```", nil},
+		{"a run alone", "a `````` b", "a `````` b", nil},
+	}
+
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			plain, entities := ParseMarkdown(test.input)
+			if plain != test.plain {
+				t.Errorf("plain = %q, want %q", plain, test.plain)
+			}
+
+			if got := describeEntities(t, plain, entities); !slices.Equal(got, test.want) {
+				t.Errorf("entities = %q, want %q", got, test.want)
+			}
+		})
+	}
+}
+
 func TestParseMarkdown_MarkupAroundNothingStaysAsWritten(t *testing.T) {
 	for _, text := range []string{
 		"a ** b", "2 ** 3", "****", "a **** b", "a __ b", "____", "a || b", "||||", "~~", "a `` b", "``code``",

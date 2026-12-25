@@ -153,7 +153,8 @@ func utf16Len(str string) int {
 // placeholder rune. Body and language are stored in order for substitution
 // later, after all other passes finish mutating the text. Both backtick
 // (```) and tilde (~~~) fences are recognised per CommonMark §4.5; the
-// closing fence must use the SAME character as the opening one.
+// closing fence is a run of the SAME character at least as long as the
+// opening one, so a longer fence can hold a shorter one as code.
 func extractCodeBlocks(text string) (string, []codeBlock) {
 	var result bytes.Buffer
 
@@ -170,8 +171,8 @@ func extractCodeBlocks(text string) (string, []codeBlock) {
 			// Unclosed fence: write everything up through this opener as
 			// literal and resume scanning past it. Without this, a later
 			// well-formed fence of either kind would never be extracted.
-			result.WriteString(text[:idx+fenceLen])
-			text = text[idx+fenceLen:]
+			result.WriteString(text[:idx+len(fence)])
+			text = text[idx+len(fence):]
 
 			continue
 		}
@@ -272,30 +273,30 @@ func isIndentedCode(line string) bool {
 	return strings.HasPrefix(line, indentedCodePrefix) && !strings.ContainsRune(line, preHolder)
 }
 
-// findOpenFence returns the index of the first opening code fence (``` or
-// ~~~) in text, plus the marker string itself. Whichever marker appears
-// first wins; in case of a tie the backtick form is preferred since it is
-// the more common style.
+// findOpenFence returns the index of the first opening code fence in text,
+// plus the fence itself: the whole run of backticks or tildes.
 //
 //nolint:gocritic // unnamedResult conflicts with nonamedreturns linter.
 func findOpenFence(text string) (int, string) {
-	idxBacktick := strings.Index(text, fenceBacktick)
-	idxTilde := strings.Index(text, fenceTilde)
+	backtick := strings.Index(text, fenceBacktick)
+	tilde := strings.Index(text, fenceTilde)
 
-	switch {
-	case idxBacktick == -1 && idxTilde == -1:
-		return -1, ""
-	case idxBacktick == -1:
-		return idxTilde, fenceTilde
-	case idxTilde == -1:
-		return idxBacktick, fenceBacktick
-	case idxBacktick < idxTilde:
-		return idxBacktick, fenceBacktick
-	default:
-		// idxBacktick > idxTilde — equality is impossible because the
-		// two markers cannot start at the same byte.
-		return idxTilde, fenceTilde
+	idx := backtick
+	if idx == -1 || (tilde != -1 && tilde < idx) {
+		idx = tilde
 	}
+
+	if idx == -1 {
+		return -1, ""
+	}
+
+	return idx, text[idx : idx+runLength(text[idx:])]
+}
+
+// runLength returns how many times the first byte of text repeats at its
+// start.
+func runLength(text string) int {
+	return len(text) - len(strings.TrimLeft(text, text[:1]))
 }
 
 // substituteCodeBlocks walks text, replacing each preHolder rune with the
@@ -362,7 +363,6 @@ func makeRoom(entities []rawEntity, pos, delta int) {
 const (
 	fenceBacktick = "```"
 	fenceTilde    = "~~~"
-	fenceLen      = 3
 )
 
 // findCodeBlockEnd locates the closing fence matching the supplied opener
@@ -372,14 +372,16 @@ const (
 func findCodeBlockEnd(
 	text string, idx int, fence string,
 ) (int, string) {
-	after := text[idx+fenceLen:]
-	closePos := strings.Index(after, fence)
+	start := idx + len(fence)
 
+	closePos := strings.Index(text[start:], fence)
 	if closePos == -1 {
 		return -1, ""
 	}
 
-	return idx + fenceLen + closePos + fenceLen, after[:closePos]
+	end := start + closePos
+
+	return end + runLength(text[end:]), text[start:end]
 }
 
 // stripBlockQuotePrefixes removes the quote prefixes from what stands

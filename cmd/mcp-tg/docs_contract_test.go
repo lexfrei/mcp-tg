@@ -2705,6 +2705,11 @@ func TestResolveRepliesDescription_StatesItsCost(t *testing.T) {
 				"the caller learns it", tool.Name, resolveRepliesParam, got, perChunk)
 		}
 
+		if !strings.Contains(got, "discussion group") {
+			t.Errorf("%s: %s is described as %q, which leaves out the lookup of a channel's discussion group",
+				tool.Name, resolveRepliesParam, got)
+		}
+
 		if strings.Contains(got, "extra API call)") {
 			t.Errorf("%s: %s still promises a single %q — true before the lookup was chunked, "+
 				"and up to five requests off now", tool.Name, resolveRepliesParam, "extra API call")

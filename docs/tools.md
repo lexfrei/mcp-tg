@@ -141,7 +141,7 @@ A sticker is addressed by three numbers, not one: an id, an access hash and a fi
 - `tg_drafts_set` — Set a draft message
 - `tg_drafts_clear` — Clear a draft
 - `tg_messages_clear_all_drafts` — Clear all drafts across every chat
-- `tg_drafts_list` — List the drafts saved in every chat
+- `tg_drafts_list` — List the drafts saved in every chat, each with its formatting `entities`
 
 ### Folders (12)
 

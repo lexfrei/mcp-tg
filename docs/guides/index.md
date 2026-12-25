@@ -70,6 +70,14 @@ The behaviour behind the [tool reference](../tools.md): the shapes tools return,
 
     [:octicons-arrow-right-24: Privacy](privacy.md)
 
+-   :material-folder-account:{ .lg .middle } **Shared Folders**
+
+    ---
+
+    Sharing a chat folder by link, joining one chat by chat, and leaving it.
+
+    [:octicons-arrow-right-24: Shared Folders](folders.md)
+
 -   :material-robot:{ .lg .middle } **Bots and Polls**
 
     ---

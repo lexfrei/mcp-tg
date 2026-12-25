@@ -1,6 +1,6 @@
 # mcp-tg
 
-MCP server for Telegram Client API (MTProto). Provides 116 tools, 4 resources, 3 prompts, and argument completions for comprehensive Telegram account management.
+MCP server for Telegram Client API (MTProto). Provides 123 tools, 4 resources, 3 prompts, and argument completions for comprehensive Telegram account management.
 
 Uses [gotd/td](https://github.com/gotd/td) for MTProto protocol — this is a **user account** client, not a bot.
 
@@ -59,14 +59,14 @@ Or skip the steps entirely: tell your agent to read [Agent Setup](https://mcp-tg
 
 Everything lives at **[mcp-tg.lexfrei.dev](https://mcp-tg.lexfrei.dev)**:
 
-- [Tools](https://mcp-tg.lexfrei.dev/tools/) — the full 116-tool reference
+- [Tools](https://mcp-tg.lexfrei.dev/tools/) — the full 123-tool reference
 - [Configuration](https://mcp-tg.lexfrei.dev/getting-started/configuration/) — environment variables and flags
 - [Authentication](https://mcp-tg.lexfrei.dev/getting-started/authentication/) — login, session storage, revoked-session recovery
 - [Messages](https://mcp-tg.lexfrei.dev/guides/messages/) — output format, `parseMode`, markdown limitations
 - [Peers](https://mcp-tg.lexfrei.dev/guides/peers/) — identifier format and resolution
 - [Search](https://mcp-tg.lexfrei.dev/guides/search/) — server-side filters and pagination
 - [Resources and prompts](https://mcp-tg.lexfrei.dev/guides/resources/) — including chat subscriptions
-- [Events](https://mcp-tg.lexfrei.dev/guides/events/) — new messages by poll, for clients with the MCP Events extension
+- [Events](https://mcp-tg.lexfrei.dev/guides/events/) — new messages and service messages by poll, for clients with the MCP Events extension
 - [Posting as a channel](https://mcp-tg.lexfrei.dev/guides/send-as/) and [Reactions](https://mcp-tg.lexfrei.dev/guides/reactions/)
 - [Building](https://mcp-tg.lexfrei.dev/building/) — requirements, building from source, transport modes
 

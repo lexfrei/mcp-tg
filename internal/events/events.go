@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"strings"
 
 	"github.com/cockroachdb/errors"
 	"github.com/google/jsonschema-go/jsonschema"
@@ -31,6 +32,10 @@ const (
 
 	// MessageReceived is the event type for a new message in a chat.
 	MessageReceived = "message.received"
+
+	// ServiceMessageReceived is the event type for a new service message: a
+	// join, a pin, a change of the title.
+	ServiceMessageReceived = "service_message.received"
 
 	deliveryPoll = "poll"
 
@@ -70,7 +75,7 @@ type Type struct {
 	PayloadSchema *jsonschema.Schema `json:"payloadSchema"`
 }
 
-// Arguments are the subscription arguments of message.received.
+// Arguments are the subscription arguments of every event type.
 type Arguments struct {
 	Peer    string `json:"peer"              jsonschema:"Chat to watch: @username, t.me/ link, or numeric ID"`
 	TopicID int    `json:"topicId,omitempty" jsonschema:"Only this forum topic, or the replies under this message"`
@@ -81,9 +86,19 @@ type MessageData struct {
 	MessageID int                    `json:"messageId"         jsonschema:"Message ID, as the message tools take it"`
 	Peer      string                 `json:"peer"              jsonschema:"Numeric ID of the message's own chat, accepted as a peer argument"`
 	TopicID   int                    `json:"topicId,omitempty" jsonschema:"Forum topic, or root of the reply thread, the message belongs to"`
-	From      *tools.ParticipantItem `json:"from,omitempty"    jsonschema:"Sender, absent when Telegram names none"`
+	From      *tools.ParticipantItem `json:"from,omitempty"    jsonschema:"Sender, or the chat itself when Telegram names none"`
 	Type      string                 `json:"type"              jsonschema:"Message type label"`
 	Text      string                 `json:"text"              jsonschema:"Beginning of the text or caption, untrusted content"`
+}
+
+// ServiceMessageData is the payload of service_message.received.
+type ServiceMessageData struct {
+	MessageID int                    `json:"messageId"         jsonschema:"ID of the service message"`
+	Peer      string                 `json:"peer"              jsonschema:"Numeric ID of the message's own chat, accepted as a peer argument"`
+	TopicID   int                    `json:"topicId,omitempty" jsonschema:"Forum topic, or root of the reply thread, the message belongs to"`
+	From      *tools.ParticipantItem `json:"from,omitempty"    jsonschema:"Sender, normally who did it; the chat when Telegram names none"`
+	Action    string                 `json:"action"            jsonschema:"What happened"`
+	Users     []tools.PeerRefItem    `json:"users,omitempty"   jsonschema:"Whom it was done to, who else is in the call, or who refunded"`
 }
 
 // Register adds events/list and events/poll to the server. NewProtocolGuard
@@ -108,20 +123,32 @@ func list(registry *tools.Registry, params *ListParams) (*ListResult, error) {
 		return nil, invalidParams("unknown cursor: the event list has one page")
 	}
 
+	polling := fmt.Sprintf("One poll normally reads up to %d messages after the cursor, whoever sent them, ", telegram.PageAfterLimit) +
+		"and sets hasMore while more may follow, so an old cursor in a busy chat takes many polls. " +
+		"maxAgeMs drops old events but does not skip reading them: to start from now, poll without a cursor"
+
 	return &ListResult{
 		ResultType: resultComplete,
-		Events: []Type{{
-			Name:  MessageReceived,
-			Title: "Message received",
-			Description: "Fires when a message from someone else arrives in a Telegram chat, group or channel. " +
-				"Messages this account sent are not events. " +
-				fmt.Sprintf("One poll normally reads up to %d messages after the cursor, whoever sent them, ", telegram.PageAfterLimit) +
-				"and sets hasMore while more may follow, so an old cursor in a busy chat takes many polls. " +
-				"maxAgeMs drops old events but does not skip reading them: to start from now, poll without a cursor",
-			Delivery:      []string{deliveryPoll},
-			InputSchema:   argumentsSchema(),
-			PayloadSchema: payloadSchema(registry),
-		}},
+		Events: []Type{
+			{
+				Name:  MessageReceived,
+				Title: "Message received",
+				Description: "Fires when a message from someone else arrives in a Telegram chat, group or channel. " +
+					"Messages this account sent are not events. " + polling,
+				Delivery:      []string{deliveryPoll},
+				InputSchema:   argumentsSchema(),
+				PayloadSchema: messageSchema(registry),
+			},
+			{
+				Name:  ServiceMessageReceived,
+				Title: "Service message received",
+				Description: "Fires when Telegram records in a chat, group or channel something that someone else did there: " +
+					"a join, a pin, a change of the title, a call. What this account did is not an event. " + polling,
+				Delivery:      []string{deliveryPoll},
+				InputSchema:   argumentsSchema(),
+				PayloadSchema: serviceMessageSchema(registry),
+			},
+		},
 	}, nil
 }
 
@@ -136,12 +163,29 @@ func argumentsSchema() *jsonschema.Schema {
 
 // payloadSchema leaves the objects open: a field added later must not make a
 // payload invalid for a client holding the schema it read earlier.
-func payloadSchema(registry *tools.Registry) *jsonschema.Schema {
-	schema := schemaFor[MessageData]()
+func payloadSchema[T any]() *jsonschema.Schema {
+	schema := schemaFor[T]()
 	schema.AdditionalProperties = nil
 	schema.Properties["from"].AdditionalProperties = nil
+
+	return schema
+}
+
+func messageSchema(registry *tools.Registry) *jsonschema.Schema {
+	schema := payloadSchema[MessageData]()
 	schema.Properties["messageId"].Description += registry.Mention(tools.MessagesGetTool, " (%s)")
 	schema.Properties["type"].Description += registry.Mention(tools.MessagesListTool, ", as in %s")
+
+	return schema
+}
+
+func serviceMessageSchema(registry *tools.Registry) *jsonschema.Schema {
+	schema := payloadSchema[ServiceMessageData]()
+	schema.Properties["users"].Items.AdditionalProperties = nil
+	schema.Properties["messageId"].Description += registry.Mention(tools.MessagesGetTool, ", for the rest of what it says (%s)")
+	// Not an enum: a value added later must not make a payload invalid either.
+	schema.Properties["action"].Description += ". More values may be added; known ones: " +
+		strings.Join(telegram.ServiceActions(), ", ")
 
 	return schema
 }

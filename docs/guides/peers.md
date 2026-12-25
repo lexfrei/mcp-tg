@@ -25,11 +25,14 @@ This applies uniformly across:
 | the sender in `messages[]` | `{fromId, fromType, fromName, fromUsername}` | a kind label |
 | `participants[]`, and `chats[]` of `tg_users_get_common_chats` | `{id, type, name, username}` | a kind label |
 | `identities[]` of `tg_chats_get_send_as`, `defaultSendAs` of `tg_groups_info` | `{id, type, name, username, peer, premiumRequired}`, `peer` being the bot-API ID as a string | a kind label |
+| `from` and `users[]` in the payload of an [event](events.md) | `{id, type, name, username}`; the payload's own `peer` is the bot-API ID as a string | a kind label |
 | `dialogs[]` of `tg_dialogs_list` and `tg_dialogs_search`, `groups[]` of `tg_groups_list` | `{peer, title, username, type}` plus the listing's counters and flags, `peer` being the bot-API ID as a string | a kind label |
 | `messages[].peerId`, `replyTo.fromPeerId`, `forward.from.peer`, `drafts[].peer`, `peer` of `tg_groups_invite_check`, and the `peer` inside a [service message](messages.md#service-messages)'s `users[]`, `inviter`, `chat`, `giftFrom` and `autoSettingFrom` | `{type, id}` | an integer: `0` user, `1` basic group, `2` channel or supergroup |
 | `chats[]` of `tg_chats_search_public`, `chat` of `tg_groups_join_invite`, `supergroup` of `tg_groups_upgrade` | `{peer, title, username, about, type}`, `peer` being the object above | `"user"`, `"bot"`, `"chat"` (basic group), `"supergroup"` or `"channel"` |
 | `users[]` of member and contact listings, `admins[]` of `tg_chats_get_admins` | `{id, firstName, lastName, username}` | none |
 | `peers`, `pinnedPeers` and `excludePeers` in `folders[]` of `tg_folders_list` | arrays of bot-API IDs as strings | none |
+| `peers` of a folder link (`links[]` of `tg_folders_invite_link_list`, and the result of its create and edit tools), `joined` of `tg_folders_join_invite` | an array of bot-API IDs as strings | none |
+| `missing[]` and `already[]` of `tg_folders_invite_check` | `{peer, name, username, accessible}`, `peer` being the bot-API ID as a string | none |
 | `reactions[]` of `tg_messages_get_reactions` | `{userId, type, name, username, emoji}` | a kind label |
 | `statuses[]` of `tg_contacts_get_statuses`, `users[]` of `tg_messages_get_read_by`, `imported[]` of `tg_contacts_import`, `events[]` of `tg_groups_admin_log` | a `userId` among the fields of the entry | none |
 

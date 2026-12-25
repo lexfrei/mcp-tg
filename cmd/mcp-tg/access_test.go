@@ -112,6 +112,8 @@ func TestAllowedPeers_HideAccountWideTools(t *testing.T) {
 	for _, name := range []string{
 		"tg_messages_search_global", "tg_messages_clear_all_drafts", "tg_drafts_list",
 		"tg_folders_list", "tg_folders_create", "tg_folders_edit", "tg_folders_delete", "tg_folders_reorder",
+		"tg_folders_invite_link_create", "tg_folders_invite_link_list", "tg_folders_invite_link_edit",
+		"tg_folders_invite_link_revoke", "tg_folders_invite_check", "tg_folders_join_invite", "tg_folders_leave",
 		"tg_groups_invite_check", "tg_groups_join_invite", "tg_contacts_import",
 		"tg_privacy_get", "tg_privacy_set", "tg_chats_create",
 	} {

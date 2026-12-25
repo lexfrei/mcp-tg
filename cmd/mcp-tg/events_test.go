@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -21,6 +22,8 @@ import (
 )
 
 const eventsTestArguments = `{"peer":"@chat"}`
+
+var everyEvent = []string{events.MessageReceived, events.ServiceMessageReceived}
 
 // eventsChat is one chat whose history the test grows between polls.
 type eventsChat struct {
@@ -107,9 +110,34 @@ func connectEventsInMemory(t *testing.T, server *mcp.Server, protocol string) *m
 }
 
 func pollEvents(session *mcp.ClientSession, method string, cursor *string) (*events.PollResult, error) {
+	return pollEventsNamed(session, method, events.MessageReceived, cursor)
+}
+
+func pollEventsNamed(session *mcp.ClientSession, method, name string, cursor *string) (*events.PollResult, error) {
 	return mcp.CallCustomMethod[*events.PollParams, *events.PollResult](context.Background(), session, method, &events.PollParams{
-		Name: events.MessageReceived, Arguments: json.RawMessage(eventsTestArguments), Cursor: cursor,
+		Name: name, Arguments: json.RawMessage(eventsTestArguments), Cursor: cursor,
 	})
+}
+
+// eventField reads one payload field as a client sees it after decoding JSON.
+func eventField(t *testing.T, event events.Occurrence, field string) any {
+	t.Helper()
+
+	data, ok := event.Data.(map[string]any)
+	if !ok {
+		t.Fatalf("event %s carries %T, want an object", event.EventID, event.Data)
+	}
+
+	return data[field]
+}
+
+func eventNames(types []events.Type) []string {
+	names := make([]string, len(types))
+	for idx := range types {
+		names[idx] = types[idx].Name
+	}
+
+	return names
 }
 
 func listEvents(t *testing.T, session *mcp.ClientSession) []events.Type {
@@ -136,12 +164,14 @@ func checkEventsError(t *testing.T, err error, want int64) {
 
 // eventNameHeader sets Mcp-Name on events/poll, which the extension requires
 // of a client and the SDK's client does not do for a custom method.
-type eventNameHeader struct{}
+type eventNameHeader struct {
+	name string
+}
 
-func (eventNameHeader) RoundTrip(req *http.Request) (*http.Response, error) {
+func (header *eventNameHeader) RoundTrip(req *http.Request) (*http.Response, error) {
 	if req.Header.Get("Mcp-Method") == events.MethodPoll {
 		req = req.Clone(req.Context())
-		req.Header.Set("Mcp-Name", events.MessageReceived)
+		req.Header.Set("Mcp-Name", header.name)
 	}
 
 	return http.DefaultTransport.RoundTrip(req) //nolint:wrapcheck // a test transport adds no context
@@ -150,6 +180,7 @@ func (eventNameHeader) RoundTrip(req *http.Request) (*http.Response, error) {
 // TestEvents_PollOverEachTransport walks what a client does: discover the
 // extension, list the event types, take a cursor, and poll with it.
 func TestEvents_PollOverEachTransport(t *testing.T) {
+	header := &eventNameHeader{}
 	transports := map[string]func(*testing.T, *mcp.Server) *mcp.ClientSession{
 		"in memory": func(t *testing.T, server *mcp.Server) *mcp.ClientSession {
 			t.Helper()
@@ -163,13 +194,14 @@ func TestEvents_PollOverEachTransport(t *testing.T) {
 			t.Cleanup(httpServer.Close)
 
 			return connectEvents(t, &mcp.StreamableClientTransport{
-				Endpoint: httpServer.URL, HTTPClient: &http.Client{Transport: eventNameHeader{}},
+				Endpoint: httpServer.URL, HTTPClient: &http.Client{Transport: header},
 			}, newestProtocol)
 		},
 	}
 
 	for name, connect := range transports {
 		t.Run(name, func(t *testing.T) {
+			header.name = events.MessageReceived
 			chat := &eventsChat{history: []tgclient.Message{{ID: 10, FromID: 7}}}
 			session := connect(t, eventsServer(t, chat, loggedIn()))
 
@@ -178,8 +210,8 @@ func TestEvents_PollOverEachTransport(t *testing.T) {
 				t.Errorf("server/discover does not advertise the extension: %+v", capabilities)
 			}
 
-			if types := listEvents(t, session); len(types) != 1 || types[0].Name != events.MessageReceived {
-				t.Errorf("events/list = %+v", types)
+			if names := eventNames(listEvents(t, session)); !slices.Equal(names, everyEvent) {
+				t.Errorf("events/list = %v, want %v", names, everyEvent)
 			}
 
 			first, err := pollEvents(session, events.MethodPoll, nil)
@@ -191,15 +223,29 @@ func TestEvents_PollOverEachTransport(t *testing.T) {
 				t.Errorf("a null cursor must start from now, got %+v", first)
 			}
 
-			chat.history = append([]tgclient.Message{{ID: 11, FromID: 7, Text: "hi"}}, chat.history...)
+			chat.history = append([]tgclient.Message{
+				{ID: 12, FromID: 7, Service: &tgclient.ServiceAction{Action: tgclient.ServiceMessagePinned}},
+				{ID: 11, FromID: 7, Text: "hi"},
+			}, chat.history...)
 
 			second, err := pollEvents(session, events.MethodPoll, &first.Cursor)
 			if err != nil {
 				t.Fatalf("second poll: %v", err)
 			}
 
-			if len(second.Events) != 1 || second.Events[0].Data.MessageID != 11 || second.ResultType != "complete" {
+			if len(second.Events) != 1 || eventField(t, second.Events[0], "text") != "hi" || second.ResultType != "complete" {
 				t.Errorf("want exactly the new message, got %+v", second)
+			}
+
+			header.name = events.ServiceMessageReceived
+
+			service, err := pollEventsNamed(session, events.MethodPoll, events.ServiceMessageReceived, &first.Cursor)
+			if err != nil {
+				t.Fatalf("service poll: %v", err)
+			}
+
+			if len(service.Events) != 1 || eventField(t, service.Events[0], "action") != tgclient.ServiceMessagePinned {
+				t.Errorf("want exactly the pin, got %+v", service)
 			}
 
 			_, err = pollEvents(session, "events/stream", nil)
@@ -253,8 +299,8 @@ func TestEvents_DiscoverAddsOnlyTheExtension(t *testing.T) {
 func TestEvents_ListIsOpenAndPollWaitsForTheLogin(t *testing.T) {
 	session := connectEventsInMemory(t, eventsServer(t, &eventsChat{}, make(chan struct{})), newestProtocol)
 
-	if types := listEvents(t, session); len(types) != 1 {
-		t.Errorf("events/list before the login = %+v", types)
+	if names := eventNames(listEvents(t, session)); !slices.Equal(names, everyEvent) {
+		t.Errorf("events/list before the login = %v, want %v", names, everyEvent)
 	}
 
 	_, err := pollEvents(session, events.MethodPoll, nil)

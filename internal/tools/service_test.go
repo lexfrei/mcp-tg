@@ -49,8 +49,8 @@ func TestServiceText(t *testing.T) {
 		"auto-delete timer set automatically from the default of Bob [@bob] (24h0m0s)": {
 			Action: telegram.ServiceAutoDeleteChanged, Period: 86400, AutoSettingFrom: &bob,
 		},
-		`changed the title to "👨‍💻 Dev"`: {Action: telegram.ServiceTitleChanged, Title: "👨‍💻 Dev"},
-		"other messageActionBoostApply":  {Action: telegram.ServiceOther, RawType: "messageActionBoostApply"},
+		`changed the title to "👨‍💻 Dev"`:     {Action: telegram.ServiceTitleChanged, Title: "👨‍💻 Dev"},
+		"other messageActionScreenshotTaken": {Action: telegram.ServiceOther, RawType: "messageActionScreenshotTaken"},
 	} {
 		if got := serviceText(&action); got != want {
 			t.Errorf("serviceText = %q, want %q", got, want)

@@ -47,6 +47,70 @@ func TestServiceText_GiftsAndGiveaways(t *testing.T) {
 	}
 }
 
+func TestServiceText_CollectibleOffers(t *testing.T) {
+	offer := telegram.ServiceAction{
+		Action: telegram.ServiceGiftOffer, Gift: telegram.GiftCollectible, Title: "Plush Pepe", Number: 12,
+		Amount: 700, Currency: "XTR", ExpiresAt: 1000,
+	}
+	ended := telegram.ServiceAction{
+		Action: telegram.ServiceGiftOfferDeclined, Gift: telegram.GiftCollectible, Title: "Plush Pepe", Number: 12,
+		CryptoAmount: "5", CryptoCurrency: "TON", State: telegram.OfferExpired,
+	}
+	accepted := offer
+	accepted.State = telegram.OfferAccepted
+
+	for want, action := range map[string]telegram.ServiceAction{
+		`offer to buy: collectible "Plush Pepe" #12 (offered 700 Stars, expires 1970-01-01T00:16:40Z)`:      offer,
+		`offer to buy: collectible "Plush Pepe" #12 (offered 700 Stars, accepted)`:                          accepted,
+		`offer to buy ended: collectible "Plush Pepe" #12 (offered 5 in the smallest unit of TON, expired)`: ended,
+		"offer to buy on the blockchain: collectible #3": {
+			Action: telegram.ServiceGiftOnchainOffer, Gift: telegram.GiftCollectible, Number: 3,
+		},
+	} {
+		if got := serviceText(&action); got != want {
+			t.Errorf("serviceText = %q, want %q", got, want)
+		}
+	}
+}
+
+func TestServiceText_SuggestedPosts(t *testing.T) {
+	for want, action := range map[string]telegram.ServiceAction{
+		"approved a suggested post (700 Stars, scheduled for 1970-01-01T00:16:40Z)": {
+			Action: telegram.ServiceSuggestedPostApproved, Amount: 700, Currency: "XTR", ScheduleDate: 1000,
+		},
+		"approved a suggested post (700 Stars, not published: the user's balance is too low)": {
+			Action: telegram.ServiceSuggestedPostApproved, Amount: 700, Currency: "XTR", BalanceTooLow: true,
+		},
+		`rejected a suggested post ("Off topic")`: {
+			Action: telegram.ServiceSuggestedPostRejected, Message: "Off topic",
+		},
+		"suggested post paid for (5 in the smallest unit of TON)": {
+			Action: telegram.ServiceSuggestedPostPaid, CryptoAmount: "5", CryptoCurrency: "TON",
+		},
+		"suggested post refunded (the post was deleted too early)": {Action: telegram.ServiceSuggestedPostRefunded},
+		"suggested post refunded (the payer took the Stars back)": {
+			Action: telegram.ServiceSuggestedPostRefunded, PayerInitiated: true,
+		},
+	} {
+		if got := serviceText(&action); got != want {
+			t.Errorf("serviceText = %q, want %q", got, want)
+		}
+	}
+}
+
+func TestServiceText_BoostsAndWallet(t *testing.T) {
+	for want, action := range map[string]telegram.ServiceAction{
+		"boosts applied (4 boosts)":         {Action: telegram.ServiceBoostsApplied, Count: 4},
+		"Gram transfer":                     {Action: telegram.ServiceGramTransfer},
+		"TON Connect request to the wallet": {Action: telegram.ServiceTonConnectRequest},
+		"a no-paid-messages token was used": {Action: telegram.ServiceNoPaidMessagesToken},
+	} {
+		if got := serviceText(&action); got != want {
+			t.Errorf("serviceText = %q, want %q", got, want)
+		}
+	}
+}
+
 func TestServiceText_PaymentsAndAppearance(t *testing.T) {
 	bob := namedUser(8, "Bob", "bob")
 
@@ -95,6 +159,7 @@ func TestFormatMessage_GiftTextCannotForgeALine(t *testing.T) {
 
 		for name, action := range map[string]telegram.ServiceAction{
 			"note":     {Action: telegram.ServiceGift, Gift: telegram.GiftPremium, Message: forged},
+			"refusal":  {Action: telegram.ServiceSuggestedPostRejected, Message: forged},
 			"title":    {Action: telegram.ServiceGift, Gift: telegram.GiftCollectible, Title: forged},
 			"giver":    {Action: telegram.ServiceGift, Gift: telegram.GiftStarGift, GiftFrom: &giver},
 			"receiver": {Action: telegram.ServiceGift, Gift: telegram.GiftStarGift, Users: []telegram.PeerRef{giver}},

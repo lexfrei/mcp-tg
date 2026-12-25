@@ -182,6 +182,112 @@ func TestConvertServiceMessage_CollectibleOrigins(t *testing.T) {
 	})
 }
 
+func TestConvertServiceMessage_CollectibleOffers(t *testing.T) {
+	stars, ton := &tg.StarsAmount{Amount: 700}, &tg.StarsTonAmount{Amount: 9007199254740993}
+	offer := func(action, state string) ServiceAction {
+		return ServiceAction{Action: action, Gift: GiftCollectible, Title: "Plush Pepe", Number: 12, State: state}
+	}
+	unanswered := withPrice(offer(ServiceGiftOffer, ""), 700)
+	unanswered.ExpiresAt = 1700000000
+
+	checkServiceCases(t, map[string]serviceCase{
+		"unanswered": {
+			action: &tg.MessageActionStarGiftPurchaseOffer{Gift: collectible(), Price: stars, ExpiresAt: 1700000000},
+			want:   unanswered,
+		},
+		"accepted": {
+			action: &tg.MessageActionStarGiftPurchaseOffer{Gift: collectible(), Price: ton, Accepted: true},
+			want:   withCrypto(offer(ServiceGiftOffer, OfferAccepted), "9007199254740993"),
+		},
+		"declined": {
+			action: &tg.MessageActionStarGiftPurchaseOffer{Gift: collectible(), Price: stars, Declined: true},
+			want:   withPrice(offer(ServiceGiftOffer, OfferDeclined), 700),
+		},
+		"notice that it was declined": {
+			action: &tg.MessageActionStarGiftPurchaseOfferDeclined{Gift: collectible(), Price: stars},
+			want:   withPrice(offer(ServiceGiftOfferDeclined, OfferDeclined), 700),
+		},
+		"notice that it expired": {
+			action: &tg.MessageActionStarGiftPurchaseOfferDeclined{Gift: collectible(), Price: ton, Expired: true},
+			want:   withCrypto(offer(ServiceGiftOfferDeclined, OfferExpired), "9007199254740993"),
+		},
+		"on the blockchain names the gift only": {
+			action: &tg.MessageActionStarGiftOnchainOffer{
+				Gift: collectible(), Accepted: true, Buyer: true, OfferID: 1, Amount: 2, FeeBps: 3, ExpiresAt: 4,
+				OfferAddress: "address", BuyerRefund: 5, Fine: 6,
+			},
+			want: offer(ServiceGiftOnchainOffer, ""),
+		},
+	})
+}
+
+func TestConvertServiceMessage_SuggestedPosts(t *testing.T) {
+	stars, ton := &tg.StarsAmount{Amount: 700}, &tg.StarsTonAmount{Amount: 9007199254740993}
+
+	approved := &tg.MessageActionSuggestedPostApproval{}
+	approved.SetPrice(stars)
+	approved.SetScheduleDate(1700000000)
+
+	unfunded := &tg.MessageActionSuggestedPostApproval{BalanceTooLow: true}
+	unfunded.SetPrice(ton)
+
+	rejected := &tg.MessageActionSuggestedPostApproval{Rejected: true}
+	rejected.SetRejectComment("Off topic")
+
+	checkServiceCases(t, map[string]serviceCase{
+		"approved": {
+			action: approved,
+			want:   withPrice(ServiceAction{Action: ServiceSuggestedPostApproved, ScheduleDate: 1700000000}, 700),
+		},
+		"approved for free": {
+			action: &tg.MessageActionSuggestedPostApproval{}, want: ServiceAction{Action: ServiceSuggestedPostApproved},
+		},
+		"approved without the money for it": {
+			action: unfunded,
+			want: withCrypto(
+				ServiceAction{Action: ServiceSuggestedPostApproved, BalanceTooLow: true}, "9007199254740993"),
+		},
+		"rejected": {
+			action: rejected, want: ServiceAction{Action: ServiceSuggestedPostRejected, Message: "Off topic"},
+		},
+		"paid": {
+			action: &tg.MessageActionSuggestedPostSuccess{Price: stars},
+			want:   withPrice(ServiceAction{Action: ServiceSuggestedPostPaid}, 700),
+		},
+		"refunded after the post was deleted": {
+			action: &tg.MessageActionSuggestedPostRefund{}, want: ServiceAction{Action: ServiceSuggestedPostRefunded},
+		},
+		"refunded by the payer": {
+			action: &tg.MessageActionSuggestedPostRefund{PayerInitiated: true},
+			want:   ServiceAction{Action: ServiceSuggestedPostRefunded, PayerInitiated: true},
+		},
+	})
+}
+
+func TestConvertServiceMessage_BoostsAndWallet(t *testing.T) {
+	checkServiceCases(t, map[string]serviceCase{
+		"boosts": {
+			action: &tg.MessageActionBoostApply{Boosts: 4}, want: ServiceAction{Action: ServiceBoostsApplied, Count: 4},
+		},
+		"transfer": {
+			action: &tg.MessageActionGramTransfer{
+				Amount: 1, PeerAddress: "address", TransactionID: "tx", Comment: "for lunch", OnrampProviderName: "provider",
+			},
+			want: ServiceAction{Action: ServiceGramTransfer},
+		},
+		"wallet connection request": {
+			action: &tg.MessageActionWalletTonConnectRequest{
+				Accepted: true, SessionID: 1, Expires: 2, Topic: "topic", TraceID: "trace", DappName: "app",
+			},
+			want: ServiceAction{Action: ServiceTonConnectRequest},
+		},
+		"token": {
+			action: &tg.MessageActionNoPaidMessagesTokenUsed{},
+			want:   ServiceAction{Action: ServiceNoPaidMessagesToken},
+		},
+	})
+}
+
 func TestConvertServiceMessage_Giveaways(t *testing.T) {
 	checkServiceCases(t, map[string]serviceCase{
 		"premium started": {
@@ -287,6 +393,17 @@ func giftFamilyActions() []tg.MessageActionClass {
 		&tg.MessageActionGiftCode{ViaGiveaway: true},
 		&tg.MessageActionStarGift{Gift: regular()},
 		&tg.MessageActionStarGiftUnique{Gift: collectible()},
+		&tg.MessageActionStarGiftPurchaseOffer{Gift: collectible()},
+		&tg.MessageActionStarGiftPurchaseOfferDeclined{Gift: collectible()},
+		&tg.MessageActionStarGiftOnchainOffer{Gift: collectible()},
+		&tg.MessageActionSuggestedPostApproval{},
+		&tg.MessageActionSuggestedPostApproval{Rejected: true},
+		&tg.MessageActionSuggestedPostSuccess{},
+		&tg.MessageActionSuggestedPostRefund{},
+		&tg.MessageActionBoostApply{},
+		&tg.MessageActionGramTransfer{},
+		&tg.MessageActionWalletTonConnectRequest{},
+		&tg.MessageActionNoPaidMessagesTokenUsed{},
 		&tg.MessageActionGiveawayLaunch{},
 		&tg.MessageActionGiveawayResults{},
 		&tg.MessageActionPrizeStars{},
@@ -335,10 +452,14 @@ func leaks(text, marker string) bool {
 // A gift code's slug redeems the subscription, and a received payment carries
 // the payer's address: a field is public only once it is on this list.
 func TestConvertServiceMessage_SurfacesNoOtherSourceText(t *testing.T) {
-	public := []string{".Currency", ".CryptoCurrency", ".Message.Text", ".Theme.Emoticon", ".Gift.Title", ".Theme.Gift.Title"}
+	public := []string{
+		".Currency", ".CryptoCurrency", ".Message.Text", ".Theme.Emoticon", ".Gift.Title", ".Theme.Gift.Title",
+		".RejectComment",
+	}
 	secrets := map[string]bool{
 		".Slug": false, ".Payload": false, ".Info.Phone": false, ".Charge.ID": false, ".Charge.ProviderChargeID": false,
 		".TransactionID": false, ".InvoiceSlug": false, ".PrepaidUpgradeHash": false,
+		".OfferAddress": false, ".PeerAddress": false, ".Comment": false, ".Topic": false, ".TraceID": false,
 	}
 
 	for _, action := range giftFamilyActions() {
@@ -372,26 +493,6 @@ func TestConvertServiceMessage_SurfacesNoOtherSourceText(t *testing.T) {
 	for path, marked := range secrets {
 		if !marked {
 			t.Errorf("no action had %s to mark, so nothing checks it", path)
-		}
-	}
-}
-
-func TestConvertServiceMessage_UnmappedMoneyActionsKeepTheirRawType(t *testing.T) {
-	for _, action := range []tg.MessageActionClass{
-		&tg.MessageActionStarGiftPurchaseOffer{},
-		&tg.MessageActionStarGiftPurchaseOfferDeclined{},
-		&tg.MessageActionStarGiftOnchainOffer{},
-		&tg.MessageActionSuggestedPostApproval{},
-		&tg.MessageActionSuggestedPostSuccess{},
-		&tg.MessageActionSuggestedPostRefund{},
-		&tg.MessageActionBoostApply{},
-		&tg.MessageActionGramTransfer{},
-		&tg.MessageActionWalletTonConnectRequest{},
-		&tg.MessageActionNoPaidMessagesTokenUsed{},
-	} {
-		want := ServiceAction{Action: ServiceOther, RawType: action.TypeName()}
-		if got := convertServiceMessage(serviceMessage(3, action)).Service; !reflect.DeepEqual(*got, want) {
-			t.Errorf("service = %+v, want %+v", *got, want)
 		}
 	}
 }

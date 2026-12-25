@@ -5,8 +5,9 @@ import "testing"
 // A renamed property must not lose its hint silently.
 func TestAddDefinitionHints_PanicsOnAMissingProperty(t *testing.T) {
 	defer func() {
-		if recover() == nil {
-			t.Error("no panic for a hint aimed at a property the tool lacks")
+		const want = "addDefinitionHints: tg_stickers_send has no property stickerFileId"
+		if got := recover(); got != want {
+			t.Errorf("panic = %v, want %q", got, want)
 		}
 	}()
 

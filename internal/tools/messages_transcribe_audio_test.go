@@ -2,6 +2,7 @@ package tools
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"strings"
 	"testing"
@@ -202,6 +203,10 @@ func TestMessagesTranscribeAudioHandler_MapsTelegramStatuses(t *testing.T) {
 			if res.Status != tt.want {
 				t.Errorf("Status = %q, want %q", res.Status, tt.want)
 			}
+
+			if res.TranscriptionID != "" {
+				t.Errorf("TranscriptionID = %q, want none", res.TranscriptionID)
+			}
 		})
 	}
 }
@@ -233,5 +238,35 @@ func TestMessagesTranscribeAudioHandler_ServerErrorStaysARetryableToolError(t *t
 
 	if result == nil || !result.IsError {
 		t.Error("result.IsError should be true")
+	}
+}
+
+// Decoding into any parses a JSON number as float64.
+func TestTranscriptionResult_IDSurvivesAFloat64Decoder(t *testing.T) {
+	assertDecimalString(t, transcriptionResult(&telegram.Transcription{TranscriptionID: 5181593617004757506}),
+		"transcriptionId", "5181593617004757506")
+}
+
+func TestPhotoItem_IDSurvivesAFloat64Decoder(t *testing.T) {
+	assertDecimalString(t, photoToItem(&telegram.Photo{ID: 5181593617004757506}), "id", "5181593617004757506")
+}
+
+func assertDecimalString(t *testing.T, value any, field, want string) {
+	t.Helper()
+
+	raw, err := json.Marshal(value)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+
+	var decoded map[string]any
+
+	err = json.Unmarshal(raw, &decoded)
+	if err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+
+	if got := decoded[field]; got != want {
+		t.Errorf("%s = %v (%T), want the string %s", field, got, got, want)
 	}
 }

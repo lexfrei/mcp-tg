@@ -56,9 +56,7 @@ func dialogToItem(dlg *telegram.Dialog) DialogItem {
 // contains the message. Carried in every MessageItem so a consumer
 // of tg_messages_search_global — where results span arbitrary
 // peers — can attribute each result to its source without an extra
-// resolution call. The embedded InputPeer's AccessHash is omitted
-// when zero (a zero hash looks valid to MTProto but raises
-// PEER_ID_INVALID on round-trip; see the InputPeer godoc).
+// resolution call.
 //
 // PeerID uses json:"peerId,omitzero" — when the upstream MTProto
 // response carried no peer (e.g. tg.UpdateShortSentMessage from

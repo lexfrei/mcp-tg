@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"strings"
 	"testing"
 	"time"
@@ -92,7 +93,9 @@ func TestHalfBlock_FillsTheLightHalves(t *testing.T) {
 // runQRLogin drives gotd's QR login, as runLogin builds it, over the scripted
 // API. The accepted token is signalled before the first export, which the
 // latch in qrlogin.OnLoginToken keeps until the wait reads it.
-func runQRLogin(t *testing.T, readPass func() (string, error), api scriptedAPI) (string, error) {
+func runQRLogin(
+	t *testing.T, readPass func() (string, error), migrate func(context.Context, int) error, api scriptedAPI,
+) (string, error) {
 	t.Helper()
 
 	out := &bytes.Buffer{}
@@ -101,7 +104,7 @@ func runQRLogin(t *testing.T, readPass func() (string, error), api scriptedAPI) 
 	accepted := make(chan struct{}, 1)
 	accepted <- struct{}{}
 
-	login := qrlogin.NewQR(tg.NewClient(api), 1, "hash", qrOptions(aut, nil))
+	login := qrlogin.NewQR(tg.NewClient(api), 1, "hash", qrOptions(aut, migrate))
 	err := qrAuth(t.Context(), login, accepted, aut)
 
 	return out.String(), err
@@ -114,7 +117,7 @@ func loginToken() *tg.AuthLoginToken {
 func TestQRLogin_ShowsTheCodeAndSignsIn(t *testing.T) {
 	exports := 0
 
-	prompts, err := runQRLogin(t, nil, func(req bin.Encoder) (bin.Encoder, error) {
+	prompts, err := runQRLogin(t, nil, nil, func(req bin.Encoder) (bin.Encoder, error) {
 		if _, ok := req.(*tg.AuthExportLoginTokenRequest); !ok {
 			return nil, errors.Newf("unexpected request %T", req)
 		}
@@ -151,7 +154,7 @@ func TestQRLogin_ReadsThe2FAPasswordWithoutEcho(t *testing.T) {
 
 	errStop := errors.New("stop after the password")
 
-	prompts, err := runQRLogin(t, readPass, func(req bin.Encoder) (bin.Encoder, error) {
+	prompts, err := runQRLogin(t, readPass, nil, func(req bin.Encoder) (bin.Encoder, error) {
 		switch req.(type) {
 		case *tg.AuthExportLoginTokenRequest:
 			exports++
@@ -179,5 +182,69 @@ func TestQRLogin_ReadsThe2FAPasswordWithoutEcho(t *testing.T) {
 
 	if !errors.Is(err, errStop) {
 		t.Errorf("login = %v, want the password check to have been sent", err)
+	}
+}
+
+// TestQRLogin_FollowsTheAccountToItsDC covers an account on another DC: the
+// export after the scan names that DC, and the token is imported there.
+func TestQRLogin_FollowsTheAccountToItsDC(t *testing.T) {
+	const accountDC = 4
+
+	exports := 0
+	migratedTo := 0
+	migrated := []byte{4, 5, 6}
+
+	migrate := func(_ context.Context, dcID int) error {
+		migratedTo = dcID
+
+		return nil
+	}
+
+	_, err := runQRLogin(t, nil, migrate, func(req bin.Encoder) (bin.Encoder, error) {
+		switch r := req.(type) {
+		case *tg.AuthExportLoginTokenRequest:
+			exports++
+			if exports == 1 {
+				return loginToken(), nil
+			}
+
+			return &tg.AuthLoginTokenMigrateTo{DCID: accountDC, Token: migrated}, nil
+		case *tg.AuthImportLoginTokenRequest:
+			if migratedTo != accountDC {
+				return nil, errors.Newf("token imported before migrating, on DC %d", migratedTo)
+			}
+
+			if !bytes.Equal(r.Token, migrated) {
+				return nil, errors.Newf("imported token %v, want %v", r.Token, migrated)
+			}
+
+			return &tg.AuthLoginTokenSuccess{Authorization: &tg.AuthAuthorization{User: &tg.User{ID: 1}}}, nil
+		}
+
+		return nil, errors.Newf("unexpected request %T", req)
+	})
+	if err != nil {
+		t.Fatalf("login: %v", err)
+	}
+
+	if migratedTo != accountDC {
+		t.Errorf("migrated to DC %d, want %d", migratedTo, accountDC)
+	}
+}
+
+func TestShowQR_ClearsATerminalBeforeTheCode(t *testing.T) {
+	out := &bytes.Buffer{}
+	aut := &ttyAuthenticator{out: out, redraw: true}
+
+	if err := aut.ShowQR(t.Context(), qrlogin.NewToken([]byte{1, 2, 3}, int(time.Now().Add(time.Minute).Unix()))); err != nil {
+		t.Fatalf("ShowQR: %v", err)
+	}
+
+	if !strings.HasPrefix(out.String(), clearScreen) {
+		t.Errorf("output %q does not start by clearing the screen", out.String())
+	}
+
+	if !strings.Contains(out.String(), "█") {
+		t.Errorf("output %q has no code after the clear", out.String())
 	}
 }

@@ -736,3 +736,154 @@ func TestWaiter_CancellationDuringPause(t *testing.T) {
 		t.Errorf("returned after %v: cancellation did not cut the %v pause short", elapsed, wait.minGap)
 	}
 }
+
+// forwardFrom answers GetPageAfter from script, a page at a time.
+func forwardFrom(script *historyScript) func(int) telegram.PageAfter {
+	return func(after int) telegram.PageAfter {
+		msgs, _, _ := script.read(telegram.InputPeer{}, telegram.HistoryOpts{})
+
+		above := slices.IndexFunc(msgs, func(msg telegram.Message) bool { return msg.ID <= after })
+		msgs = msgs[max(0, above-telegram.PageAfterLimit) : above+1]
+
+		return telegram.PageAfter{
+			Messages: msgs, Newest: msgs[0].ID, Oldest: msgs[len(msgs)-1].ID, HasMore: above >= telegram.PageAfterLimit,
+		}
+	}
+}
+
+func TestMessagesWait_HasMoreReadsOnFromLastMessageID(t *testing.T) {
+	const page = telegram.PageAfterLimit
+
+	script := &historyScript{}
+	for id := 1; id <= page+6; id++ {
+		script.add(waitMessage(id, waitFriendID))
+	}
+
+	mock := newWaitMock(script)
+	mock.pageAfterFn = forwardFrom(script)
+	handler := NewMessagesWaitHandler(mock, newFakeListener())
+
+	_, result, err := handler(context.Background(), nil, MessagesWaitParams{Peer: "@friend", AfterMessageID: 1})
+	if err != nil || !result.HasMore || result.Truncated || result.Count != page || result.LastMessageID != page+1 {
+		t.Fatalf("hasMore %v, truncated %v, %d messages up to %d, err = %v; want the first %d and hasMore",
+			result.HasMore, result.Truncated, result.Count, result.LastMessageID, err, page)
+	}
+
+	if !strings.HasPrefix(result.Output, moreFollow+"\n") {
+		t.Errorf("output does not open with how to read on: %.100q", result.Output)
+	}
+
+	_, result, err = handler(context.Background(), nil,
+		MessagesWaitParams{Peer: "@friend", AfterMessageID: result.LastMessageID})
+	if err != nil || result.HasMore || result.Count != 5 || result.LastMessageID != page+6 {
+		t.Errorf("hasMore %v, %d messages up to %d, err = %v; want the last 5",
+			result.HasMore, result.Count, result.LastMessageID, err)
+	}
+}
+
+// The awaited reply is behind two pages the filter rejects. Nothing signals
+// the wait, so only reading on finds it.
+func TestWaiter_ReadsPastRejectedPages(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		const reply = 2*telegram.PageAfterLimit + 2
+
+		script := &historyScript{}
+		for id := 1; id < reply; id++ {
+			script.add(waitMessage(id, waitOtherID))
+		}
+
+		script.add(waitMessage(reply, waitFriendID))
+
+		mock := newWaitMock(script)
+		mock.pageAfterFn = forwardFrom(script)
+		wait := waiter{
+			client: mock, peer: mock.peer, filter: &NewMessageFilter{From: &mock.peer}, signal: make(chan struct{}),
+			timeout: time.Minute, poll: time.Hour, minGap: waitMinReadGap,
+		}
+
+		started := time.Now()
+
+		result, err := wait.run(context.Background(), 1, time.Time{})
+		if err != nil || result.TimedOut || result.Count != 1 || result.LastMessageID != reply {
+			t.Fatalf("result = %+v, err = %v; want message %d", result, err, reply)
+		}
+
+		if elapsed := time.Since(started); elapsed != 2*waitMinReadGap {
+			t.Errorf("three pages took %v, want one gap of %v between each two", elapsed, waitMinReadGap)
+		}
+	})
+}
+
+// A backlog too long for the timeout must not read as "nothing came", also
+// when each read outlasts the gap between two.
+func TestWaiter_TimeoutInsideABacklogSaysSo(t *testing.T) {
+	for name, readTime := range map[string]time.Duration{"quick reads": 0, "slow reads": 2 * waitMinReadGap} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				script := &historyScript{}
+				for id := 1; id <= 10*telegram.PageAfterLimit; id++ {
+					script.add(waitMessage(id, waitOtherID))
+				}
+
+				mock := newWaitMock(script)
+				forward := forwardFrom(script)
+				mock.pageAfterFn = func(after int) telegram.PageAfter {
+					time.Sleep(readTime)
+
+					return forward(after)
+				}
+
+				wait := waiter{
+					client: mock, peer: mock.peer, filter: &NewMessageFilter{From: &mock.peer}, signal: make(chan struct{}),
+					timeout: 5 * time.Second, poll: time.Hour, minGap: waitMinReadGap,
+				}
+
+				started := time.Now()
+
+				result, err := wait.run(context.Background(), 1, time.Time{})
+				if err != nil || !result.TimedOut || !result.HasMore || result.Truncated {
+					t.Fatalf("result = %+v, err = %v; want a timeout with more to read", result, err)
+				}
+
+				if pages := (result.LastMessageID - 1) / telegram.PageAfterLimit; pages < 2 || !strings.HasSuffix(result.Output, moreFollow) {
+					t.Errorf("read %d pages, output = %q; want at least 2 and how to read on", pages, result.Output)
+				}
+
+				if elapsed := time.Since(started); elapsed > wait.timeout+2*readTime {
+					t.Errorf("a %v wait took %v", wait.timeout, elapsed)
+				}
+			})
+		})
+	}
+}
+
+// A page can be exactly full with nothing left, and a gap in the IDs looks like
+// a skipped message, so the output must not state either as a fact.
+func TestMessagesWait_OutputDoesNotClaimWhatItCannotKnow(t *testing.T) {
+	const page = telegram.PageAfterLimit
+
+	full := &historyScript{}
+	for id := 1; id <= page+1; id++ {
+		full.add(waitMessage(id, waitFriendID))
+	}
+
+	exactlyFull := newWaitMock(full)
+	exactlyFull.pageAfterFn = forwardFrom(full)
+
+	gapped := newWaitMock(&historyScript{})
+	gapped.newestPage = &telegram.NewestPage{Oldest: 52, Newest: 151, HasMore: true}
+
+	for name, tt := range map[string]struct {
+		mock *mockClient
+		want string
+	}{
+		"exactly one page of messages":  {mock: exactlyFull, want: "More messages may follow"},
+		"gap in the IDs below the page": {mock: gapped, want: "may have arrived; older ones may not have been read"},
+	} {
+		_, result, err := NewMessagesWaitHandler(tt.mock, newFakeListener())(context.Background(), nil,
+			MessagesWaitParams{Peer: "@friend", AfterMessageID: 1, TimeoutSeconds: 1})
+		if err != nil || !strings.Contains(result.Output, tt.want) {
+			t.Errorf("%s: err = %v, output = %.120q; want %q in it", name, err, result.Output, tt.want)
+		}
+	}
+}

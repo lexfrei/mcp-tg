@@ -20,7 +20,8 @@ const (
 	// cost a short delay rather than a missed message.
 	waitPollInterval = 15 * time.Second
 
-	// waitMinReadGap is the least time between two history reads. The
+	// waitMinReadGap is the least time between two looks at the history, except
+	// before a last one when the timeout cuts the pause short. The
 	// listener coalesces a burst into one signal but does not limit how
 	// often signals come: in a busy chat every message would cost a
 	// getHistory, and a FLOOD_WAIT there stalls every tool on the connection.
@@ -51,6 +52,7 @@ type MessagesWaitResult struct {
 	Count         int               `json:"count"`
 	TimedOut      bool              `json:"timedOut"`
 	LastMessageID int               `json:"lastMessageId"`
+	HasMore       bool              `json:"hasMore,omitempty"`
 	Truncated     bool              `json:"truncated,omitempty"`
 	Participants  []ParticipantItem `json:"participants,omitempty"`
 	Messages      []MessageItem     `json:"messages,omitempty"`
@@ -152,7 +154,8 @@ type waiter struct {
 	timeout time.Duration
 	poll    time.Duration
 	minGap  time.Duration
-	seen    int // nothing up to this ID is left to read
+	seen    int  // nothing up to this ID is left to read
+	behind  bool // the last page read may not have reached the newest message
 }
 
 // fromBaseline waits for messages newer than after, or, when after is 0,
@@ -226,15 +229,14 @@ const (
 	giveUp                      // the timeout ran out with no read owed
 )
 
-// rest blocks until the next read is due.
+// rest blocks until the next read is due. With more to read already, that is
+// as soon as minGap allows.
 func (wait *waiter) rest(ctx context.Context, deadline, ticker <-chan time.Time, readAt time.Time) (restOutcome, error) {
-	woken, err := wait.next(ctx, deadline, ticker)
-	if err != nil {
-		return giveUp, err
-	}
-
-	if !woken {
-		return giveUp, nil
+	if !wait.behind {
+		woken, err := wait.next(ctx, deadline, ticker)
+		if err != nil || !woken {
+			return giveUp, err
+		}
 	}
 
 	// A signal may come right after a read; hold the next read back so a
@@ -247,7 +249,8 @@ func (wait *waiter) rest(ctx context.Context, deadline, ticker <-chan time.Time,
 	return readDue, err
 }
 
-// look reads one page and reports whether it ends the wait. A truncated
+// look reads one page and reports whether it ends the wait. A page the filter
+// rejects whole does not, however many follow it. A truncated
 // page does even when the filter rejects all of it: the awaited message may
 // be among the unread older ones, and waiting on would report that none came.
 func (wait *waiter) look(ctx context.Context) (MessagesWaitResult, bool, error) {
@@ -259,6 +262,7 @@ func (wait *waiter) look(ctx context.Context) (MessagesWaitResult, bool, error) 
 	if len(page.Fresh) == 0 && !page.Truncated {
 		// The page can end below seen when the newest messages were deleted.
 		wait.seen = max(wait.seen, page.Newest)
+		wait.behind = page.HasMore
 
 		return MessagesWaitResult{}, false, nil
 	}
@@ -285,8 +289,12 @@ func (wait *waiter) next(ctx context.Context, deadline, ticker <-chan time.Time)
 // reports whether the deadline fired: its timer fires once, so the loop must
 // be told, make its last read and stop, rather than wait on it again.
 func (wait *waiter) pause(ctx context.Context, deadline <-chan time.Time, gap time.Duration) (bool, error) {
-	if gap <= 0 {
-		return false, nil
+	// A read that outlasted the gap leaves both timers ready below, and select
+	// would then pick either one.
+	select {
+	case <-deadline:
+		return true, nil
+	default:
 	}
 
 	pause := time.NewTimer(gap)
@@ -303,12 +311,15 @@ func (wait *waiter) pause(ctx context.Context, deadline <-chan time.Time, gap ti
 }
 
 func (wait *waiter) timedOut(after int) MessagesWaitResult {
-	return MessagesWaitResult{
-		TimedOut:      true,
-		LastMessageID: wait.seen,
-		Output:        fmt.Sprintf("No matching message after %d within %s", after, wait.timeout),
+	output := fmt.Sprintf("No matching message after %d within %s", after, wait.timeout)
+	if wait.behind {
+		output = fmt.Sprintf("No matching message after %d up to %d. %s", after, wait.seen, moreFollow)
 	}
+
+	return MessagesWaitResult{TimedOut: true, HasMore: wait.behind, LastMessageID: wait.seen, Output: output}
 }
+
+const moreFollow = "More messages may follow: pass lastMessageId back as afterMessageId to read on."
 
 // buildMessagesWaitResult reports a page with new messages or a truncated
 // one. lastMessageId is the newest message returned, or, when the filter
@@ -325,19 +336,24 @@ func buildMessagesWaitResult(page *NewMessagePage, service bool) MessagesWaitRes
 		last = msgs[len(msgs)-1].ID
 	}
 
+	if page.HasMore {
+		output = moreFollow + "\n" + output
+	}
+
 	if page.Truncated {
 		listArgs := fmt.Sprintf("offsetId %d", page.Oldest)
 		if service {
 			listArgs += fmt.Sprintf(" and type %q", telegram.MessageTypeService)
 		}
 
-		output = "More than one page of messages arrived; older ones were not read. " +
+		output = "More than one page of messages may have arrived; older ones may not have been read. " +
 			"Page them from the message history with " + listArgs + ".\n" + output
 	}
 
 	return MessagesWaitResult{
 		Count:         len(msgs),
 		LastMessageID: last,
+		HasMore:       page.HasMore,
 		Truncated:     page.Truncated,
 		Participants:  participantsFromMessages(msgs),
 		Messages:      messagesToItems(msgs),
@@ -374,10 +390,14 @@ func MessagesWaitTool() *mcp.Tool {
 			"To wait for a join, a pin or another service event, set serviceActions: ordinary messages then do not end the wait. " +
 			"from matches the sender of the service message, normally who did it: a member somebody else added is in service.users, not in from. " +
 			"Pass the returned lastMessageId back to keep waiting. It can be past messages the filter rejected: " +
-			"to wait with another filter, pass the earlier afterMessageId again. One read covers the newest 100 messages: " +
-			"when more arrived since the previous read, or since afterMessageId on the first one, " +
-			"truncated is set (even with count 0, when the filter rejected the whole page) " +
-			"and the older ones must be paged from the message history. " +
+			"to wait with another filter, pass the earlier afterMessageId again. " +
+			fmt.Sprintf("Messages are normally read oldest first, up to %d at a time, and a page the filter rejects is followed by the next one, "+
+				"about %d messages per second of timeoutSeconds. ",
+				telegram.PageAfterLimit, telegram.DefaultLimit/int(waitMinReadGap.Seconds())) +
+			"Expect hasMore when a lot has arrived: more may follow, nothing was skipped, and passing lastMessageId back reads on. " +
+			"It can come with timedOut, when the backlog may not have been read to its end in time. " +
+			"truncated is rare: the server could not tell what follows afterMessageId, so the newest messages were read instead " +
+			"and older ones may have been skipped (even with count 0). Page those from the message history. " +
 			"It leaves service messages out by default: read it with type service for them",
 		InputSchema: inputSchemaWithEnum[MessagesWaitParams]("serviceActions", serviceActionEnum()),
 		Annotations: readOnlyAnnotations(),

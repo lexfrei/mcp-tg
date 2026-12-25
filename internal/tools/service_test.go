@@ -50,7 +50,7 @@ func TestServiceText(t *testing.T) {
 			Action: telegram.ServiceAutoDeleteChanged, Period: 86400, AutoSettingFrom: &bob,
 		},
 		`changed the title to "👨‍💻 Dev"`: {Action: telegram.ServiceTitleChanged, Title: "👨‍💻 Dev"},
-		"other messageActionGiftCode":    {Action: telegram.ServiceOther, RawType: "messageActionGiftCode"},
+		"other messageActionBoostApply":  {Action: telegram.ServiceOther, RawType: "messageActionBoostApply"},
 	} {
 		if got := serviceText(&action); got != want {
 			t.Errorf("serviceText = %q, want %q", got, want)

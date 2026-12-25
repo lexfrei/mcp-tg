@@ -31,6 +31,15 @@ func servicePhrases() map[string]string {
 		telegram.ServiceGroupCallStarted:      "group call started",
 		telegram.ServiceGroupCallEnded:        "group call ended",
 		telegram.ServiceAutoDeleteChanged:     "changed the auto-delete timer",
+		telegram.ServiceGift:                  "gift:",
+		telegram.ServiceGiveawayStarted:       "started a giveaway of",
+		telegram.ServiceGiveawayEnded:         "ended a giveaway of",
+		telegram.ServiceGiveawayPrize:         "giveaway prize:",
+		telegram.ServicePaymentSent:           "sent a payment",
+		telegram.ServicePaymentRefunded:       "payment refunded",
+		telegram.ServiceMessagePriceChanged:   "changed the price of a message",
+		telegram.ServiceThemeChanged:          "changed the chat theme",
+		telegram.ServiceWallpaperChanged:      "changed the chat wallpaper",
 	}
 }
 
@@ -44,6 +53,10 @@ func serviceText(action *telegram.ServiceAction) string {
 
 	if action.AutoSettingFrom != nil {
 		phrase = "auto-delete timer set automatically from the default of " + servicePeer(action.AutoSettingFrom)
+	}
+
+	if giftFamily(action.Action) {
+		return giftFamilyText(phrase, action)
 	}
 
 	words := []string{phrase}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/binary"
+	"log/slog"
 	"math"
 	"os"
 	"path/filepath"
@@ -66,6 +67,8 @@ type Wrapper struct {
 	// read, which would undo a delete landing in between. A delete resent
 	// after a lost answer would remove a folder a create took the freed id for.
 	folderMu sync.Mutex
+
+	logger *slog.Logger // nil discards
 }
 
 // cryptoRandID generates a cryptographically random int64 for Telegram's RandomID field.
@@ -116,6 +119,11 @@ func NewWrapperWithTranscriptionBroker(api *tg.Client, broker *TranscriptionBrok
 		stickers:       NewStickerCache(),
 		transcriptions: broker,
 	}
+}
+
+// LogTo sets where the wrapper logs. Call it before the first request.
+func (w *Wrapper) LogTo(logger *slog.Logger) {
+	w.logger = logger
 }
 
 // MessageLengthMax returns the server-reported maximum text message length
@@ -415,7 +423,7 @@ func (w *Wrapper) GetPeerInfo(ctx context.Context, peer InputPeer) (*PeerInfo, e
 //
 //nolint:gocritic // unnamedResult: a named (msgs, total, hasMore, err) tuple adds no clarity.
 func (w *Wrapper) GetHistory(ctx context.Context, peer InputPeer, opts HistoryOpts) ([]Message, int, bool, error) {
-	return pageHistory(ctx, opts, historyPages(w.api, peer))
+	return pageHistory(ctx, opts, historyPages(w.api, peer, 0))
 }
 
 // GetTopicMessages retrieves messages from a specific forum topic. It
@@ -426,18 +434,13 @@ func (w *Wrapper) GetHistory(ctx context.Context, peer InputPeer, opts HistoryOp
 func (w *Wrapper) GetTopicMessages(
 	ctx context.Context, peer InputPeer, topicID int, opts HistoryOpts,
 ) ([]Message, int, bool, error) {
-	return pageHistory(ctx, opts, threadPages(w.api, peer, topicID))
+	return pageHistory(ctx, opts, threadPages(w.api, peer, topicID, 0))
 }
 
 // GetNewestPage reads the newest page of a chat, or of one forum topic or
 // reply thread when topicID is not 0.
 func (w *Wrapper) GetNewestPage(ctx context.Context, peer InputPeer, topicID int) (NewestPage, error) {
-	fetch := historyPages(w.api, peer)
-	if topicID != 0 {
-		fetch = threadPages(w.api, peer, topicID)
-	}
-
-	data, err := fetch(ctx, 0, 0, maxHistoryPage)
+	data, err := chatOrThreadPages(w.api, peer, topicID, 0)(ctx, 0, 0, maxHistoryPage)
 	if err != nil {
 		return NewestPage{}, err
 	}
@@ -450,7 +453,15 @@ func (w *Wrapper) GetNewestPage(ctx context.Context, peer InputPeer, topicID int
 	}, nil
 }
 
-func historyPages(api *tg.Client, peer InputPeer) historyPageFunc {
+func chatOrThreadPages(api *tg.Client, peer InputPeer, topicID, addOffset int) historyPageFunc {
+	if topicID != 0 {
+		return threadPages(api, peer, topicID, addOffset)
+	}
+
+	return historyPages(api, peer, addOffset)
+}
+
+func historyPages(api *tg.Client, peer InputPeer, addOffset int) historyPageFunc {
 	return func(
 		ctx context.Context, offsetID, offsetDate, limit int,
 	) (historyPageData, error) {
@@ -459,13 +470,14 @@ func historyPages(api *tg.Client, peer InputPeer) historyPageFunc {
 			Limit:      limit,
 			OffsetID:   offsetID,
 			OffsetDate: offsetDate,
+			AddOffset:  addOffset,
 		})
 
 		return historyPageResult(result, err, peer, "getting history")
 	}
 }
 
-func threadPages(api *tg.Client, peer InputPeer, topicID int) historyPageFunc {
+func threadPages(api *tg.Client, peer InputPeer, topicID, addOffset int) historyPageFunc {
 	return func(
 		ctx context.Context, offsetID, offsetDate, limit int,
 	) (historyPageData, error) {
@@ -475,6 +487,7 @@ func threadPages(api *tg.Client, peer InputPeer, topicID int) historyPageFunc {
 			Limit:      limit,
 			OffsetID:   offsetID,
 			OffsetDate: offsetDate,
+			AddOffset:  addOffset,
 		})
 		if err == nil {
 			err = refuseForeignPage(result, peer)
@@ -493,6 +506,7 @@ type historyPageData struct {
 	Messages   []Message
 	Total      int
 	RawCount   int
+	IDs        []int // every raw ID, in reply order
 	NextOffset int
 	Newest     int // largest raw ID, 0 for an empty page
 }
@@ -513,6 +527,7 @@ func historyPageResult(
 		Messages:   msgs,
 		Total:      total,
 		RawCount:   len(raw),
+		IDs:        rawMessageIDs(raw),
 		NextOffset: minRawMessageID(raw),
 		Newest:     maxRawMessageID(raw),
 	}, nil
@@ -710,6 +725,15 @@ func minRawMessageID(raw []tg.MessageClass) int {
 	}
 
 	return next
+}
+
+func rawMessageIDs(raw []tg.MessageClass) []int {
+	ids := make([]int, len(raw))
+	for idx, msg := range raw {
+		ids[idx] = msg.GetID()
+	}
+
+	return ids
 }
 
 func maxRawMessageID(raw []tg.MessageClass) int {

@@ -1,6 +1,7 @@
 package telegram
 
 import (
+	"bytes"
 	"strings"
 	"unicode/utf16"
 	"unicode/utf8"
@@ -154,7 +155,7 @@ func utf16Len(str string) int {
 // (```) and tilde (~~~) fences are recognised per CommonMark §4.5; the
 // closing fence must use the SAME character as the opening one.
 func extractCodeBlocks(text string) (string, []codeBlock) {
-	var result strings.Builder
+	var result bytes.Buffer
 
 	var blocks []codeBlock
 
@@ -177,8 +178,15 @@ func extractCodeBlocks(text string) (string, []codeBlock) {
 
 		result.WriteString(text[:idx])
 
-		if endsOnQuotedLine(result.String()) {
+		line := string(result.Bytes()[bytes.LastIndexByte(result.Bytes(), '\n')+1:])
+		if strings.HasPrefix(line, ">") {
 			inner = stripBlockQuotePrefixes(inner)
+		}
+
+		if indent := fenceIndent(line); indent != "" {
+			result.Truncate(result.Len() - len(indent))
+
+			inner = stripFenceIndent(inner, indent)
 		}
 
 		result.WriteRune(preHolder)
@@ -258,8 +266,8 @@ func startsIndentedBlock(line string, prevBlank bool) bool {
 }
 
 // isIndentedCode reports whether the line has the 4-space prefix. One that
-// holds a fenced block does not count: entities of two code blocks cannot
-// nest, and the body of the outer one would hide the placeholder.
+// holds a fenced block does not count: its placeholder would end up inside
+// the body of another block, where nothing replaces it.
 func isIndentedCode(line string) bool {
 	return strings.HasPrefix(line, indentedCodePrefix) && !strings.ContainsRune(line, preHolder)
 }
@@ -374,11 +382,6 @@ func findCodeBlockEnd(
 	return idx + fenceLen + closePos + fenceLen, after[:closePos]
 }
 
-// endsOnQuotedLine reports whether the last line of text is a quoted one.
-func endsOnQuotedLine(text string) bool {
-	return strings.HasPrefix(text[strings.LastIndexByte(text, '\n')+1:], ">")
-}
-
 // stripBlockQuotePrefixes removes the quote prefixes from what stands
 // between the fences of a block opened inside a quote. The first line that
 // has none ends the quote, as in CommonMark §5.1, so a ">" further down is
@@ -394,6 +397,41 @@ func stripBlockQuotePrefixes(inner string) string {
 		if inQuote || (idx == len(parsed)-1 && line.text == "") {
 			lines[idx+1] = line.text
 		}
+	}
+
+	return strings.Join(lines, "\n")
+}
+
+// fenceIndent returns the whitespace that line, the text before an opening
+// fence, consists of after its quote prefix. A fence that follows anything
+// else on its line has no indentation.
+func fenceIndent(line string) string {
+	rest := parseQuoteLines([]string{line})[0].text
+	if strings.Trim(rest, " \t") != "" {
+		return ""
+	}
+
+	return rest
+}
+
+// stripFenceIndent removes the opening fence's indentation from the lines
+// between the fences, or as much of it as a line has (CommonMark §4.5),
+// and whatever whitespace the closing fence is indented by.
+func stripFenceIndent(inner, indent string) string {
+	lines := strings.Split(inner, "\n")
+	last := len(lines) - 1
+
+	for idx := 1; idx <= last; idx++ {
+		shared := 0
+		for shared < min(len(indent), len(lines[idx])) && lines[idx][shared] == indent[shared] {
+			shared++
+		}
+
+		lines[idx] = lines[idx][shared:]
+	}
+
+	if last > 0 && strings.Trim(lines[last], " \t") == "" {
+		lines[last] = ""
 	}
 
 	return strings.Join(lines, "\n")

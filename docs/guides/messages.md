@@ -225,6 +225,10 @@ Reactions spell a custom emoji differently, as `custom:<document_id>` — see [R
 
 The target of a `[text](url)` link may contain parentheses as long as they balance: `[docs](https://example.com/x_(y))` links to `https://example.com/x_(y)`, and so does the same link with a backslash before either parenthesis of the pair. When they do not balance, or whitespace stands between the first `)` and the one that would balance, the target ends at the first `)`; write a lone parenthesis as `%28` or `%29`. A code block inside a target makes it no link: the brackets are sent as text and the block as a block.
 
+### Code blocks
+
+The indentation of a fenced block is not part of the code: in a list item, the spaces before the opening fence are dropped from the message and removed from the lines of the block. Lines indented further keep the difference. This applies to a fence with nothing but whitespace before it on its line, after a quote prefix if there is one; a block opened behind other text, such as a list marker, keeps the indentation of its lines.
+
 ## Markdown — Known Limitations
 
 The CommonMark subset supported via `parseMode: "commonmark"` covers most everyday formatting, but a handful of CommonMark spec features are intentionally not implemented. Each is captured as a commented-out test in `internal/telegram/markdown_audit_test.go` ready to be unblocked when work begins.

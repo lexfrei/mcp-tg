@@ -257,6 +257,26 @@ func TestValidateMarkdown_IsNotCubicAtTheCap(t *testing.T) {
 	}
 }
 
+// Unlike a link, an emoji lets the search for the closing bracket go on
+// behind it, so its target is read again for every open bracket.
+func TestValidateMarkdown_UnbalancedEmojiTargetsAreNotCubic(t *testing.T) {
+	const (
+		length = MaxMarkdownSource / 2
+		factor = 8
+	)
+
+	budget := factor * parseTime(t, strings.Repeat("[", length)+")", 0)
+
+	for _, unit := range []string{"![](tg://emoji?id=()", "![](tg://emoji?id=5)", "](```\nx\n```"} {
+		count := length / (1 + len(unit))
+		source := strings.Repeat("[", count) + strings.Repeat(unit, count) + ")"
+
+		if elapsed := parseTime(t, source, budget); elapsed > budget {
+			t.Errorf("%q repeated %d times took %v, budget %v", unit, count, elapsed, budget)
+		}
+	}
+}
+
 // The cap must leave room for the markup of a message that uses all of
 // Telegram's own limit.
 func TestMaxMarkdownSource_LeavesRoomForMarkup(t *testing.T) {

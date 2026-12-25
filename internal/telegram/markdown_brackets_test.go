@@ -172,6 +172,77 @@ func TestParseMarkdown_CodeBlockInsideACustomEmojiTargetIsRefused(t *testing.T) 
 	}
 }
 
+func TestParseMarkdown_LinkTargetWithParentheses(t *testing.T) {
+	cases := []struct{ name, target, url, rest string }{
+		{"balanced", "https://example.com/x_(y)", "https://example.com/x_(y)", ""},
+		{"text after the pair", "https://example.com/x_(y)#z", "https://example.com/x_(y)#z", ""},
+		{"nested", "https://example.com/((a)(b))c", "https://example.com/((a)(b))c", ""},
+		{"space in the target", "https://example.com/a b (1).pdf", "https://example.com/a b (1).pdf", ""},
+		{"escaped pair", `https://example.com/\(y\)`, "https://example.com/(y)", ""},
+		{"escaped closing one of a pair", `https://example.com/x_(y\)`, "https://example.com/x_(y)", ""},
+		{"escaped opening one of a pair", `https://example.com/x_\(y)`, "https://example.com/x_(y)", ""},
+		{"escaped opening one", `https://example.com/\(y`, "https://example.com/(y", ""},
+		{"no pair, other escapes stay", `https://example.com/a\_b\\c`, `https://example.com/a\_b\\c`, ""},
+		{"unbalanced", "https://example.com/x_(y", "https://example.com/x_(y", ""},
+		{"many unbalanced", strings.Repeat("(", 40) + "a", strings.Repeat("(", 40) + "a", ""},
+		{"unbalanced, with a parenthesis later on", "https://example.com/x_(y", "https://example.com/x_(y", " (see) :)"},
+		{"unbalanced, before a line break", "https://example.com/x_(y", "https://example.com/x_(y", "\n:)"},
+		{"nothing after it is eaten", "https://example.com", "https://example.com", " (see)"},
+		{"two pairs, then prose in parentheses", "https://example.com/(a)(b)", "https://example.com/(a)(b)", "(see)"},
+	}
+
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			plain, entities := ParseMarkdown("[a](" + test.target + ")" + test.rest)
+			if plain != "a"+test.rest {
+				t.Errorf("plain = %q, want %q", plain, "a"+test.rest)
+			}
+
+			if got := describeEntities(t, plain, entities); !slices.Equal(got, []string{"url[a]" + test.url}) {
+				t.Errorf("entities = %q, want a link to %q", got, test.url)
+			}
+		})
+	}
+}
+
+// A target with no "(" ends at its first ")", even after a backslash.
+func TestParseMarkdown_LinkTargetDoesNotReachIntoProse(t *testing.T) {
+	const docs = "url[b]https://example.com"
+
+	cases := []struct {
+		input, plain string
+		want         []string
+	}{
+		{`[a](b\)`, "a", []string{`url[a]b\`}},
+		{`[a](C:\d\) and (c)`, "a and (c)", []string{`url[a]C:\d\`}},
+		{`[a](C:\d\),[b](https://example.com)`, "a,b", []string{`url[a]C:\d\`, docs}},
+		{`([a](C:\d\),[b](https://example.com))`, "(a,b)", []string{`url[a]C:\d\`, docs}},
+		{"[a](x_((y)z) w", "az) w", []string{"url[a]x_((y"}},
+		{"[a](x_(y), [b](https://example.com))", "a, b)", []string{"url[a]x_(y", docs}},
+		{"([a](x_(y),[b](https://example.com)))", "(a,b))", []string{"url[a]x_(y", docs}},
+		{"[a](x_(y)```\nz\n```)", "az)", []string{"url[a]x_(y", "pre[z]"}},
+		{"([a](https://example.com/x_(y)))", "(a)", []string{"url[a]https://example.com/x_(y)"}},
+	}
+
+	for _, test := range cases {
+		plain, entities := ParseMarkdown(test.input)
+		if plain != test.plain {
+			t.Errorf("%q: plain = %q, want %q", test.input, plain, test.plain)
+		}
+
+		if got := describeEntities(t, plain, entities); !slices.Equal(got, test.want) {
+			t.Errorf("%q: entities = %q, want %q", test.input, got, test.want)
+		}
+	}
+}
+
+func TestCustomEmojiInsideALinkWithParenthesesIsRefused(t *testing.T) {
+	err := ValidateMarkdown("[" + emojiMarkup(robot, "5") + "](https://example.com/x_(y))")
+	if !errors.Is(err, ErrCustomEmojiInLink) {
+		t.Errorf("ValidateMarkdown = %v, want ErrCustomEmojiInLink", err)
+	}
+}
+
 func TestValidateMarkdown_IgnoresABadEmojiSpellingInCode(t *testing.T) {
 	err := ValidateMarkdown("use ![alt] as `![x](tg://emoji?id=N)` ok")
 	if err != nil {
@@ -261,6 +332,8 @@ func TestParseMarkdown_RandomTextKeepsEveryEntityOnItsText(t *testing.T) {
 		{"`a](b)`", "a](b)", "code[a](b)]"},
 		{"`c\\d" + robot + "[`", "c\\d" + robot + "[", "code[c\\d" + robot + "[]"},
 		{"[docs](https://example.com)", "docs", "url[docs]https://example.com"},
+		{"[x](https://example.com/a_(b)_(c))", "x", "url[x]https://example.com/a_(b)_(c)"},
+		{"[x](https://example.com/(a) ", "x ", "url[x]https://example.com/(a"},
 		{"[[1] " + family + "](https://example.com)", "[1] " + family, "url[[1] " + family + "]https://example.com"},
 		{"[`]`" + robot + `\]` + "](https://example.com)", "`]`" + robot + "]", "url[`]`" + robot + "]]https://example.com"},
 		{"**b [x] " + robot + "** ", "b [x] " + robot + " ", "bold[b [x] " + robot + "]"},

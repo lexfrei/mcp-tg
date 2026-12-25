@@ -732,6 +732,7 @@ var (
 	allowlistDialogCapDecl  = regexp.MustCompile(`(?m)^const allowlistDialogsMaxPages = (\d+)$`)
 	allowlistRetryFirstDecl = regexp.MustCompile(`(?m)^const allowlistRetryFirst = (\d+) \* time\.Second$`)
 	allowlistRetryMaxDecl   = regexp.MustCompile(`(?m)^const allowlistRetryMax = (\d+) \* time\.Minute$`)
+	listingArchiveDecl      = regexp.MustCompile(`(?m)^\s*listingArchiveTimeout = (\d+) \* time\.Second$`)
 )
 
 // The dialog walk's published cap and the failed-entry retry wait come from
@@ -778,6 +779,12 @@ func TestDocsAccessControlNumbers_MatchTheCode(t *testing.T) {
 		if !strings.Contains(page, claim) {
 			t.Errorf("%s does not state %q, derived from allowlistRetryFirst and allowlistRetryMax", docsConfigPage, claim)
 		}
+	}
+
+	listing := readDocsPage(t, "../../internal/completions/listing.go")
+	claim := "cut off after " + strconv.Itoa(number(listing, listingArchiveDecl, "listingArchiveTimeout")) + " seconds"
+	if !strings.Contains(page, claim) {
+		t.Errorf("%s does not state %q, derived from listingArchiveTimeout", docsConfigPage, claim)
 	}
 }
 
@@ -2703,6 +2710,11 @@ func TestResolveRepliesDescription_StatesItsCost(t *testing.T) {
 			t.Errorf("%s: %s is described as %q, which never mentions %q — this tool's "+
 				"enrichment costs one request per chunk, and the schema is the only place "+
 				"the caller learns it", tool.Name, resolveRepliesParam, got, perChunk)
+		}
+
+		if !strings.Contains(got, "discussion group") {
+			t.Errorf("%s: %s is described as %q, which leaves out the lookup of a channel's discussion group",
+				tool.Name, resolveRepliesParam, got)
 		}
 
 		if strings.Contains(got, "extra API call)") {

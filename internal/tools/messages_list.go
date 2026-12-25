@@ -23,7 +23,8 @@ type MessagesListParams struct {
 	ReplyChain     *int   `json:"replyChain,omitempty"     jsonschema:"Read this message and the chain it answers (limit: default 20, max 50)"`
 	IncludeService *bool  `json:"includeService,omitempty" jsonschema:"Also return service messages: joins, pins, calls... (default false)"`
 	Format         string `json:"format,omitempty"         jsonschema:"Output shape: full (default), json (messages only), text (output only)"`
-	ResolveReplies *bool  `json:"resolveReplies,omitempty" jsonschema:"Fetch reply parent text (default false; one call per 200 unseen)"`
+	//nolint:lll // the description is the only account of the cost a caller gets.
+	ResolveReplies *bool `json:"resolveReplies,omitempty" jsonschema:"Fetch reply parent text (default false; one call per 200 unseen, plus one to find a channel's discussion group)"`
 }
 
 // MessagesListResult is the output of the tg_messages_list tool.

@@ -403,48 +403,55 @@ func TestFormatMessage_CrossChatReplyWithQuote(t *testing.T) {
 	}
 }
 
-// TestFormatMessage_SameChatQuoteReplyStillRendersReference pins the
-// surprising half of the reply rendering: writeReplyLines branches on
-// FromPeerID being set, not on the parent actually living in another
-// chat. A reply whose parent sits in the very chat being read therefore
-// renders the same "in <peer-ref>" form as a genuine cross-chat one.
+// Telegram can name the reply's own chat as the parent's: verified against a
+// live account (2026-07) on a quote-reply in a public forum supergroup, while
+// its neighbours in the same batch named no chat at all.
 //
-// Not hypothetical: verified against a live account (2026-07), a
-// quote-reply in a public forum supergroup arrived with FromPeerID equal
-// to the chat being read, while its neighbours in the same batch carried
-// no FromPeerID at all. Telegram documents only the narrower
-// discussion-thread case, so the mechanism is unestablished — but the
-// rendering is not, and that is what this pins.
-//
-// The cross-chat test above only ever passes a foreign peer, so it
-// cannot tell the two branches apart.
-func TestFormatMessage_SameChatQuoteReplyStillRendersReference(t *testing.T) {
-	// The same peer the caller is reading history from.
-	samePeer := telegram.InputPeer{Type: telegram.PeerChannel, ID: 999}
-	msg := &telegram.Message{
-		ID: 11, Date: 1700000000,
-		Text: "quoting a neighbour",
-		ReplyTo: &telegram.ReplyToInfo{
-			MessageID:    700,
-			FromPeerID:   &samePeer,
-			FromName:     "Same Chat",
-			FromUsername: "samechat",
-			QuoteText:    "quoted bit",
+// The chat that counts is the message's own: a comment read through a channel
+// is in the discussion group.
+func TestFormatMessage_ReplyNamesOnlyAnotherChat(t *testing.T) {
+	group := telegram.InputPeer{Type: telegram.PeerChannel, ID: 999}
+
+	for name, tt := range map[string]struct {
+		parentChat telegram.InputPeer
+		want       string
+	}{
+		"parent in the same chat": {parentChat: group, want: "reply to: 700"},
+		"same chat, access hash known": {
+			parentChat: telegram.InputPeer{Type: telegram.PeerChannel, ID: 999, AccessHash: 5}, want: "reply to: 700",
 		},
-	}
+		"parent in another chat": {
+			parentChat: telegram.InputPeer{Type: telegram.PeerChannel, ID: 998}, want: "reply to: 700 in Some Chat [@somechat]",
+		},
+		"same number, another kind": {
+			parentChat: telegram.InputPeer{Type: telegram.PeerUser, ID: 999}, want: "reply to: 700 in Some Chat [@somechat]",
+		},
+	} {
+		msg := &telegram.Message{
+			ID: 11, PeerID: group, Date: 1700000000,
+			Text: "quoting",
+			ReplyTo: &telegram.ReplyToInfo{
+				MessageID:    700,
+				FromPeerID:   &tt.parentChat,
+				FromName:     "Some Chat",
+				FromUsername: "somechat",
+				QuoteText:    "quoted bit",
+			},
+		}
 
-	got := formatMessage(msg)
-	want := strings.Join([]string{
-		"[11] 2023-11-14T22:13:20Z",
-		"reply to: 700 in Same Chat [@samechat]",
-		"quote: «quoted bit»",
-		"type: text",
-		"text:",
-		"quoting a neighbour",
-	}, "\n")
+		got := formatMessage(msg)
+		want := strings.Join([]string{
+			"[11] 2023-11-14T22:13:20Z",
+			tt.want,
+			"quote: «quoted bit»",
+			"type: text",
+			"text:",
+			"quoting",
+		}, "\n")
 
-	if got != want {
-		t.Errorf("formatMessage() =\n%s\nwant\n%s", got, want)
+		if got != want {
+			t.Errorf("%s: formatMessage() =\n%s\nwant\n%s", name, got, want)
+		}
 	}
 }
 

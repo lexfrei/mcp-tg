@@ -39,8 +39,8 @@ func formatTimestamp(unix int) string {
 //	from: <Name [@username]>
 //	forwarded from: <Name [hidden]> at <ts>           (when Forward.From is a user OR privacy-hidden)
 //	forwarded from channel: <Title [@username]> #<post> by "<author>" at <ts>
-//	reply to: <parentId>                              (ReplyTo.FromPeerID nil)
-//	reply to: <parentId> in <Name [@username]>        (ReplyTo.FromPeerID set)
+//	reply to: <parentId>                              (parent in the message's own chat)
+//	reply to: <parentId> in <Name [@username]>        (parent in another chat)
 //	quote: «<QuoteText>»
 //	type: <message type>
 //	service: <what happened>                          (service messages)
@@ -61,7 +61,7 @@ func formatMessage(msg *telegram.Message) string {
 	fmt.Fprintf(&buf, "[%d] %s\n", msg.ID, formatTimestamp(msg.Date))
 	writeSenderLine(&buf, msg)
 	writeForwardLine(&buf, msg.Forward)
-	writeReplyLines(&buf, msg.ReplyTo)
+	writeReplyLines(&buf, msg)
 
 	fmt.Fprintf(&buf, "type: %s\n", messageTypeOrText(msg.Type))
 
@@ -167,12 +167,13 @@ func forwardSourceRef(fwd *telegram.ForwardInfo) string {
 	return formatPeerRef(fwd.FromName, "", telegram.InputPeer{})
 }
 
-func writeReplyLines(buf *strings.Builder, reply *telegram.ReplyToInfo) {
+func writeReplyLines(buf *strings.Builder, msg *telegram.Message) {
+	reply := msg.ReplyTo
 	if reply == nil || reply.MessageID == 0 {
 		return
 	}
 
-	if reply.FromPeerID != nil {
+	if isCrossChatReply(reply, msg.PeerID) {
 		ref := formatPeerRef(reply.FromName, reply.FromUsername, *reply.FromPeerID)
 		fmt.Fprintf(buf, "reply to: %d in %s\n", reply.MessageID, ref)
 	} else {

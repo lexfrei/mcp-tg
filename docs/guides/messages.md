@@ -344,7 +344,7 @@ The emoji between the brackets is the placeholder: what a client that cannot dra
 - It does not have to be the emoji the pack assigns. The documentation asks for that one, but an unrelated emoji kept its entity.
 - An empty placeholder, `![](tg://emoji?id=…)`, is sent as `🙂`: Telegram rejects an entity of zero length.
 
-A custom emoji cannot be part of a link's text: `[![🤖](tg://emoji?id=…) docs](https://example.com)` is rejected before the request, because the Bot API's nesting rules let neither contain the other. Put the emoji before or after the link.
+A custom emoji cannot be part of a link's text: `[![🤖](tg://emoji?id=…) docs](https://example.com)` is rejected before the request, because the Bot API's nesting rules let neither contain the other. Put the emoji before or after the link. In a message with two or more `||` outside code blocks, a marker that opens before the link can close inside it, and then [there is no link](#links) and the emoji is sent: `||x|| _[![🤖](tg://emoji?id=…)_](https://example.com)` goes out with the emoji, and with the brackets and the address as text.
 
 A link to a custom emoji, the same spelling without the `!` or with the `!` escaped, is rejected too: `tg://emoji` means nothing outside an image. To show the spelling itself, escape the bracket, as in `!\[🤖](tg://emoji?id=…)`, or put it in a code span.
 

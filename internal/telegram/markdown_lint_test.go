@@ -54,6 +54,7 @@ func TestLooksLikeMarkdown_Positives(t *testing.T) {
 		"link with brackets in its text":          "see [a [1]](https://example.com)",
 		"link in italics":                         "*[a](https://example.com)*",
 		"custom emoji and a space behind the id":  "![🙂](tg://emoji?id=5 x)",
+		"space before the custom emoji target":    "![a]( tg://emoji?id=5 x)",
 		"custom emoji for a letter":               "![x](tg://emoji?id=5)",
 		"custom emoji without the mark":           "a[🙂](tg://emoji?id=5)",
 		"custom emoji in a link":                  "a[![🙂](tg://emoji?id=5)](https://example.com)",
@@ -136,6 +137,8 @@ func TestLooksLikeMarkdown_Negatives(t *testing.T) {
 		"target over a line break":               "see [a](b\nc)",
 		"custom emoji in a target mid-word":      "x[a](https://example.com/![🙂](tg://emoji?id=5))",
 		"bold behind the source limit":           strings.Repeat("a", MaxMarkdownSource) + " **a**",
+		"bold around a quote sign alone":         ">** **",
+		"bold that begins with a space":          "** a**",
 	}
 
 	for name, text := range cases {

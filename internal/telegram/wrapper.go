@@ -863,20 +863,17 @@ func (w *Wrapper) SendMessage(ctx context.Context, peer InputPeer, text string, 
 func (w *Wrapper) EditMessage(
 	ctx context.Context, peer InputPeer, msgID int, text string, parseMode string, noWebpage bool,
 ) (*Message, error) {
+	plain, entities, err := w.formatText(ctx, text, parseMode)
+	if err != nil {
+		return nil, err
+	}
+
 	req := &tg.MessagesEditMessageRequest{
 		Peer:      InputPeerToTG(peer),
 		ID:        msgID,
-		Message:   text,
+		Message:   plain,
+		Entities:  entities,
 		NoWebpage: noWebpage,
-	}
-
-	if IsCommonMarkParseMode(parseMode) {
-		plainText, entities := ParseMarkdown(text)
-		req.Message = plainText
-
-		if len(entities) > 0 {
-			req.SetEntities(entities)
-		}
 	}
 
 	validErr := validateMessageLength(ctx, req.Message, w.MessageLengthMax)
@@ -884,7 +881,7 @@ func (w *Wrapper) EditMessage(
 		return nil, validErr
 	}
 
-	err := w.checkInChat(ctx, peer, msgID)
+	err = w.checkInChat(ctx, peer, msgID)
 	if err != nil {
 		return nil, err
 	}
@@ -1097,7 +1094,7 @@ func (w *Wrapper) MarkRead(ctx context.Context, peer InputPeer, maxID int) error
 // Uses ParseMode, Silent, ScheduleDate from opts.
 // NoWebpage is not applicable to media sends.
 func (w *Wrapper) SendFile(ctx context.Context, peer InputPeer, path, caption string, opts SendOpts) (*Message, error) {
-	err := w.checkBeforeUpload(ctx, peer, caption, opts)
+	plain, entities, err := w.captionBeforeUpload(ctx, peer, caption, opts)
 	if err != nil {
 		return nil, err
 	}
@@ -1121,11 +1118,11 @@ func (w *Wrapper) SendFile(ctx context.Context, peer InputPeer, path, caption st
 				&tg.DocumentAttributeFilename{FileName: filepath.Base(path)},
 			},
 		},
+		Message:  plain,
+		Entities: entities,
 		RandomID: randID,
 		Silent:   opts.Silent,
 	}
-
-	applySendMediaCaption(req, caption, opts.ParseMode)
 
 	if reply := buildReplyTo(&opts); reply != nil {
 		req.ReplyTo = reply
@@ -1149,7 +1146,7 @@ func (w *Wrapper) SendFile(ctx context.Context, peer InputPeer, path, caption st
 // Uses ParseMode (for the first item's caption), Silent, ScheduleDate.
 // NoWebpage is not applicable to media sends.
 func (w *Wrapper) SendAlbum(ctx context.Context, peer InputPeer, paths []string, caption string, opts SendOpts) ([]Message, error) {
-	err := w.checkBeforeUpload(ctx, peer, caption, opts)
+	plain, entities, err := w.captionBeforeUpload(ctx, peer, caption, opts)
 	if err != nil {
 		return nil, err
 	}
@@ -1184,7 +1181,7 @@ func (w *Wrapper) SendAlbum(ctx context.Context, peer InputPeer, paths []string,
 		media := tg.InputSingleMedia{RandomID: randID, Media: input}
 
 		if idx == 0 {
-			applyAlbumCaption(&media, caption, opts.ParseMode)
+			media.Message, media.Entities = plain, entities
 		}
 
 		multiMedia = append(multiMedia, media)
@@ -1198,55 +1195,6 @@ func (w *Wrapper) SendAlbum(ctx context.Context, peer InputPeer, paths []string,
 	}
 
 	return messagesFromUpdates(result, peer, albumRands...), nil
-}
-
-// renderCaption returns the on-the-wire plaintext for a caption after
-// optional CommonMark normalization. The server measures length on this
-// rendered form, not on the source markdown, so validation must too.
-func renderCaption(caption, parseMode string) string {
-	if !IsCommonMarkParseMode(parseMode) || caption == "" {
-		return caption
-	}
-
-	plain, _ := ParseMarkdown(caption)
-
-	return plain
-}
-
-// applySendMediaCaption sets the caption on a single-file media send,
-// parsing CommonMark markers into entities when parseMode selects the
-// CommonMark dialect.
-func applySendMediaCaption(req *tg.MessagesSendMediaRequest, caption, parseMode string) {
-	req.Message = caption
-
-	if !IsCommonMarkParseMode(parseMode) || caption == "" {
-		return
-	}
-
-	plain, entities := ParseMarkdown(caption)
-	req.Message = plain
-
-	if len(entities) > 0 {
-		req.SetEntities(entities)
-	}
-}
-
-// applyAlbumCaption sets the caption on the first album item, parsing
-// CommonMark markers into entities when opts.ParseMode selects the
-// CommonMark dialect.
-func applyAlbumCaption(media *tg.InputSingleMedia, caption, parseMode string) {
-	media.Message = caption
-
-	if !IsCommonMarkParseMode(parseMode) || caption == "" {
-		return
-	}
-
-	plain, entities := ParseMarkdown(caption)
-	media.Message = plain
-
-	if len(entities) > 0 {
-		media.Entities = entities
-	}
 }
 
 // DownloadMedia downloads media from a message to the specified directory.
@@ -1866,18 +1814,15 @@ var ErrEmptyDraft = errors.New(
 // SetDraft sets a draft message in a chat. Telegram answers with a bool, so
 // there is no stored entity set to return.
 func (w *Wrapper) SetDraft(ctx context.Context, peer InputPeer, text, parseMode string, replyTo int) error {
-	req := &tg.MessagesSaveDraftRequest{
-		Peer:    InputPeerToTG(peer),
-		Message: text,
+	plain, entities, err := w.formatText(ctx, text, parseMode)
+	if err != nil {
+		return err
 	}
 
-	if IsCommonMarkParseMode(parseMode) {
-		plainText, entities := ParseMarkdown(text)
-		req.Message = plainText
-
-		if len(entities) > 0 {
-			req.SetEntities(entities)
-		}
+	req := &tg.MessagesSaveDraftRequest{
+		Peer:     InputPeerToTG(peer),
+		Message:  plain,
+		Entities: entities,
 	}
 
 	// Whether Telegram trims before deciding a draft is empty is not documented.
@@ -1885,7 +1830,7 @@ func (w *Wrapper) SetDraft(ctx context.Context, peer InputPeer, text, parseMode 
 		return ErrEmptyDraft
 	}
 
-	err := w.checkInChat(ctx, peer, replyTo)
+	err = w.checkInChat(ctx, peer, replyTo)
 	if err != nil {
 		return err
 	}
@@ -3249,6 +3194,11 @@ func (w *Wrapper) cacheDialogPeers(dialogs []Dialog) {
 // sendText is SendMessage for a caller that has already read the message
 // opts replies to from peer.
 func (w *Wrapper) sendText(ctx context.Context, peer InputPeer, text string, opts SendOpts) (*Message, error) {
+	plain, entities, err := w.formatText(ctx, text, opts.ParseMode)
+	if err != nil {
+		return nil, err
+	}
+
 	randID, err := cryptoRandID()
 	if err != nil {
 		return nil, err
@@ -3256,17 +3206,9 @@ func (w *Wrapper) sendText(ctx context.Context, peer InputPeer, text string, opt
 
 	req := &tg.MessagesSendMessageRequest{
 		Peer:     InputPeerToTG(peer),
-		Message:  text,
+		Message:  plain,
+		Entities: entities,
 		RandomID: randID,
-	}
-
-	if IsCommonMarkParseMode(opts.ParseMode) {
-		plainText, entities := ParseMarkdown(text)
-		req.Message = plainText
-
-		if len(entities) > 0 {
-			req.SetEntities(entities)
-		}
 	}
 
 	validErr := validateMessageLength(ctx, req.Message, w.MessageLengthMax)
@@ -3344,15 +3286,22 @@ func (w *Wrapper) getAnyMessage(ctx context.Context, peer InputPeer, msgID int) 
 	return firstRawMessage(result, peer)
 }
 
-// checkBeforeUpload refuses a captioned media send that cannot succeed while
-// nothing has been uploaded for it yet.
-func (w *Wrapper) checkBeforeUpload(ctx context.Context, peer InputPeer, caption string, opts SendOpts) error {
-	err := validateCaptionLength(ctx, renderCaption(caption, opts.ParseMode), w.CaptionLengthMax)
+// captionBeforeUpload formats a caption, and refuses a media send that cannot
+// succeed while nothing has been uploaded for it yet.
+func (w *Wrapper) captionBeforeUpload(
+	ctx context.Context, peer InputPeer, caption string, opts SendOpts,
+) (string, []tg.MessageEntityClass, error) {
+	plain, entities, err := w.formatText(ctx, caption, opts.ParseMode)
 	if err != nil {
-		return err
+		return "", nil, err
 	}
 
-	return w.checkInChat(ctx, peer, opts.TopicID, opts.ReplyTo)
+	err = validateCaptionLength(ctx, plain, w.CaptionLengthMax)
+	if err != nil {
+		return "", nil, err
+	}
+
+	return plain, entities, w.checkInChat(ctx, peer, opts.TopicID, opts.ReplyTo)
 }
 
 // checkInChat refuses with ErrMessageNotInChat if one of the IDs names a

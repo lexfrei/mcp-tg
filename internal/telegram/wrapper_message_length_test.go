@@ -396,11 +396,11 @@ func TestValidateCaptionLength_ResolverErrorAllowsSend(t *testing.T) {
 	}
 }
 
-// renderCaption must use the post-CommonMark plaintext for length checks,
-// because that is what the server measures.
-func TestRenderCaption_StripsCommonMarkMarkers(t *testing.T) {
+// The length checks need the text without its markup, because that is what the
+// server measures.
+func TestParseText_StripsCommonMarkMarkers(t *testing.T) {
 	source := "**bold** _italic_"
-	rendered := renderCaption(source, "commonmark")
+	rendered, _, _ := ParseText(source, "commonmark")
 
 	if rendered == source {
 		t.Errorf("rendered = %q, expected markdown markers stripped", rendered)
@@ -411,9 +411,9 @@ func TestRenderCaption_StripsCommonMarkMarkers(t *testing.T) {
 	}
 }
 
-func TestRenderCaption_PlainPassthrough(t *testing.T) {
+func TestParseText_EmptyModePassesThrough(t *testing.T) {
 	source := "**not parsed when parseMode is empty**"
-	rendered := renderCaption(source, "")
+	rendered, _, _ := ParseText(source, "")
 
 	if rendered != source {
 		t.Errorf("rendered = %q, want passthrough %q", rendered, source)

@@ -76,3 +76,33 @@ func TestMessageToItem_CarriesTheChecklist(t *testing.T) {
 		t.Errorf("checklist = %+v, want %+v", got.Checklist, msg.Checklist)
 	}
 }
+
+func TestReplyToAChecklistTask(t *testing.T) {
+	list := checklistMsg(telegram.Checklist{
+		Title: "Groceries", Tasks: []telegram.ChecklistTask{{ID: 1, Text: "Milk"}, {ID: 4, Text: strings.Repeat("é", 300)}},
+	})
+	items := []telegram.Message{list, {ID: 5, ReplyTo: replyToInfo(3)}, {ID: 6, ReplyTo: replyToInfo(3)}, {ID: 7, ReplyTo: replyToInfo(3)}}
+	items[1].ReplyTo.TaskID, items[2].ReplyTo.TaskID = 1, 4
+	items[3].ReplyTo.TaskID = 9
+
+	if got := formatMessage(&items[1]); !strings.Contains(got, "\nreply to: 3 task 1\n") {
+		t.Errorf("formatMessage = %q, want the task on the reply line", got)
+	}
+
+	elsewhere := telegram.InputPeer{Type: telegram.PeerChannel, ID: 8}
+	foreign := telegram.Message{ID: 8, ReplyTo: &telegram.ReplyToInfo{MessageID: 3, TaskID: 1, FromPeerID: &elsewhere}}
+
+	if got := formatMessage(&foreign); !strings.Contains(got, "\nreply to: 3 task 1 in [channel:-1000000000008]\n") {
+		t.Errorf("formatMessage = %q, want the task before the chat", got)
+	}
+
+	resolved := messagesToItems(items)
+	resolveReplyParents(t.Context(), &mockClient{}, telegram.InputPeer{}, resolved, items)
+
+	for idx, want := range []string{"Milk", strings.Repeat("é", replyParentTextLimit) + "…", ""} {
+		parent := resolved[idx+1].ReplyToMessage
+		if parent == nil || parent.Task != want || parent.Checklist != "Groceries" {
+			t.Errorf("reply %d: parent = %+v, want task %q of Groceries", idx+1, parent, want)
+		}
+	}
+}

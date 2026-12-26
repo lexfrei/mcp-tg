@@ -418,6 +418,28 @@ func (NoopClient) VotePoll(_ context.Context, _ telegram.InputPeer, _ int, _ []i
 	return nil
 }
 
+func (NoopClient) SendChecklist(
+	_ context.Context, _ telegram.InputPeer, _ *telegram.NewChecklist, _ telegram.SendOpts,
+) (*telegram.Message, error) {
+	return &telegram.Message{}, nil
+}
+
+func (NoopClient) MarkChecklistTasks(_ context.Context, _ telegram.InputPeer, _ int, _, _ []int) error {
+	return nil
+}
+
+func (NoopClient) AddChecklistTasks(
+	_ context.Context, _ telegram.InputPeer, _ int, _ []string, _ string,
+) ([]telegram.ChecklistTask, error) {
+	return nil, nil
+}
+
+func (NoopClient) EditChecklist(
+	_ context.Context, _ telegram.InputPeer, _ int, _ *telegram.ChecklistEdit,
+) (*telegram.Checklist, error) {
+	return &telegram.Checklist{}, nil
+}
+
 func (NoopClient) BanMember(_ context.Context, _, _ telegram.InputPeer, _ int, _ bool) error {
 	return nil
 }

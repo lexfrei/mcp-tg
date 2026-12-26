@@ -118,7 +118,7 @@ func (w *Wrapper) SendVoice(ctx context.Context, peer InputPeer, path string, op
 		Silent:   opts.Send.Silent,
 	}
 
-	if reply := buildReplyTo(opts.Send.TopicID, opts.Send.ReplyTo); reply != nil {
+	if reply := buildReplyTo(&opts.Send); reply != nil {
 		req.ReplyTo = reply
 	}
 
@@ -284,7 +284,7 @@ func (w *Wrapper) SendInlineResult(
 		Silent:   opts.Silent,
 	}
 
-	if reply := buildReplyTo(opts.TopicID, opts.ReplyTo); reply != nil {
+	if reply := buildReplyTo(&opts); reply != nil {
 		req.ReplyTo = reply
 	}
 

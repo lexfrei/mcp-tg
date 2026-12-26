@@ -164,6 +164,11 @@ var ErrTopicIDOnNonForum = errors.New(
 	"topicId is only valid for forum-enabled supergroups; this chat is not a forum",
 )
 
+// ErrReplyToTask is returned when replyToTask cannot name a task.
+var ErrReplyToTask = errors.New(
+	"replyToTask is a positive task ID and needs replyTo, the message with the checklist",
+)
+
 // ErrTooManyIDs is returned when too many message IDs are provided.
 var ErrTooManyIDs = errors.New("too many IDs (max 100)")
 
@@ -330,7 +335,9 @@ func telegramErr(msg string, err error) error {
 		telegram.ErrBasicGroupOnly, telegram.ErrChannelHistory, telegram.ErrMessageLinkUnsupported,
 		telegram.ErrNotAnImage, telegram.ErrFolderLinkInvalid, telegram.ErrFolderLinkBasicGroup,
 		telegram.ErrFolderLinkUser, telegram.ErrFolderLinkNotFound, telegram.ErrFolderNotShared,
-		telegram.ErrChatNotInFolder, telegram.ErrEmptyDraft) {
+		telegram.ErrChatNotInFolder, telegram.ErrEmptyDraft, telegram.ErrNotAChecklist, telegram.ErrChecklistTaskUnknown,
+		telegram.ErrChecklistNoTasks, telegram.ErrChecklistBlank, telegram.ErrChecklistTaskLines,
+		telegram.ErrChecklistFormatting, telegram.ErrChecklistNothingToAdd) {
 		return validationErr(err)
 	}
 
@@ -430,6 +437,26 @@ func explainMTProtoCode(raw string) string {
 	case strings.Contains(raw, "SEND_AS_PEER_INVALID"):
 		return "this account cannot post as the requested identity here; " +
 			"list the send-as identities of the destination for the allowed ones"
+	default:
+		return explainChecklistCode(raw)
+	}
+}
+
+func explainChecklistCode(raw string) string {
+	switch {
+	case strings.Contains(raw, "MESSAGE_AUTHOR_REQUIRED"):
+		return "only its author can edit this message"
+	case strings.Contains(raw, "TODO_COMPLETION_FORBIDDEN"):
+		return "this account may not mark tasks in this checklist; " +
+			"only its creator can while othersCanComplete is false"
+	case strings.Contains(raw, "TODO_APPEND_FORBIDDEN"):
+		return "this account may not add tasks to this checklist; " +
+			"only its creator can while othersCanAppend is false"
+	case strings.Contains(raw, "TODO_ITEMS_TOO_MUCH"):
+		return "the checklist would have more tasks than Telegram allows"
+	case strings.Contains(raw, "TODO_ITEM_DUPLICATE"):
+		return "the ID of a new task is already taken, by another client or by this call itself; " +
+			"read the checklist before trying again"
 	default:
 		return explainFolderCode(raw)
 	}

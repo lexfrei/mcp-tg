@@ -2188,18 +2188,9 @@ func TestDocsParseMode_MatchesTheContract(t *testing.T) {
 		t.Errorf("%s no longer carries the parse-mode migration note", docsMessagesPage)
 	}
 
-	// A break note must name its version. The site is not versioned — it
-	// always serves master — so "in this release" means whatever the
-	// reader loads it in. The README at least had `git show v1.0:README.md`
-	// as an escape; a page has none. The output-format note proves the
-	// decay: it said "this release" for six releases running.
-	if drift := regexp.MustCompile(`\*\*Breaking change[^*]*\*\*`).FindAllString(body, -1); drift != nil {
-		for _, note := range drift {
-			if !regexp.MustCompile(`v\d+\.\d+\.\d+`).MatchString(note) {
-				t.Errorf("%s carries %q, which names no version — on an unversioned site "+
-					"'this release' means whenever the page is read", docsMessagesPage, note)
-			}
-		}
+	for _, note := range versionlessNotes(body) {
+		t.Errorf("%s carries %q, which names no version — on an unversioned site "+
+			"'this release' means whenever the page is read", docsMessagesPage, note)
 	}
 
 	// The word-opening rule applies to doubled markers and links only —
@@ -2208,6 +2199,25 @@ func TestDocsParseMode_MatchesTheContract(t *testing.T) {
 	// as designed.
 	if !strings.Contains(body, "trigger wherever they appear") {
 		t.Errorf("%s no longer scopes the lint's word-opening rule correctly", docsMessagesPage)
+	}
+}
+
+// versionlessNotes returns the change notes of a page that name no version.
+// The site always serves master, so "in this release" means whatever the
+// reader loads it in.
+func versionlessNotes(body string) []string {
+	notes := regexp.MustCompile(`\*\*(?:Breaking change|Changed)[^*]*\*\*`).FindAllString(body, -1)
+
+	return slices.DeleteFunc(notes, regexp.MustCompile(`v\d+\.\d+\.\d+`).MatchString)
+}
+
+func TestVersionlessNotes(t *testing.T) {
+	const page = "**Breaking change in v1.2.0.** a\n**Breaking change in this release.** b\n" +
+		"**Changed in v2.1.0.** c\n**Changed in this release.** d\n"
+
+	want := []string{"**Breaking change in this release.**", "**Changed in this release.**"}
+	if got := versionlessNotes(page); !slices.Equal(got, want) {
+		t.Errorf("versionlessNotes = %q, want %q", got, want)
 	}
 }
 
@@ -2391,22 +2401,18 @@ var (
 	messagesListLimitDecl = regexp.MustCompile(`(?m)^const maxMessagesListLimit = (\d+)$`)
 )
 
-// docsResolveRepliesTools returns the tools the messages page lists as
-// accepting resolveReplies, parsed from the sentence that introduces
-// them. Pinning the prose list is the point: the parameter is offered by
-// four of the five read tools, and the fifth's absence is a deliberate
-// design constraint rather than an oversight, so a page that quietly
-// adds or drops a name is exactly the drift worth catching.
-func docsResolveRepliesTools(t *testing.T) []string {
+// docsToolsAccepting returns the tools the messages page lists as accepting
+// param, parsed from the sentence that introduces it.
+func docsToolsAccepting(t *testing.T, param string) []string {
 	t.Helper()
 
 	body := readDocsPage(t, docsMessagesPage)
 
 	sentence := regexp.MustCompile(
-		"((?:`tg_[a-z_]+`(?:, | and )?)+) accept an optional `" + resolveRepliesParam + "`",
+		"((?:`tg_[a-z_]+`(?:, | and )?)+) accept an optional `" + param + "`",
 	).FindStringSubmatch(body)
 	if sentence == nil {
-		t.Fatalf("%s no longer names the tools that accept %s", docsMessagesPage, resolveRepliesParam)
+		t.Fatalf("%s no longer names the tools that accept %s", docsMessagesPage, param)
 	}
 
 	matches := regexp.MustCompile("`(tg_[a-z_]+)`").FindAllStringSubmatch(sentence[1], -1)
@@ -2419,12 +2425,10 @@ func docsResolveRepliesTools(t *testing.T) []string {
 	return names
 }
 
-// TestDocsResolveReplies_MatchesTheOfferingTools pins the documented
-// list against the registered input schemas. The parameter is optional,
-// so nothing else fails when a tool gains or loses it — the page would
-// just start lying, either sending a caller to pass a parameter that is
-// rejected, or hiding one that works.
-func TestDocsResolveReplies_MatchesTheOfferingTools(t *testing.T) {
+// toolsOffering returns the registered tools whose input schema has param.
+func toolsOffering(t *testing.T, param string) map[string]bool {
+	t.Helper()
+
 	offering := make(map[string]bool)
 
 	for _, tool := range listRegisteredTools(t) {
@@ -2438,36 +2442,33 @@ func TestDocsResolveReplies_MatchesTheOfferingTools(t *testing.T) {
 			t.Fatalf("%s: unmarshal InputSchema: %v", tool.Name, err)
 		}
 
-		if _, ok := schema.Properties[resolveRepliesParam]; ok {
+		if _, ok := schema.Properties[param]; ok {
 			offering[tool.Name] = true
 		}
 	}
 
-	if len(offering) == 0 {
-		t.Fatalf("no registered tool accepts %s — the page documents a parameter that is gone",
-			resolveRepliesParam)
-	}
+	return offering
+}
 
-	documented := docsResolveRepliesTools(t)
+// TestDocsOptionalParams_MatchTheOfferingTools pins the documented lists
+// against the registered input schemas. The parameters are optional, so
+// nothing else fails when a tool gains or loses one — the page would just
+// start lying, either sending a caller to pass a parameter that is rejected,
+// or hiding one that works.
+func TestDocsOptionalParams_MatchTheOfferingTools(t *testing.T) {
+	for _, param := range []string{resolveRepliesParam, "replyToTask"} {
+		documented := docsToolsAccepting(t, param)
+		slices.Sort(documented)
 
-	for _, name := range documented {
-		if !offering[name] {
-			t.Errorf("%s says %s accepts %s, but its input schema has no such property",
-				docsMessagesPage, name, resolveRepliesParam)
-		}
-	}
-
-	for name := range offering {
-		if !slices.Contains(documented, name) {
-			t.Errorf("%s accepts %s, but %s does not list it",
-				name, resolveRepliesParam, docsMessagesPage)
+		if offering := slices.Sorted(maps.Keys(toolsOffering(t, param))); !slices.Equal(documented, offering) {
+			t.Errorf("%s says %v accept %s, the input schemas say %v", docsMessagesPage, documented, param, offering)
 		}
 	}
 
 	// The exclusion is load-bearing, and it is the half a list check
 	// cannot see: a page listing the four correct tools stays green even
 	// as the sentence explaining why the fifth is absent goes stale.
-	if offering["tg_messages_search_global"] {
+	if toolsOffering(t, resolveRepliesParam)["tg_messages_search_global"] {
 		t.Errorf("tg_messages_search_global now accepts %s — %s documents it as deliberately absent",
 			resolveRepliesParam, docsMessagesPage)
 	}

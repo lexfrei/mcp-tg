@@ -42,7 +42,7 @@ func serverInstructions(policy *tools.ToolPolicy) string {
 
 	if slices.ContainsFunc(sentTextTools(), policy.Admits) {
 		text.WriteString("Text tools that send or edit a message report entitiesParsed, " +
-			"the formatting-entity count of the sent message (auto-detected links and hashtags excluded) — " +
+			"the formatting-entity count of the text sent (auto-detected links and hashtags excluded) — " +
 			"0 after a commonmark send whose text CONTAINED formatting means the markdown did not parse, " +
 			"unless that formatting was custom emoji: Telegram drops one it does not accept without an error. ")
 	}
@@ -68,5 +68,6 @@ func textTools() []*mcp.Tool {
 func sentTextTools() []*mcp.Tool {
 	return []*mcp.Tool{
 		tools.MessagesSendTool(), tools.MessagesEditTool(), tools.MessagesSendFileTool(), tools.MediaSendAlbumTool(),
+		tools.ChecklistsCreateTool(), tools.ChecklistsAddTasksTool(), tools.ChecklistsEditTool(),
 	}
 }

@@ -2,7 +2,7 @@
 
 Every tool that takes a `peer` accepts the identifier formats described in [Peers](guides/peers.md). Tools that send or edit text, and `tg_drafts_set`, require `parseMode` — see [Messages](guides/messages.md).
 
-## Tools (123)
+## Tools (127)
 
 ### Messages (21)
 
@@ -163,6 +163,13 @@ A sticker is addressed by three numbers, not one: an id, an access hash and a fi
 - `tg_typing_send` — Send typing indicator
 - `tg_online_status_set` — Set online/offline status
 
+### Checklists (4)
+
+- `tg_checklists_create` — Send a checklist (Telegram Premium)
+- `tg_checklists_mark` — Mark tasks as done or not done
+- `tg_checklists_add_tasks` — Add tasks to a checklist
+- `tg_checklists_edit` — Reword the title or tasks, remove tasks, change what others may do
+
 ### Bots & Polls (6)
 
 - `tg_messages_get_buttons` — List a message's inline or reply keyboard buttons
@@ -183,6 +190,6 @@ Every tool carries MCP annotations so a client can reason about its effects befo
 | Bucket | Count | Meaning |
 | --- | --- | --- |
 | read-only | 52 | Only reads data |
-| idempotent | 37 | Modifies state, safe to retry |
-| write | 18 | Creates new entities, not idempotent |
+| idempotent | 39 | Modifies state, safe to retry |
+| write | 20 | Creates new entities, not idempotent |
 | destructive | 16 | Deletes or removes things |

@@ -92,6 +92,7 @@ type Transcription struct {
 type ReplyToInfo struct {
 	MessageID    int        `json:"messageId"`
 	TopID        int        `json:"topId,omitempty"`
+	TaskID       int        `json:"taskId,omitempty"` // the checklist task replied to
 	QuoteText    string     `json:"quoteText,omitempty"`
 	FromPeerID   *InputPeer `json:"fromPeerId,omitempty"`
 	FromName     string     `json:"fromName,omitempty"`
@@ -498,6 +499,7 @@ type UploadProgress func(ctx context.Context, uploaded, total int64)
 // fails with SEND_AS_PEER_INVALID.
 type SendOpts struct {
 	ReplyTo      int
+	ReplyToTask  int // a task of the checklist in ReplyTo
 	TopicID      int
 	ParseMode    string
 	Silent       bool

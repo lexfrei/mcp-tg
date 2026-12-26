@@ -32,6 +32,7 @@ const (
 	doesThat      = "%s does that"
 	listsDialogs  = "%s lists the dialogs"
 	listsThem     = "%s lists them"
+	readsTasks    = ". %s returns the tasks with their IDs"
 )
 
 // definitionHint extends a tool's description, or the description of one
@@ -48,6 +49,8 @@ func definitionHints() []definitionHint {
 		{ChatsGetSendAsTool, "", ChatsSetSendAsTool, " %s sets that default."},
 		{ChatsSearchPublicTool, "", DialogsSearchTool, ". %s wraps the same search but returns the raw dialogs"},
 		{ChatsSearchPublicTool, "", ContactsSearchTool, ". %s wraps the same search but returns only contacts"},
+		{ChecklistsEditTool, "", MessagesGetTool, readsTasks},
+		{ChecklistsMarkTool, "", MessagesGetTool, readsTasks},
 		{ContactsSearchTool, "", ChatsSearchPublicTool, ". %s covers other users, public chats and channels"},
 		{DialogsSearchTool, "", ChatsSearchPublicTool, inParentheses},
 		{FoldersDeleteTool, "", FoldersLeaveTool, "; %s is for a shared one"},
@@ -122,6 +125,7 @@ func errorHints() []errorHint {
 		{telegram.ErrStickerNotCached, StickersGetSetTool, doesThat},
 		{ErrInvalidStickerFileID, StickersGetSetTool, "%s prints it"},
 		{ErrQueryIDRequired, InlineQueryTool, "%s returns it"},
+		{telegram.ErrChecklistTaskUnknown, MessagesGetTool, "%s returns the tasks with their IDs"},
 		{telegram.ErrNoPrimaryInviteLink, GroupsInviteLinkCreateTool, doesThat},
 		{telegram.ErrInviteLinkIsJoinRequestOnly, GroupsInviteLinkCreateTool, doesThat},
 		{telegram.ErrViewTooLarge, MediaDownloadTool, doesThat},

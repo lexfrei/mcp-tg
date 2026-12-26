@@ -20,6 +20,8 @@ type MessagesSendParams struct {
 	ScheduleDate *int    `json:"scheduleDate,omitempty" jsonschema:"Unix timestamp to schedule message for later delivery"`
 	SendAs       *string `json:"sendAs,omitempty"       jsonschema:"Post as this channel, from the send-as list. Omit for the chat default"`
 
+	ReplyToTask *int `json:"replyToTask,omitempty" jsonschema:"Checklist task ID to reply to in replyTo; an unknown one is silently dropped"`
+
 	// AllowRawMarkdown skips the plain-mode markdown lint.
 	AllowRawMarkdown *bool `json:"allowRawMarkdown,omitempty" jsonschema:"Send markdown-looking characters literally in plain mode"`
 }
@@ -96,6 +98,11 @@ func validateSendParams(params *MessagesSendParams) error {
 		return ErrTextRequired
 	}
 
+	taskErr := validateReplyToTask(deref(params.ReplyTo), deref(params.ReplyToTask))
+	if taskErr != nil {
+		return taskErr
+	}
+
 	pmErr := validateParseMode(params.ParseMode)
 	if pmErr != nil {
 		return pmErr
@@ -121,6 +128,7 @@ func noWebpageOrDefault(noWebpage *bool) bool {
 func sendOptsFrom(params *MessagesSendParams) telegram.SendOpts {
 	return telegram.SendOpts{
 		ReplyTo:      deref(params.ReplyTo),
+		ReplyToTask:  deref(params.ReplyToTask),
 		TopicID:      deref(params.TopicID),
 		ParseMode:    normalizeParseMode(params.ParseMode),
 		Silent:       deref(params.Silent),

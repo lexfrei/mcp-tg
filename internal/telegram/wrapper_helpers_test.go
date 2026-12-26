@@ -223,14 +223,14 @@ func TestTypingAction_Unknown(t *testing.T) {
 }
 
 func TestBuildReplyTo_BothZero(t *testing.T) {
-	got := buildReplyTo(0, 0)
+	got := buildReplyTo(&SendOpts{})
 	if got != nil {
 		t.Errorf("buildReplyTo(0, 0) = %+v, want nil", got)
 	}
 }
 
 func TestBuildReplyTo_OnlyTopicID(t *testing.T) {
-	got := buildReplyTo(42, 0)
+	got := buildReplyTo(&SendOpts{TopicID: 42})
 	if got == nil {
 		t.Fatal("buildReplyTo(42, 0) = nil, want non-nil")
 	}
@@ -246,7 +246,7 @@ func TestBuildReplyTo_OnlyTopicID(t *testing.T) {
 }
 
 func TestBuildReplyTo_OnlyReplyTo(t *testing.T) {
-	got := buildReplyTo(0, 77)
+	got := buildReplyTo(&SendOpts{ReplyTo: 77})
 	if got == nil {
 		t.Fatal("buildReplyTo(0, 77) = nil, want non-nil")
 	}
@@ -262,7 +262,7 @@ func TestBuildReplyTo_OnlyReplyTo(t *testing.T) {
 }
 
 func TestBuildReplyTo_BothSet(t *testing.T) {
-	got := buildReplyTo(42, 77)
+	got := buildReplyTo(&SendOpts{TopicID: 42, ReplyTo: 77})
 	if got == nil {
 		t.Fatal("buildReplyTo(42, 77) = nil, want non-nil")
 	}
@@ -274,6 +274,18 @@ func TestBuildReplyTo_BothSet(t *testing.T) {
 	topMsgID, hasTop := got.GetTopMsgID()
 	if !hasTop || topMsgID != 42 {
 		t.Errorf("TopMsgID = %d (set=%v), want 42", topMsgID, hasTop)
+	}
+}
+
+func TestBuildReplyTo_ChecklistTask(t *testing.T) {
+	got := buildReplyTo(&SendOpts{ReplyTo: 77, ReplyToTask: 3})
+	if task, set := got.GetTodoItemID(); !set || task != 3 || got.ReplyToMsgID != 77 {
+		t.Errorf("reply = %+v, want task 3 of message 77", got)
+	}
+
+	// Without a task the field must stay absent rather than name task 0.
+	if _, set := buildReplyTo(&SendOpts{ReplyTo: 77}).GetTodoItemID(); set {
+		t.Error("a plain reply names a checklist task")
 	}
 }
 

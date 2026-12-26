@@ -170,7 +170,7 @@ func (w *Wrapper) SendContact(ctx context.Context, peer InputPeer, contact Conta
 		Silent:   opts.Silent,
 	}
 
-	if reply := buildReplyTo(opts.TopicID, opts.ReplyTo); reply != nil {
+	if reply := buildReplyTo(&opts); reply != nil {
 		req.ReplyTo = reply
 	}
 

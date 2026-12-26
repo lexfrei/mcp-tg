@@ -221,6 +221,14 @@ func normalizeParseMode(mode string) string {
 	return strings.ToLower(mode)
 }
 
+func validateReplyToTask(replyTo, task int) error {
+	if task < 0 || (task > 0 && replyTo <= 0) {
+		return validationErr(ErrReplyToTask)
+	}
+
+	return nil
+}
+
 // deref returns the value of a pointer or a zero value if nil.
 func deref[T any](ptr *T) T {
 	if ptr == nil {

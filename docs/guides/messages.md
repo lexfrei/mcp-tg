@@ -19,6 +19,7 @@ from: Display Name [@username]
 forwarded from: Display Name [@username] at <ISO-timestamp>
 forwarded from channel: Title [@username] #<post> by "<author>" at <ISO-timestamp>
 reply to: <parentId>
+reply to: <parentId> task <id>
 reply to: <parentId> in Display Name [@username]
 quote: «<quoted fragment>»
 type: <message type>
@@ -166,11 +167,32 @@ A message with a [checklist](https://core.telegram.org/api/todo) has `type: "che
 | `completedBy` | Who completed the task, in the shape of `forward.from`; absent while the task is open. It is not always a user: a task completed by an anonymous group admin is credited to the group, or to the identity the admin sends as by default |
 | `completedAt` | Unix time of the completion |
 
-Two [service messages](#service-messages) report changes: `checklist_tasks_marked` when tasks were marked as done or not done, and `checklist_tasks_added` when tasks were added. Neither names the checklist in `service`. TDLib, Telegram's own client library, takes it from the reply header, which is `replyTo.messageId` here; this has not been checked against a live account. Telegram documents that tasks added by editing the message itself produce no `checklist_tasks_added`.
+Two [service messages](#service-messages) report changes: `checklist_tasks_marked` when tasks were marked as done or not done, and `checklist_tasks_added` when tasks were added. Neither names the checklist in `service`. The reply does: `replyTo.messageId` is the ID of the message with the checklist, checked in a private chat on a live account on 2026-12-26. In Saved Messages neither service message appeared. Telegram documents that tasks added by editing the message itself produce no `checklist_tasks_added`.
 
 Telegram sets the largest size of a checklist in its [client configuration](https://core.telegram.org/api/config): `todo_items_max` tasks, `todo_item_length_max` for the text of a task and `todo_title_length_max` for the title. The example on that page has 30, 200 and 255. The server hands these values out, so they can change, and this server does not read them.
 
 Telegram's search has no filter for checklists. `tg_messages_list` with `type: "checklist"` finds them by reading the history.
+
+### Writing Checklists
+
+| Tool | What it does |
+| --- | --- |
+| `tg_checklists_create` | Sends a new checklist. Its tasks get the IDs 1, 2, 3 and so on |
+| `tg_checklists_mark` | Marks the tasks in `completed` as done and those in `uncompleted` as not done, in one call |
+| `tg_checklists_add_tasks` | Adds tasks to the end and returns them with their IDs |
+| `tg_checklists_edit` | Sets a new `title`, rewords the tasks in `tasks`, removes those in `removeTasks`, and changes `othersCanAppend` and `othersCanComplete`. What the call leaves out stays as it is, except formatting a checklist does not take, which is dropped |
+
+Telegram lets only Premium users create checklists, and its page says "in any chat". TDLib, Telegram's own client library, is stricter: it documents Premium as required to add and mark tasks too, does not mark or extend a forwarded checklist, and does not send a checklist to a channel. What Telegram itself allows there has not been checked against a live account. Without `othersCanAppend` only the creator can add tasks, and without `othersCanComplete` only the creator can mark them; Telegram refuses anybody else.
+
+`tg_checklists_edit` reads the checklist, changes it and sends it back whole, because Telegram has no smaller edit. The server makes its own additions and edits one after another, but a change another client makes to the title, the tasks or the settings between the read and the write is undone. Telegram documents that removing tasks keeps the completions of the others; its page does not say whether rewording a task keeps its own, while TDLib's documentation says that an edit keeps completions. Only its author can edit a checklist. TDLib puts no time limit on that, unlike on most other messages; whether Telegram has one has not been checked against a live account.
+
+`tg_checklists_mark` leaves out tasks that are already in the state asked for, so repeating a call changes nothing. A task ID the checklist does not have refuses the whole call before anything is written, in `tg_checklists_edit` as well. When a repeated `tg_checklists_edit` reports that a task in `removeTasks` does not exist, the first call may have removed it.
+
+A task is one line. The title and the tasks take [`parseMode`](#parse-mode), but only bold, italic, underline, strikethrough, spoiler and custom emoji: TDLib strips the rest of what `parseMode` can produce, and this server refuses it instead. `entitiesParsed` counts the formatting in the title and the tasks that the call itself submitted, as Telegram stored them, or, when its answer carries no checklist, as submitted but without custom emoji. It is not the count for the whole checklist: an edit that submits only plain text returns 0 even when other tasks are formatted. This server does not check the size limits above. Telegram documents an error for creating a checklist with too many tasks, but none for adding too many or for a text that is too long.
+
+### Replying to a Task
+
+`tg_messages_send`, `tg_messages_send_contact`, `tg_media_send_voice`, `tg_inline_send` and `tg_checklists_create` accept an optional `replyToTask`: the `id` of a task in the checklist that `replyTo` names. Without `replyTo` it is rejected. The server does not check that the checklist has the task. Telegram drops the ID of one it does not have without an error: on a live account on 2026-12-26 the message was sent as a plain reply to the checklist. Reading the message back shows whether the task was kept. On reads such a reply carries the ID in [`replyTo.taskId`](#reply-metadata).
 
 ## Reply Metadata
 
@@ -180,6 +202,7 @@ A message that replies to another carries a structured `replyTo` object on its `
 | --- | --- |
 | `messageId` | ID of the parent message this one replies to |
 | `topId` | ID of the thread root, for a reply inside a forum topic or a comment thread |
+| `taskId` | ID of the task the sender replied to, when they replied to one task of a [checklist](#checklists) |
 | `quoteText` | The fragment of the parent the sender quoted, when they quoted one |
 | `fromPeerId` | The parent's chat, when Telegram supplies one — not always, and not only for cross-chat replies; see below |
 | `fromName` / `fromUsername` | Advisory display name and username for `fromPeerId` |
@@ -188,7 +211,7 @@ A message that replies to another carries a structured `replyTo` object on its `
 
 A message that merely sits under a forum topic's root, without replying to any specific message, carries no `replyTo` at all — its thread is reported through the top-level `topicId` instead. Only a real reply target produces the object.
 
-The text `output` renders the same information as the `reply to:` and `quote:` lines described above, including the `reply to: <parentId> in <peer-ref>` form. That form is used only for a cross-chat reply, by the same comparison with the reply's own `peerId`, so an in-chat quote-reply renders as a plain `reply to: <parentId>` even when `fromPeerId` is set. Comments under a channel post live in the discussion group: a reply to another comment there is an in-chat one, also when you read the comments through the channel, and the ID on its `reply to:` line is a message in the group.
+The text `output` renders the same information as the `reply to:` and `quote:` lines described above, including the `reply to: <parentId> in <peer-ref>` form. A reply to one task of a checklist names it after the parent, as in `reply to: 42 task 3`. The `in` form is used only for a cross-chat reply, by the same comparison with the reply's own `peerId`, so an in-chat quote-reply renders as a plain `reply to: <parentId>` even when `fromPeerId` is set. Comments under a channel post live in the discussion group: a reply to another comment there is an in-chat one, also when you read the comments through the channel, and the ID on its `reply to:` line is a message in the group.
 
 ### Finding Replies
 
@@ -221,6 +244,7 @@ A channel and its discussion group number their messages separately. To follow a
 | `fromUsername` | Parent author's username |
 | `text` | Parent body, truncated to 200 runes, with an ellipsis appended when it was cut; absent when the parent has none |
 | `checklist` | Title of the parent when it is a [checklist](#checklists); `tg_messages_get` with `replyTo.messageId` returns its tasks |
+| `task` | Text of the task replied to (`replyTo.taskId`), truncated like `text`; absent when the checklist no longer has it |
 | `service` | What happened, in the words of the `service:` line, when the parent is a [service message](#service-messages) |
 
 Parents already present in the returned batch are attached with no extra request — the flag costs nothing when every parent is already in hand. Only the parents missing from it are fetched, batched at one request per 200 missing parents, which is the ceiling Telegram documents for a single lookup. A page of replies to recent messages therefore costs one extra round-trip, plus one to find the discussion group the first time comments are read through its channel. Going beyond that needs a single call to turn up more than 200 distinct out-of-batch parents, which only `tg_messages_list` (`limit`) can do, its ceiling being 1000. The others cannot get there, though for three different reasons. `tg_messages_context` (`radius`) is bounded by the server page size, returning at most 100 messages however wide a window it is asked for. `tg_messages_get` (`ids`) accepts at most 100 `ids` per call, rejected here before the request goes out. `tg_messages_search` (`limit`) is capped at 100 results by Telegram itself — nothing in this server enforces it and the method page does not document it, but a search with `limit: 300` across 2831 matching messages returned exactly 100.
@@ -243,9 +267,10 @@ The server therefore checks the ID itself when `peer` is a private chat or a bas
 
 - `tg_messages_edit`, `tg_messages_react` and `tg_messages_get_reactions`, where the live check showed the need
 - `tg_messages_pin`, `tg_messages_get_read_by`, `replyTo` in the send tools and in `tg_drafts_set`, and `topicId` in `tg_topics_edit` and `tg_topics_delete`, where it is a precaution: whether Telegram would act on the other chat's message was not checked, except for pinning in a private chat
+- `tg_checklists_mark`, `tg_checklists_add_tasks` and `tg_checklists_edit`, which read the checklist in any chat and fail with "message not found" instead
 - `tg_messages_delete` and `tg_messages_forward`, described under [Scheduled Messages](#scheduled-messages)
 
-The check costs one extra request per call. A call with a channel or supergroup as `peer`, and a send or draft without `replyTo`, makes no extra request. An ID that names no message at all is passed on, and Telegram answers for it; only `tg_messages_delete` and `tg_messages_forward` leave such IDs out.
+The check costs one extra request per call. A call with a channel or supergroup as `peer`, and a send or draft without `replyTo`, makes no extra request. An ID that names no message at all is passed on, and Telegram answers for it; only `tg_messages_delete` and `tg_messages_forward` leave such IDs out. `tg_checklists_mark`, `tg_checklists_add_tasks` and `tg_checklists_edit` differ on both points: they make the extra request in every chat, and answer "message not found" themselves.
 
 `topicId` in `tg_messages_list`, `tg_messages_search` and an [events poll](events.md) costs nothing extra: the messages that come back are checked, and one message of another chat refuses the whole page.
 
@@ -253,7 +278,7 @@ In a private chat with a bot that has topics, the General topic has ID 1, a numb
 
 ## Scheduled Messages
 
-`tg_messages_send` with `scheduleDate` queues a message for later delivery instead of sending it, and `tg_messages_get_scheduled` lists what a chat has queued. The queue carries its own ID sequence, and that sequence overlaps with the published history: a chat can hold a scheduled message 22 and a published message 22 at the same time, so the number alone does not say which of the two a caller means.
+`tg_messages_send` with `scheduleDate` queues a message for later delivery instead of sending it, and `tg_messages_get_scheduled` lists what a chat has queued. The queue carries its own ID sequence, and that sequence overlaps with the published history: a chat can hold a scheduled message 22 and a published message 22 at the same time, so the number alone does not say which of the two a caller means. `tg_checklists_create` queues a checklist the same way, and the ID it then returns is one of the queue: `tg_checklists_mark`, `tg_checklists_add_tasks` and `tg_checklists_edit` read the published history, where that ID names another message or none.
 
 `tg_messages_delete` therefore takes `scheduled` (default `false`). With the flag, the IDs are read as queue entries and dropped from the queue; without it, they are read as history and the published messages are deleted. Passing a queued ID without the flag leaves the queue entry intact. In a channel or supergroup it deletes whatever is published under that number and reports the usual `Requested deletion of N message(s)`. In a private chat or basic group, where published IDs are account-wide, the call first reads the published messages behind the IDs: if any ID belongs to another chat, the whole call is refused and nothing is deleted; IDs that name no published message are skipped, and the published messages of the requested chat that remain are deleted. `tg_messages_forward` holds the chat it forwards from to the same rule: from a private chat or basic group, if any ID belongs to another chat the whole forward is refused and nothing is sent, IDs that name no published message are skipped, and the rest keep the order they were given in; a forward from a channel is not checked this way. `tg_messages_edit` reaches the published history only — a queued message is changed by deleting it and sending a replacement with `scheduleDate`.
 
@@ -269,11 +294,11 @@ The two paths differ in what they can honestly report back. Telegram's `updateDe
 
 **Changed in v2.1.0.** `tg_drafts_set` now requires `parseMode` too, under the same rules; before, it had no such parameter and stored its text as plain. Migration: pass `parseMode: "plain"` to keep storing plain text, with `allowRawMarkdown: true` if the text looks like markdown, or `parseMode: "commonmark"` to have the markup parsed.
 
-The text tools (`tg_messages_send`, `tg_messages_edit`, `tg_messages_send_file`, `tg_media_send_album`, `tg_drafts_set`) require `parseMode` on every call — `'plain'` or `'commonmark'`, no default. The input schema carries the enum, so a call without a mode (or with the retired `'markdown'` alias) is rejected before it reaches Telegram.
+The text tools (`tg_messages_send`, `tg_messages_edit`, `tg_messages_send_file`, `tg_media_send_album`, `tg_checklists_create`, `tg_checklists_add_tasks`, `tg_checklists_edit`, `tg_drafts_set`) require `parseMode` on every call — `'plain'` or `'commonmark'`, no default. The input schema carries the enum, so a call without a mode (or with the retired `'markdown'` alias) is rejected before it reaches Telegram.
 
 In plain mode, text or captions that look like markdown — code fences, `` `inline code` ``, `**bold**`, `[text](url)`, `<https://autolink>`, `__underline__`, `~~strike~~`, `||spoiler||`, `![🙂](tg://emoji?id=…)` — are rejected with "text looks like markdown; pass parseMode='commonmark' to format it, or set allowRawMarkdown=true to send the characters literally". Set `allowRawMarkdown: true` to intentionally send such characters unformatted; it applies to plain mode only and is rejected elsewhere rather than silently ignored. Doubled markers and links only count when they open a word, so ordinary code prose passes untouched — `if (a||b)`, `2**3**2` and `Foo[T](x)` are not markdown. Backticks around text, fences and `<autolink>` brackets trigger wherever they appear, since they mean nothing else. Backticks that enclose no [inline code](#inline-code), such as one on the left and two on the right in a message with fewer than two `||`, do not. A backslash before the opening backtick of inline code or before the `<` keeps them from triggering, as it keeps the parser from formatting them; a fence triggers either way. Single `*italic*`/`_italic_` and `>` quotes never trigger the lint.
 
-Every text tool except `tg_drafts_set` reports `entitiesParsed` — how many FORMATTING entities the sent message carries (bold, code, `[text](url)` links, …), present even when 0. Entities Telegram detects on its own — a bare URL, an `@mention`, a `#hashtag` — are excluded, so they cannot masquerade as parsed markdown in a plain send. The self-correction recipe: if a `commonmark` send returns `entitiesParsed: 0` despite formatting in the text, the markdown did not parse — fix the text and call `tg_messages_edit` with `parseMode: "commonmark"`. The exception is a text whose only formatting is custom emoji: Telegram drops one it does not accept without an error, so a 0 there says nothing about the markup — see [Custom Emoji](#custom-emoji).
+Every text tool except `tg_drafts_set` reports `entitiesParsed` — how many FORMATTING entities the text sent by the call carries (bold, code, `[text](url)` links, …), present even when 0. Entities Telegram detects on its own — a bare URL, an `@mention`, a `#hashtag` — are excluded, so they cannot masquerade as parsed markdown in a plain send. The self-correction recipe: if a `commonmark` send returns `entitiesParsed: 0` despite formatting in the text, the markdown did not parse — fix the text and call `tg_messages_edit` with `parseMode: "commonmark"`, or `tg_checklists_edit` for a checklist. The exception is a text whose only formatting is custom emoji: Telegram drops one it does not accept without an error, so a 0 there says nothing about the markup — see [Custom Emoji](#custom-emoji).
 
 `tg_drafts_set` reports no `entitiesParsed`: Telegram answers a saved draft with a yes or no, not with the stored draft, and a count made on this side would only repeat what was submitted. To check a draft, read it back with `tg_drafts_list`, which returns the `entities` Telegram holds for each one; that tool is not offered when `TELEGRAM_ALLOWED_PEERS` is set. A draft that is blank once any markup is removed, such as a `commonmark` `>` on its own, is refused before the request: a draft needs text; saving an empty one is how a draft is cleared.
 
@@ -287,7 +312,7 @@ In `commonmark` mode a custom emoji is written the way the Bot API's MarkdownV2 
 Deployed ![🤖](tg://emoji?id=5384247740446315685) and done
 ```
 
-The text goes out as `Deployed 🤖 and done` with a `custom_emoji` entity over the `🤖`, and reads back with the same id in `customEmojiId`, a decimal string because the id does not fit the numbers of a client that parses JSON numbers as `float64`. It works wherever text is parsed: `tg_messages_send`, `tg_messages_edit`, `tg_drafts_set` and the captions of `tg_messages_send_file` and `tg_media_send_album`.
+The text goes out as `Deployed 🤖 and done` with a `custom_emoji` entity over the `🤖`, and reads back with the same id in `customEmojiId`, a decimal string because the id does not fit the numbers of a client that parses JSON numbers as `float64`. It works wherever text is parsed: `tg_messages_send`, `tg_messages_edit`, `tg_drafts_set`, the captions of `tg_messages_send_file` and `tg_media_send_album`, and the title and the tasks in `tg_checklists_create`, `tg_checklists_add_tasks` and `tg_checklists_edit`.
 
 The id is the `id` that `tg_stickers_get_set` returns in `stickers` for each entry of a custom emoji pack, which is a sticker set and is read by its short name. `tg_stickers_search` with `type: "custom_emoji"` finds packs by keyword, and `tg_stickers_list_sets` with the same `type` lists the ones this account has installed or, with `source: "featured"`, the ones Telegram features; both return that short name as `name`. The text output shows the same number as `fileID`. The `emoji` next to each id is the one the pack's author assigned to it.
 

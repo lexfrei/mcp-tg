@@ -38,6 +38,8 @@ type MediaSendVoiceParams struct {
 	ReplyTo   *int    `json:"replyTo,omitempty"   jsonschema:"Message ID to reply to"`
 	Silent    *bool   `json:"silent,omitempty"    jsonschema:"Send without notification sound"`
 	SendAs    *string `json:"sendAs,omitempty"    jsonschema:"Post as this channel, from the send-as list. Omit for the chat default"`
+
+	ReplyToTask *int `json:"replyToTask,omitempty" jsonschema:"Checklist task ID to reply to in replyTo; an unknown one is silently dropped"`
 }
 
 // MediaSendVoiceResult is the output of the tg_media_send_voice tool.
@@ -102,7 +104,10 @@ func prepareVoiceSend(
 		return telegram.InputPeer{}, telegram.VoiceOpts{}, telegramErr("failed to resolve peer", err)
 	}
 
-	send, err := resolveSimpleSendOpts(ctx, client, peer, params.TopicID, params.ReplyTo, params.Silent, params.SendAs)
+	send, err := resolveSimpleSendOpts(ctx, client, peer, telegram.SendOpts{
+		TopicID: deref(params.TopicID), ReplyTo: deref(params.ReplyTo), ReplyToTask: deref(params.ReplyToTask),
+		Silent: deref(params.Silent),
+	}, params.SendAs)
 	if err != nil {
 		return telegram.InputPeer{}, telegram.VoiceOpts{}, err
 	}
@@ -110,15 +115,17 @@ func prepareVoiceSend(
 	return peer, telegram.VoiceOpts{VideoNote: deref(params.VideoNote), Duration: params.Duration, Send: send}, nil
 }
 
-// resolveSimpleSendOpts builds SendOpts for the media sends that take topic,
-// reply, silent and sendAs but no text.
+// resolveSimpleSendOpts checks the topic and the task opts name and resolves
+// sendAs into them.
 func resolveSimpleSendOpts(
-	ctx context.Context, client telegram.Client, peer telegram.InputPeer,
-	topicID, replyTo *int, silent *bool, sendAs *string,
+	ctx context.Context, client telegram.Client, peer telegram.InputPeer, opts telegram.SendOpts, sendAs *string,
 ) (telegram.SendOpts, error) {
-	opts := telegram.SendOpts{TopicID: deref(topicID), ReplyTo: deref(replyTo), Silent: deref(silent)}
+	err := validateReplyToTask(opts.ReplyTo, opts.ReplyToTask)
+	if err != nil {
+		return telegram.SendOpts{}, err
+	}
 
-	err := validateTopicID(ctx, client, peer, opts.TopicID)
+	err = validateTopicID(ctx, client, peer, opts.TopicID)
 	if err != nil {
 		return telegram.SendOpts{}, err
 	}
@@ -378,6 +385,8 @@ type InlineSendParams struct {
 	ReplyTo  *int    `json:"replyTo,omitempty" jsonschema:"Message ID to reply to"`
 	Silent   *bool   `json:"silent,omitempty"  jsonschema:"Send without notification sound"`
 	SendAs   *string `json:"sendAs,omitempty"  jsonschema:"Post as this channel, from the send-as list. Omit for the chat default"`
+
+	ReplyToTask *int `json:"replyToTask,omitempty" jsonschema:"Checklist task ID to reply to in replyTo; an unknown one is silently dropped"`
 }
 
 // InlineSendResult is the output of the tg_inline_send tool.
@@ -403,7 +412,10 @@ func NewInlineSendHandler(client telegram.Client) mcp.ToolHandlerFor[InlineSendP
 			return &mcp.CallToolResult{IsError: true}, InlineSendResult{}, telegramErr("failed to resolve peer", err)
 		}
 
-		opts, err := resolveSimpleSendOpts(ctx, client, peer, params.TopicID, params.ReplyTo, params.Silent, params.SendAs)
+		opts, err := resolveSimpleSendOpts(ctx, client, peer, telegram.SendOpts{
+			TopicID: deref(params.TopicID), ReplyTo: deref(params.ReplyTo), ReplyToTask: deref(params.ReplyToTask),
+			Silent: deref(params.Silent),
+		}, params.SendAs)
 		if err != nil {
 			return &mcp.CallToolResult{IsError: true}, InlineSendResult{}, err
 		}

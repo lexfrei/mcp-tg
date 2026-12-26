@@ -25,6 +25,8 @@ type MessagesSendContactParams struct {
 	ReplyTo   *int    `json:"replyTo,omitempty"  jsonschema:"Message ID to reply to"`
 	Silent    *bool   `json:"silent,omitempty"   jsonschema:"Send without notification sound"`
 	SendAs    *string `json:"sendAs,omitempty"   jsonschema:"Post as this channel, from the send-as list. Omit for the chat default"`
+
+	ReplyToTask *int `json:"replyToTask,omitempty" jsonschema:"Checklist task ID to reply to in replyTo; an unknown one is silently dropped"`
 }
 
 // MessagesSendContactResult is the output of the tg_messages_send_contact tool.
@@ -91,18 +93,10 @@ func resolveContactSend(
 		return telegram.InputPeer{}, telegram.SendOpts{}, telegramErr("failed to resolve peer", err)
 	}
 
-	opts := telegram.SendOpts{
-		TopicID: deref(params.TopicID),
-		ReplyTo: deref(params.ReplyTo),
-		Silent:  deref(params.Silent),
-	}
-
-	err = validateTopicID(ctx, client, peer, opts.TopicID)
-	if err != nil {
-		return telegram.InputPeer{}, telegram.SendOpts{}, err
-	}
-
-	opts.SendAs, err = resolveSendAs(ctx, client, deref(params.SendAs))
+	opts, err := resolveSimpleSendOpts(ctx, client, peer, telegram.SendOpts{
+		TopicID: deref(params.TopicID), ReplyTo: deref(params.ReplyTo), ReplyToTask: deref(params.ReplyToTask),
+		Silent: deref(params.Silent),
+	}, params.SendAs)
 	if err != nil {
 		return telegram.InputPeer{}, telegram.SendOpts{}, err
 	}

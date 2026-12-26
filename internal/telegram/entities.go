@@ -185,12 +185,23 @@ func extraEntityFromTG(ent tg.MessageEntityClass) (Entity, bool) {
 	}
 }
 
+// parsedEntityFromTG covers a date and the mention a request submits, which
+// Telegram answers with a MessageEntityMentionName.
 func parsedEntityFromTG(ent tg.MessageEntityClass) (Entity, bool) {
 	switch typed := ent.(type) {
 	case *tg.MessageEntityFormattedDate:
 		return Entity{
 			Type: EntityTypeDateTime, Offset: typed.Offset, Length: typed.Length,
 			UnixTime: typed.Date, DateTimeFormat: dateTimeFormat(typed),
+		}, true
+	case *tg.InputMessageEntityMentionName:
+		user, ok := typed.UserID.(*tg.InputUser)
+		if !ok {
+			return Entity{}, false
+		}
+
+		return Entity{
+			Type: EntityTypeMentionName, Offset: typed.Offset, Length: typed.Length, UserID: user.UserID,
 		}, true
 	default:
 		return Entity{}, false

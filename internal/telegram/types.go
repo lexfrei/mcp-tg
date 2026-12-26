@@ -468,17 +468,14 @@ type SearchGlobalPage struct {
 // ParseMode values understood by the Telegram wrapper.
 //
 // ParseModePlain is the explicit "no formatting" mode; the tool layer
-// requires callers to choose it or ParseModeCommonMark on every call.
+// requires callers to choose it or one of the others on every call.
 //
 // ParseModeMarkdown is a legacy alias for the same parser as
 // ParseModeCommonMark. The tool boundary no longer accepts it — the
 // wrapper keeps recognising it purely as internal defense in depth.
 //
-// ParseModeMarkdownV2 and ParseModeHTML are names the tool layer knows
-// (it rejects them with ErrParseModeNotImplemented, and the input
-// schema's enum turns them away earlier still) — the wrapper itself
-// implements neither: it formats only what IsCommonMarkParseMode
-// accepts and treats every other value as plain.
+// ParseModeMarkdownV2 and ParseModeHTML are the Bot API's own modes.
+// ParseText reads every mode, and takes a value it does not know for plain.
 const (
 	ParseModePlain      = "plain"
 	ParseModeMarkdown   = "markdown"

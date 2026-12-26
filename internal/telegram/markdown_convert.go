@@ -199,6 +199,7 @@ func convertEntity(ent rawEntity) tg.MessageEntityClass {
 	case EntityTypeBlockquote:
 		return &tg.MessageEntityBlockquote{
 			Offset: ent.start, Length: ent.length,
+			Collapsed: ent.extra == expandableQuote,
 		}
 	default:
 		return convertEntityWithExtra(ent)
@@ -221,6 +222,10 @@ func convertEntityWithExtra(ent rawEntity) tg.MessageEntityClass {
 		}
 	case EntityTypeCustomEmoji:
 		return customEmojiEntity(ent)
+	case kindMentionName:
+		return mentionEntity(ent)
+	case kindDate:
+		return dateEntity(ent)
 	default:
 		return nil
 	}

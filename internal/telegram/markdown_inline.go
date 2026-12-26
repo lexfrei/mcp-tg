@@ -892,6 +892,11 @@ var keycapEmoji = regexp.MustCompile(`^[0-9#*]\x{FE0F}?\x{20E3}$`)
 func maybeEmoji(alt string) bool {
 	sent, _ := removeEscapes(alt, nil)
 
+	return isEmoji(sent)
+}
+
+// isEmoji is maybeEmoji for a text without escapes.
+func isEmoji(sent string) bool {
 	return keycapEmoji.MatchString(sent) || !strings.ContainsFunc(sent, neverInEmoji)
 }
 

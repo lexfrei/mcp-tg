@@ -68,7 +68,7 @@ On a change of the chat photo, `tg_media_view`, `tg_media_download` and `tg_medi
 | `action` | What happened, one of the values below |
 | `users` | Whom it was done to: the members added or removed, the first members of a new group, other participants of a conference call, the receiver of a gift when Telegram names one, or who returned a refunded payment |
 | `inviter` | Owner of the invite link somebody joined by |
-| `title` | New chat or topic title, or the title of a gift or of the collectible a chat theme is based on |
+| `title` | New chat or topic title, or the title of a gift or of the collectible a chat theme is based on, or the name of the dApp behind a TON Connect request |
 | `chat` | The other side of a basic group's upgrade to a supergroup, or the chat that a giveaway prize or a gift code boosts |
 | `closed` / `hidden` | A topic was closed or hidden (`true`), or reopened or shown again (`false`); absent when the edit did not touch it |
 | `outgoing` | This account made the call; absent otherwise |
@@ -88,6 +88,10 @@ On a change of the chat photo, `tg_media_view`, `tg_media_download` and `tg_medi
 | `refunded` | The gift, or its upgrade to a collectible, was refunded; absent otherwise |
 | `amount` / `currency` | A price or payment as an integer in the smallest unit of the currency: `145` with `USD` is $1.45, and one unit of `XTR` is one Telegram Star |
 | `cryptoAmount` / `cryptoCurrency` | The same for a cryptocurrency, with the amount as a decimal string |
+| `cryptoRefund` / `cryptoFine` | What the buyer got back from an [offer on the blockchain](#offers-for-collectibles), and the fine for canceling it, as decimal strings in the smallest unit of `cryptoCurrency` |
+| `feeBasisPoints` | The fee the buyer of such an offer pays on top of the price, in basis points: `250` is 2.5% |
+| `buyer` | This account made such an offer; absent when it received the offer as the owner of the collectible |
+| `onRampProvider` | Name of the on-ramp provider, when a Gram transfer is a deposit made through one |
 | `recurring` | The payment belongs to a subscription; absent otherwise |
 | `count` | Giveaway winners, refunded messages or applied boosts |
 | `unclaimedCount` | Giveaway prizes nobody got |
@@ -95,8 +99,8 @@ On a change of the chat photo, `tg_media_view`, `tg_media_download` and `tg_medi
 | `directMessages` | The channel takes direct messages at this price; absent when it does not, and always absent in a supergroup |
 | `theme` | Emoji of the new chat theme |
 | `forBoth` | The wallpaper was set for both sides of the chat; absent otherwise |
-| `state` | What became of an offer to buy a collectible, see [Offers for collectibles](#offers-for-collectibles) |
-| `expiresAt` | Unix time at which such an offer expires and the buyer gets the money back |
+| `state` | What became of an offer to buy a collectible, see [Offers for collectibles](#offers-for-collectibles), or of a TON Connect request |
+| `expiresAt` | Unix time at which such an offer, or a TON Connect request, expires. The buyer is refunded then only if the owner has not answered the offer |
 | `scheduleDate` | Unix time an approved suggested post is scheduled for |
 | `balanceTooLow` | The suggested post was approved, but the user's balance does not cover its price; absent otherwise |
 | `payerInitiated` | The payer refunded the Stars a suggested post was paid with; absent when the post was deleted too early instead |
@@ -118,21 +122,31 @@ Gift origins: `auction`, `blockchain`, `craft`, `offer`, `prepaid_upgrade`, `res
 
 `amount` is a JSON integer and `cryptoAmount` a decimal string, because an amount of cryptocurrency in its smallest unit can be larger than many JSON parsers keep exact. For Telegram Stars `amount` is the integer Telegram sends, and a fraction sent next to it is left out. For the actions `gift` and `giveaway_prize`, both say what was paid for it, with one exception: for `ton` the gift is `cryptoAmount` itself, and `amount` is what it is worth in an ordinary currency. The price of a star gift includes an upgrade paid for together with it. For a gift won in an auction, whether `amount` equals the winning bid has not been checked against a live account.
 
-A field whose value is zero or empty is absent. So `message_price_changed` without `amount` means messages are free when `directMessages` is `true`; without that field too, either a supergroup made its messages free or a channel turned its direct messages off, and the action does not say which. Likewise `giveaway_ended` without `count` means there were no winners, and `theme_changed` with neither `theme` nor `title` means the chat went back to the default theme.
+A field whose value is zero or empty is absent, except `cryptoRefund` and `cryptoFine`. So `message_price_changed` without `amount` means messages are free when `directMessages` is `true`; without that field too, either a supergroup made its messages free or a channel turned its direct messages off, and the action does not say which. Likewise `giveaway_ended` without `count` means there were no winners, and `theme_changed` with neither `theme` nor `title` means the chat went back to the default theme.
 
 The value of a gift code is never returned, because it is what redeems the subscription. Neither are the order details, payload and transaction identifiers of a payment.
 
 When `giftFrom` is absent, Telegram did not name the giver in the gift itself. Who the sender of the message is then, for an anonymous gift or a gift to a channel, has not been checked against a live account.
 
-Three actions come with nothing but their name: `gram_transfer`, a transfer of Gram, `ton_connect_request`, a request to the wallet over TON Connect, and `no_paid_messages_token_used`. Telegram's API reference does not describe the fields of the first two, so open the message in a Telegram app for the rest; the third has no fields.
+`gram_transfer` is a transfer of Gram, with the amount in `cryptoAmount` and `TON` as `cryptoCurrency`. `ton_connect_request` is a request to the wallet over TON Connect: `title` is the name of the dApp, `state` is `accepted` or `declined`, and without `state` the request is not marked as answered. `no_paid_messages_token_used` has no fields, so it comes with nothing but its name.
+
+Telegram's API reference does not describe the fields of `gram_transfer`, `ton_connect_request` and `gift_onchain_offer`. What is said about them here follows the description in [TDLib](https://github.com/tdlib/td/blob/master/td/generate/scheme/td_api.tl), Telegram's own client library, and none of it has been checked against a live account. In particular, do not read the direction of a transfer from the sign of its amount: TDLib's description says an outgoing one is negative, while its code expects every amount from Telegram to be positive. Wallet addresses, the comment of a transfer, the topic of a request, and transaction, session and trace identifiers are never returned. The comment is among them because it is often a deposit memo, which identifies an account at an exchange.
 
 ### Offers for collectibles
 
 `gift_offer` is an offer to buy a collectible, with the offered price in `amount` or `cryptoAmount`. `gift_offer_declined` is the notice that such an offer came to nothing: the owner declined it, or let it expire, and `state` says which. The price is then refunded to the buyer.
 
-Offer states: `accepted`, `declined`, `expired`. A `gift_offer` without `state` is one Telegram does not mark as answered; compare `expiresAt` with the current time to see whether it can still be.
+Offer states: `accepted`, `declined`, `expired`, `settled`, `canceling`, `canceled`. The last three are only for an offer on the blockchain. A `gift_offer` without `state` is one Telegram does not mark as answered; compare `expiresAt` with the current time to see whether it can still be.
 
-`gift_onchain_offer` is an offer made on the blockchain. It names only the collectible, because Telegram's API reference does not describe the other fields: read the state, the amount and the deadline in a Telegram app.
+`gift_onchain_offer` is an offer made on the blockchain. Its price is in `cryptoAmount`, and the buyer pays the fee in `feeBasisPoints` on top of it. Its fields follow TDLib's description, [not Telegram's reference](#gifts-giveaways-and-payments). Without `state` it waits for the owner; otherwise:
+
+- `settled`: accepted and executed on the blockchain, and the collectible is on its way to the buyer.
+- `accepted`: the collectible has reached the buyer's wallet.
+- `declined` and `expired`: `cryptoRefund` is what the buyer got back.
+- `canceling`: it is being canceled and the buyer refunded.
+- `canceled`: `cryptoRefund` is what the buyer got back, and `cryptoFine` the fine for canceling.
+
+Where a state above names `cryptoRefund` or `cryptoFine`, its absence means the amount is unknown, and zero comes as `"0"`. In any other state neither is returned.
 
 ### Suggested posts
 

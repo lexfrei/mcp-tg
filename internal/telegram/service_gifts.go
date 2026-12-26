@@ -29,16 +29,21 @@ const (
 	GiftOriginUpgrade        = "upgrade"
 )
 
-// What became of an offer to buy a collectible, in ServiceAction.State.
+// What became of an offer to buy a collectible, in ServiceAction.State. The
+// last three are only for an offer made on the blockchain. A TON Connect
+// request is accepted or declined.
 const (
-	OfferAccepted = "accepted"
-	OfferDeclined = "declined"
-	OfferExpired  = "expired"
+	OfferAccepted  = "accepted"
+	OfferDeclined  = "declined"
+	OfferExpired   = "expired"
+	OfferSettled   = "settled"
+	OfferCanceling = "canceling"
+	OfferCanceled  = "canceled"
 )
 
 // ServiceOfferStates returns every value ServiceAction.State can carry.
 func ServiceOfferStates() []string {
-	return []string{OfferAccepted, OfferDeclined, OfferExpired}
+	return []string{OfferAccepted, OfferDeclined, OfferExpired, OfferSettled, OfferCanceling, OfferCanceled}
 }
 
 // ServiceGiftKinds returns every value ServiceAction.Gift can carry.
@@ -214,13 +219,56 @@ func offerAction(action tg.MessageActionClass) *ServiceAction {
 			offer.State = OfferExpired
 		}
 	case *tg.MessageActionStarGiftOnchainOffer:
-		// Telegram's API reference describes no field of this one, so the amount,
-		// whose unit is not in the message, and the state flags are left out.
-		offer = &ServiceAction{Action: ServiceGiftOnchainOffer}
-		offer.setGift(typed.Gift)
+		offer = onchainOfferAction(typed)
 	}
 
 	return offer
+}
+
+// onchainOfferAction reads the fields the way TDLib's td_api.tl describes them,
+// since Telegram's API reference describes none.
+func onchainOfferAction(raw *tg.MessageActionStarGiftOnchainOffer) *ServiceAction {
+	offer := &ServiceAction{
+		Action: ServiceGiftOnchainOffer, State: onchainOfferState(raw), ExpiresAt: raw.ExpiresAt,
+		Buyer: raw.Buyer, FeeBasisPoints: raw.FeeBps,
+	}
+	offer.setGift(raw.Gift)
+	offer.setCrypto(raw.Amount, currencyTon)
+
+	// TDLib gives a refund only for an offer that came to nothing, and a fine
+	// only for a canceled one.
+	switch offer.State {
+	case OfferDeclined, OfferExpired, OfferCanceled:
+		if refund, known := raw.GetBuyerRefund(); known {
+			offer.CryptoRefund, offer.CryptoCurrency = strconv.FormatInt(refund, 10), currencyTon
+		}
+	}
+
+	if fine, known := raw.GetFine(); known && offer.State == OfferCanceled {
+		offer.CryptoFine, offer.CryptoCurrency = strconv.FormatInt(fine, 10), currencyTon
+	}
+
+	return offer
+}
+
+// onchainOfferState picks one state when several flags are set, in TDLib's order.
+func onchainOfferState(raw *tg.MessageActionStarGiftOnchainOffer) string {
+	switch {
+	case raw.Accepted:
+		return OfferAccepted
+	case raw.Declined:
+		return OfferDeclined
+	case raw.Cancelled:
+		return OfferCanceled
+	case raw.Expired:
+		return OfferExpired
+	case raw.Settled:
+		return OfferSettled
+	case raw.Cancelling:
+		return OfferCanceling
+	default:
+		return ""
+	}
 }
 
 func suggestedPostAction(action tg.MessageActionClass) *ServiceAction {
@@ -329,14 +377,26 @@ func boostAction(action tg.MessageActionClass) *ServiceAction {
 	return nil
 }
 
-// walletAction gives names only: Telegram's API reference describes no field
-// of the first two, and the third has none.
+// walletAction reads the first two the way TDLib's td_api.tl describes them,
+// since Telegram's API reference describes none of their fields.
 func walletAction(action tg.MessageActionClass) *ServiceAction {
-	switch action.(type) {
+	switch typed := action.(type) {
 	case *tg.MessageActionGramTransfer:
-		return &ServiceAction{Action: ServiceGramTransfer}
+		transfer := &ServiceAction{Action: ServiceGramTransfer, OnRampProvider: typed.OnrampProviderName}
+		transfer.setCrypto(typed.Amount, currencyTon)
+
+		return transfer
 	case *tg.MessageActionWalletTonConnectRequest:
-		return &ServiceAction{Action: ServiceTonConnectRequest}
+		request := &ServiceAction{Action: ServiceTonConnectRequest, Title: typed.DappName, ExpiresAt: typed.Expires}
+
+		switch {
+		case typed.Accepted:
+			request.State = OfferAccepted
+		case typed.Declined:
+			request.State = OfferDeclined
+		}
+
+		return request
 	case *tg.MessageActionNoPaidMessagesTokenUsed:
 		return &ServiceAction{Action: ServiceNoPaidMessagesToken}
 	default:

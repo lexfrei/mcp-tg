@@ -108,7 +108,7 @@ type ServiceAction struct {
 	Action   string    `json:"action"`
 	Users    []PeerRef `json:"users,omitempty"`    // whom it was done to, who else is in the call, or who refunded
 	Inviter  *PeerRef  `json:"inviter,omitempty"`  // owner of the invite link used
-	Title    string    `json:"title,omitempty"`    // of the chat, topic or gift
+	Title    string    `json:"title,omitempty"`    // of the chat, topic or gift, or the dApp's name
 	Chat     *PeerRef  `json:"chat,omitempty"`     // other side of a basic group's upgrade, or the chat a prize or gift code boosts
 	Closed   *bool     `json:"closed,omitempty"`   // topic edits: nil = not changed
 	Hidden   *bool     `json:"hidden,omitempty"`   // topic edits: nil = not changed
@@ -137,6 +137,14 @@ type ServiceAction struct {
 	// JSON number keeps exact in many clients.
 	CryptoAmount   string `json:"cryptoAmount,omitempty"`
 	CryptoCurrency string `json:"cryptoCurrency,omitempty"`
+	// CryptoRefund, for a declined, expired or canceled offer, and CryptoFine,
+	// for a canceled one, are in the unit of CryptoAmount. For those states empty
+	// means unknown, and "0" that there was none.
+	CryptoRefund   string `json:"cryptoRefund,omitempty"`
+	CryptoFine     string `json:"cryptoFine,omitempty"`
+	FeeBasisPoints int    `json:"feeBasisPoints,omitempty"` // paid by the buyer on top of the price; 1 is 0.01%
+	Buyer          bool   `json:"buyer,omitempty"`          // this account made the offer on the blockchain
+	OnRampProvider string `json:"onRampProvider,omitempty"` // set only for an on-ramp deposit
 	Recurring      bool   `json:"recurring,omitempty"`
 	Count          int    `json:"count,omitempty"` // giveaway winners, refunded messages or boosts
 	UnclaimedCount int    `json:"unclaimedCount,omitempty"`
@@ -144,7 +152,7 @@ type ServiceAction struct {
 	DirectMessages bool   `json:"directMessages,omitempty"`
 	Theme          string `json:"theme,omitempty"`
 	ForBoth        bool   `json:"forBoth,omitempty"`
-	State          string `json:"state,omitempty"`     // one of ServiceOfferStates; empty for an offer marked neither accepted nor declined
+	State          string `json:"state,omitempty"`     // one of ServiceOfferStates; empty when Telegram marks none
 	ExpiresAt      int    `json:"expiresAt,omitempty"` // Unix time
 	// ScheduleDate is the Unix time an approved suggested post is scheduled for.
 	ScheduleDate   int  `json:"scheduleDate,omitempty"`

@@ -211,12 +211,93 @@ func TestConvertServiceMessage_CollectibleOffers(t *testing.T) {
 			action: &tg.MessageActionStarGiftPurchaseOfferDeclined{Gift: collectible(), Price: ton, Expired: true},
 			want:   withCrypto(offer(ServiceGiftOfferDeclined, OfferExpired), "9007199254740993"),
 		},
-		"on the blockchain names the gift only": {
-			action: &tg.MessageActionStarGiftOnchainOffer{
-				Gift: collectible(), Accepted: true, Buyer: true, OfferID: 1, Amount: 2, FeeBps: 3, ExpiresAt: 4,
-				OfferAddress: "address", BuyerRefund: 5, Fine: 6,
-			},
-			want: offer(ServiceGiftOnchainOffer, ""),
+	})
+}
+
+func TestConvertServiceMessage_OnchainOffers(t *testing.T) {
+	want := func(state string) ServiceAction {
+		return ServiceAction{
+			Action: ServiceGiftOnchainOffer, Gift: GiftCollectible, Title: "Plush Pepe", Number: 12, State: state,
+			CryptoAmount: "9007199254740993", CryptoCurrency: "TON", FeeBasisPoints: 250, ExpiresAt: 1700000000,
+		}
+	}
+	raw := func(change func(*tg.MessageActionStarGiftOnchainOffer)) *tg.MessageActionStarGiftOnchainOffer {
+		offer := &tg.MessageActionStarGiftOnchainOffer{
+			Gift: collectible(), OfferID: 1, Amount: 9007199254740993, FeeBps: 250, ExpiresAt: 1700000000,
+			OfferAddress: "address",
+		}
+		change(offer)
+
+		return offer
+	}
+
+	bought := want("")
+	bought.Buyer = true
+
+	declined := want(OfferDeclined)
+	declined.CryptoRefund = "9007199254740995"
+
+	canceled := want(OfferCanceled)
+	canceled.CryptoRefund, canceled.CryptoFine = "0", "7"
+
+	freeRefund := want(OfferExpired)
+	freeRefund.CryptoAmount, freeRefund.CryptoRefund = "", "5"
+
+	checkServiceCases(t, map[string]serviceCase{
+		"made by this account": {
+			action: raw(func(offer *tg.MessageActionStarGiftOnchainOffer) { offer.Buyer = true }), want: bought,
+		},
+		"settled": {
+			action: raw(func(offer *tg.MessageActionStarGiftOnchainOffer) { offer.Settled = true }), want: want(OfferSettled),
+		},
+		"accepted after it settled": {
+			action: raw(func(offer *tg.MessageActionStarGiftOnchainOffer) { offer.Settled, offer.Accepted = true, true }),
+			want:   want(OfferAccepted),
+		},
+		"declined": {
+			action: raw(func(offer *tg.MessageActionStarGiftOnchainOffer) {
+				offer.Declined = true
+				offer.SetBuyerRefund(9007199254740995)
+			}),
+			want: declined,
+		},
+		"canceling": {
+			action: raw(func(offer *tg.MessageActionStarGiftOnchainOffer) { offer.Cancelling = true }),
+			want:   want(OfferCanceling),
+		},
+		"canceled with a known refund of nothing": {
+			action: raw(func(offer *tg.MessageActionStarGiftOnchainOffer) {
+				offer.Cancelled, offer.Cancelling = true, true
+				offer.SetBuyerRefund(0)
+				offer.SetFine(7)
+			}),
+			want: canceled,
+		},
+		"expired with an unknown refund": {
+			action: raw(func(offer *tg.MessageActionStarGiftOnchainOffer) { offer.Expired = true }), want: want(OfferExpired),
+		},
+		"a settled offer has no refund or fine": {
+			action: raw(func(offer *tg.MessageActionStarGiftOnchainOffer) {
+				offer.Settled = true
+				offer.SetBuyerRefund(5)
+				offer.SetFine(7)
+			}),
+			want: want(OfferSettled),
+		},
+		"a declined offer has no fine": {
+			action: raw(func(offer *tg.MessageActionStarGiftOnchainOffer) {
+				offer.Declined = true
+				offer.SetBuyerRefund(9007199254740995)
+				offer.SetFine(7)
+			}),
+			want: declined,
+		},
+		"a refund keeps its currency without an amount": {
+			action: raw(func(offer *tg.MessageActionStarGiftOnchainOffer) {
+				offer.Expired, offer.Amount = true, 0
+				offer.SetBuyerRefund(5)
+			}),
+			want: freeRefund,
 		},
 	})
 }
@@ -271,15 +352,24 @@ func TestConvertServiceMessage_BoostsAndWallet(t *testing.T) {
 		},
 		"transfer": {
 			action: &tg.MessageActionGramTransfer{
-				Amount: 1, PeerAddress: "address", TransactionID: "tx", Comment: "for lunch", OnrampProviderName: "provider",
+				Amount: 9007199254740993, PeerAddress: "address", TransactionID: "tx", Comment: "for lunch",
+				OnrampProviderName: "provider",
 			},
-			want: ServiceAction{Action: ServiceGramTransfer},
+			want: withCrypto(ServiceAction{Action: ServiceGramTransfer, OnRampProvider: "provider"}, "9007199254740993"),
 		},
 		"wallet connection request": {
 			action: &tg.MessageActionWalletTonConnectRequest{
 				Accepted: true, SessionID: 1, Expires: 2, Topic: "topic", TraceID: "trace", DappName: "app",
 			},
-			want: ServiceAction{Action: ServiceTonConnectRequest},
+			want: ServiceAction{Action: ServiceTonConnectRequest, State: OfferAccepted, ExpiresAt: 2, Title: "app"},
+		},
+		"declined connection request": {
+			action: &tg.MessageActionWalletTonConnectRequest{Declined: true},
+			want:   ServiceAction{Action: ServiceTonConnectRequest, State: OfferDeclined},
+		},
+		"unanswered connection request": {
+			action: &tg.MessageActionWalletTonConnectRequest{Expires: 2},
+			want:   ServiceAction{Action: ServiceTonConnectRequest, ExpiresAt: 2},
 		},
 		"token": {
 			action: &tg.MessageActionNoPaidMessagesTokenUsed{},
@@ -454,7 +544,7 @@ func leaks(text, marker string) bool {
 func TestConvertServiceMessage_SurfacesNoOtherSourceText(t *testing.T) {
 	public := []string{
 		".Currency", ".CryptoCurrency", ".Message.Text", ".Theme.Emoticon", ".Gift.Title", ".Theme.Gift.Title",
-		".RejectComment",
+		".RejectComment", ".OnrampProviderName", ".DappName",
 	}
 	secrets := map[string]bool{
 		".Slug": false, ".Payload": false, ".Info.Phone": false, ".Charge.ID": false, ".Charge.ProviderChargeID": false,

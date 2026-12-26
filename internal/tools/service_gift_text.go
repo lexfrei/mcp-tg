@@ -27,7 +27,7 @@ func giftFamily(action string) bool {
 		telegram.ServiceGiftOffer, telegram.ServiceGiftOfferDeclined, telegram.ServiceGiftOnchainOffer,
 		telegram.ServiceSuggestedPostApproved, telegram.ServiceSuggestedPostRejected,
 		telegram.ServiceSuggestedPostPaid, telegram.ServiceSuggestedPostRefunded,
-		telegram.ServiceBoostsApplied:
+		telegram.ServiceBoostsApplied, telegram.ServiceGramTransfer, telegram.ServiceTonConnectRequest:
 		return true
 	default:
 		return false
@@ -42,7 +42,7 @@ func giftFamilyText(phrase string, action *telegram.ServiceAction) string {
 	}
 
 	if action.Title != "" {
-		words = append(words, `"`+singleLine(action.Title)+`"`)
+		words = append(words, giftTitle(action))
 	}
 
 	if action.Number != 0 {
@@ -67,6 +67,7 @@ func giftFamilyText(phrase string, action *telegram.ServiceAction) string {
 	details := append(giftDetails(action), priceDetails(action)...)
 	details = append(details, settingDetails(action)...)
 	details = append(details, offerDetails(action)...)
+	details = append(details, blockchainDetails(action)...)
 	details = append(details, suggestedPostDetails(action)...)
 
 	// The words of a person come last, so they cannot pass for a detail after them.
@@ -79,6 +80,15 @@ func giftFamilyText(phrase string, action *telegram.ServiceAction) string {
 	}
 
 	return text
+}
+
+func giftTitle(action *telegram.ServiceAction) string {
+	title := `"` + singleLine(action.Title) + `"`
+	if action.Action == telegram.ServiceTonConnectRequest {
+		return "from " + title
+	}
+
+	return title
 }
 
 func giftDetails(action *telegram.ServiceAction) []string {
@@ -120,11 +130,13 @@ func priceDetails(action *telegram.ServiceAction) []string {
 
 	prefix := ""
 
-	switch {
-	case action.Action == telegram.ServiceGiftOffer || action.Action == telegram.ServiceGiftOfferDeclined:
+	switch action.Action {
+	case telegram.ServiceGiftOffer, telegram.ServiceGiftOfferDeclined, telegram.ServiceGiftOnchainOffer:
 		prefix = "offered "
-	case action.Gift != "":
-		prefix = "paid "
+	default:
+		if action.Gift != "" {
+			prefix = "paid "
+		}
 	}
 
 	if action.CryptoAmount != "" {
@@ -182,11 +194,37 @@ func settingDetails(action *telegram.ServiceAction) []string {
 func offerDetails(action *telegram.ServiceAction) []string {
 	var details []string
 
+	if action.FeeBasisPoints != 0 {
+		details = append(details, fmt.Sprintf("plus a fee of %d basis points", action.FeeBasisPoints))
+	}
+
 	switch {
 	case action.State != "":
 		details = append(details, action.State)
 	case action.ExpiresAt != 0:
 		details = append(details, "expires "+formatTimestamp(action.ExpiresAt))
+	}
+
+	return details
+}
+
+func blockchainDetails(action *telegram.ServiceAction) []string {
+	var details []string
+
+	if action.Buyer {
+		details = append(details, "made by this account")
+	}
+
+	if action.CryptoRefund != "" {
+		details = append(details, "refund "+smallestUnits(action.CryptoRefund, action.CryptoCurrency))
+	}
+
+	if action.CryptoFine != "" {
+		details = append(details, "fine "+smallestUnits(action.CryptoFine, action.CryptoCurrency))
+	}
+
+	if action.OnRampProvider != "" {
+		details = append(details, `on-ramp deposit through "`+singleLine(action.OnRampProvider)+`"`)
 	}
 
 	return details

@@ -66,6 +66,13 @@ func TestServiceText_CollectibleOffers(t *testing.T) {
 		"offer to buy on the blockchain: collectible #3": {
 			Action: telegram.ServiceGiftOnchainOffer, Gift: telegram.GiftCollectible, Number: 3,
 		},
+		"offer to buy on the blockchain: collectible #3 (offered 5 in the smallest unit of TON, " +
+			"plus a fee of 250 basis points, canceled, made by this account, " +
+			"refund 0 in the smallest unit of TON, fine 7 in the smallest unit of TON)": {
+			Action: telegram.ServiceGiftOnchainOffer, Gift: telegram.GiftCollectible, Number: 3, Buyer: true,
+			CryptoAmount: "5", CryptoCurrency: "TON", FeeBasisPoints: 250, State: telegram.OfferCanceled,
+			CryptoRefund: "0", CryptoFine: "7", ExpiresAt: 1000,
+		},
 	} {
 		if got := serviceText(&action); got != want {
 			t.Errorf("serviceText = %q, want %q", got, want)
@@ -100,9 +107,18 @@ func TestServiceText_SuggestedPosts(t *testing.T) {
 
 func TestServiceText_BoostsAndWallet(t *testing.T) {
 	for want, action := range map[string]telegram.ServiceAction{
-		"boosts applied (4 boosts)":         {Action: telegram.ServiceBoostsApplied, Count: 4},
-		"Gram transfer":                     {Action: telegram.ServiceGramTransfer},
+		"boosts applied (4 boosts)": {Action: telegram.ServiceBoostsApplied, Count: 4},
+		"Gram transfer":             {Action: telegram.ServiceGramTransfer},
+		`Gram transfer (5 in the smallest unit of TON, on-ramp deposit through "Ramp")`: {
+			Action: telegram.ServiceGramTransfer, CryptoAmount: "5", CryptoCurrency: "TON", OnRampProvider: "Ramp",
+		},
 		"TON Connect request to the wallet": {Action: telegram.ServiceTonConnectRequest},
+		`TON Connect request to the wallet from "Shop" (accepted)`: {
+			Action: telegram.ServiceTonConnectRequest, Title: "Shop", State: telegram.OfferAccepted, ExpiresAt: 1000,
+		},
+		`TON Connect request to the wallet from "Shop" (expires 1970-01-01T00:16:40Z)`: {
+			Action: telegram.ServiceTonConnectRequest, Title: "Shop", ExpiresAt: 1000,
+		},
 		"a no-paid-messages token was used": {Action: telegram.ServiceNoPaidMessagesToken},
 	} {
 		if got := serviceText(&action); got != want {
@@ -167,6 +183,8 @@ func TestFormatMessage_GiftTextCannotForgeALine(t *testing.T) {
 			"currency": {Action: telegram.ServicePaymentSent, Amount: 1, Currency: forged},
 			"crypto":   {Action: telegram.ServiceGift, Gift: telegram.GiftTon, CryptoAmount: "1", CryptoCurrency: forged},
 			"theme":    {Action: telegram.ServiceThemeChanged, Theme: forged},
+			"dApp":     {Action: telegram.ServiceTonConnectRequest, Title: forged},
+			"provider": {Action: telegram.ServiceGramTransfer, OnRampProvider: forged},
 		} {
 			msg := serviceMsg(3, action)
 			out := FormatMessageList([]telegram.Message{msg})

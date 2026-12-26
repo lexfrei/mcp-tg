@@ -1,6 +1,9 @@
 package telegram
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestLooksLikeMarkdown_Positives(t *testing.T) {
 	cases := map[string]string{
@@ -47,6 +50,20 @@ func TestLooksLikeMarkdown_Positives(t *testing.T) {
 		"two backticks behind an escaped one":     "\\```a`` b",
 		"two backticks":                           "``a ` b``",
 		"two backticks over a line break":         "``a\nb``",
+		"brackets, then a remark":                 `see [a](b "c" d)`,
+		"link with brackets in its text":          "see [a [1]](https://example.com)",
+		"link in italics":                         "*[a](https://example.com)*",
+		"custom emoji and a space behind the id":  "![🙂](tg://emoji?id=5 x)",
+		"custom emoji for a letter":               "![x](tg://emoji?id=5)",
+		"custom emoji without the mark":           "a[🙂](tg://emoji?id=5)",
+		"custom emoji in a link":                  "a[![🙂](tg://emoji?id=5)](https://example.com)",
+		"custom emoji in a link beside a spoiler": "|| x || _[![🙂](tg://emoji?id=5)_](https://example.com)",
+		"autolink with another scheme":            "<ftp://example.com>",
+		"lambda in C++":                           "auto f = [&](int a) {};",
+		"indented log without a blank line":       "log:\n    **a**",
+		"italic in bold":                          "**a *b* c**",
+		"bold over a line break":                  "**a\nb**",
+		"behind the source limit of commonmark":   "**a** " + strings.Repeat("a", MaxMarkdownSource),
 	}
 
 	for name, text := range cases {
@@ -95,18 +112,30 @@ func TestLooksLikeMarkdown_Negatives(t *testing.T) {
 		"nested bullets":     "- one\n  * two\n  * three",
 		"quoted bullets":     "> * one\n> * two",
 
-		"escaped autolink":                      `\<https://x_y>`,
-		"autolink behind three backslashes":     `\\\<https://x_y>`,
-		"escaped backticks":                     "\\`a\\`",
-		"opening backtick escaped":              "\\`a`",
-		"emoji target with an open bracket":     "![](<tg://emoji?id=5)",
-		"brackets, then a remark":               `see [a](b "c" d)`,
-		"brackets, then a line break":           "see [a](\nb)",
-		"one backtick against two":              "use `a`` here",
-		"two backticks against one":             "use ``a` here",
-		"closing backtick escaped":              "`a\\`",
-		"two backticks, line break and spoiler": "``a\nb`` ||x ||",
-		"escaped backticks behind a line break": "a\n\\`b\\`",
+		"escaped autolink":                       `\<https://x_y>`,
+		"autolink behind three backslashes":      `\\\<https://x_y>`,
+		"escaped backticks":                      "\\`a\\`",
+		"opening backtick escaped":               "\\`a`",
+		"emoji target with an open bracket":      "![](<tg://emoji?id=5)",
+		"brackets, then a line break":            "see [a](\nb)",
+		"one backtick against two":               "use `a`` here",
+		"two backticks against one":              "use ``a` here",
+		"closing backtick escaped":               "`a\\`",
+		"two backticks, line break and spoiler":  "``a\nb`` ||x ||",
+		"escaped backticks behind a line break":  "a\n\\`b\\`",
+		"emoji target in a link without text":    "[](![](<tg://emoji?id=5 >)",
+		"emoji link in a link without text":      "[](x ![a](<tg://emoji?id=5 >)",
+		"autolink that holds an angle bracket":   "<https://example.com/<b>",
+		"markers in an indented log":             "log:\n\n    **a** and `b`",
+		"linked image":                           "[![a](https://example.com/a.png)](https://example.com)",
+		"image with an emoji address in a query": "![a](https://example.com/?u=tg://emoji?id=5)",
+		"link mid-word with one in a query":      "x[a](https://example.com/?u=tg://emoji?id=5)",
+		"code in a link text mid-word":           "([`a`](https://example.com))",
+		"autolink in a link text mid-word":       "x[<https://example.com>](https://example.org)",
+		"escapes alone":                          `C:\*.go and \\host`,
+		"target over a line break":               "see [a](b\nc)",
+		"custom emoji in a target mid-word":      "x[a](https://example.com/![🙂](tg://emoji?id=5))",
+		"bold behind the source limit":           strings.Repeat("a", MaxMarkdownSource) + " **a**",
 	}
 
 	for name, text := range cases {

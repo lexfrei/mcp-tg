@@ -491,7 +491,7 @@ type stripRange struct {
 // strips the prefixes, merges consecutive quoted lines into one entity per
 // run (per CommonMark §5.1: a bare ">" continues the same blockquote), and
 // shifts prior entities to account for the removed UTF-16 units. A ">" that
-// begins inline code or a link text is part of it, not a prefix.
+// an entity begins with stood behind its marker and is not a prefix.
 func extractBlockquotes(
 	text string, existing []rawEntity,
 ) (string, []rawEntity) {
@@ -501,7 +501,7 @@ func extractBlockquotes(
 	verbatim := make(map[int]bool)
 
 	for _, ent := range existing {
-		if ent.length > 0 && (ent.kind == EntityTypeCode || ent.kind == EntityTypeTextURL) {
+		if ent.length > 0 {
 			verbatim[ent.start] = true
 		}
 	}

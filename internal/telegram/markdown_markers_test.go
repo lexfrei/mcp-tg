@@ -256,6 +256,18 @@ func TestParseMarkdown_AQuoteMarkerInsideCodeOrALinkTextIsNoQuote(t *testing.T) 
 	})
 }
 
+// Quotes are looked for once the markers are gone, so a ">" behind one would
+// otherwise come to stand at the start of the line.
+func TestParseMarkdown_AMarkerBeforeAQuoteSignKeepsIt(t *testing.T) {
+	checkMarkerCases(t, []markerCase{
+		{"bold", "**> a** b", "> a b", []string{"bold[> a]"}},
+		{"italic", "x\n_> a_", "x\n> a", []string{"italic[> a]"}},
+		{"spoiler", "||> a||", "> a", []string{"spoiler[> a]"}},
+		{"bold in a quote", "> **a**", "a", []string{"bold[a]", "quote[a]"}},
+		{"bold over a quote", "**x\n> a**", "x\na", []string{"bold[x\na]", "quote[a]"}},
+	})
+}
+
 // The link reaches past the closing marker as long as the code block counts as
 // part of its target. The text between the markers holds a shorter one.
 func TestParseMarkdown_AMarkerMayCloseInsideATargetWithACodeBlock(t *testing.T) {

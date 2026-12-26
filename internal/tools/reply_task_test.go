@@ -44,6 +44,13 @@ func TestReplyToTask(t *testing.T) {
 
 			return err
 		},
+		"checklist": func(client telegram.Client, replyTo, task *int) error {
+			_, _, err := NewChecklistsCreateHandler(client)(context.Background(), nil, ChecklistsCreateParams{
+				Peer: "@team", Title: "t", Tasks: []string{"a"}, ParseMode: telegram.ParseModePlain, ReplyTo: replyTo, ReplyToTask: task,
+			})
+
+			return err
+		},
 		"inline result": func(client telegram.Client, replyTo, task *int) error {
 			_, _, err := NewInlineSendHandler(client)(context.Background(), nil, InlineSendParams{
 				Peer: "@team", QueryID: "1", ResultID: "r", ReplyTo: replyTo, ReplyToTask: task,

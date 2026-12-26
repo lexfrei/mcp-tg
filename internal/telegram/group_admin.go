@@ -1,6 +1,7 @@
 package telegram
 
 import (
+	"cmp"
 	"context"
 	"strconv"
 	"strings"
@@ -76,7 +77,7 @@ type AdminLogEvent struct {
 	Date   int    `json:"date"`
 	UserID int64  `json:"userId"`
 	Action string `json:"action"`
-	Detail string `json:"detail,omitempty"`
+	Detail string `json:"detail,omitempty" jsonschema:"What changed; for a message, its text, or its type such as photo when it has no text"`
 }
 
 // AdminLogOpts filters an admin log read.
@@ -498,10 +499,14 @@ func adminLogDetail(action tg.ChannelAdminLogEventActionClass) string {
 	}
 }
 
+// logMessageText is the message's text, or its type label when it has none.
 func logMessageText(msg tg.MessageClass) string {
-	if typed, ok := msg.(*tg.Message); ok {
-		return typed.Message
+	switch typed := msg.(type) {
+	case *tg.Message:
+		return cmp.Or(typed.Message, MessageType(typed))
+	case *tg.MessageService:
+		return MessageTypeService
+	default:
+		return ""
 	}
-
-	return ""
 }

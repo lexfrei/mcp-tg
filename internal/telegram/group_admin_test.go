@@ -76,6 +76,34 @@ func TestAdminLogActionName(t *testing.T) {
 	}
 }
 
+func TestAdminLogDetail_NamesTheTypeOfAMessageWithoutText(t *testing.T) {
+	photo := &tg.Message{Media: &tg.MessageMediaPhoto{}}
+	captioned := &tg.Message{Message: "Sunset", Media: &tg.MessageMediaPhoto{}}
+	poll := &tg.Message{Media: &tg.MessageMediaPoll{}}
+	checklist := &tg.Message{Media: &tg.MessageMediaToDo{}}
+
+	for name, tc := range map[string]struct {
+		action tg.ChannelAdminLogEventActionClass
+		want   string
+	}{
+		"deleted poll":      {&tg.ChannelAdminLogEventActionDeleteMessage{Message: poll}, "poll"},
+		"deleted checklist": {&tg.ChannelAdminLogEventActionDeleteMessage{Message: checklist}, "checklist"},
+		"deleted service message": {
+			&tg.ChannelAdminLogEventActionDeleteMessage{Message: &tg.MessageService{}}, "service",
+		},
+		"deleted photo with a caption": {&tg.ChannelAdminLogEventActionDeleteMessage{Message: captioned}, "Sunset"},
+		"caption added": {
+			&tg.ChannelAdminLogEventActionEditMessage{PrevMessage: photo, NewMessage: captioned}, "photo → Sunset",
+		},
+		"pinned photo": {&tg.ChannelAdminLogEventActionUpdatePinned{Message: photo}, "photo"},
+		"no message":   {&tg.ChannelAdminLogEventActionUpdatePinned{Message: &tg.MessageEmpty{}}, ""},
+	} {
+		if got := adminLogDetail(tc.action); got != tc.want {
+			t.Errorf("%s: detail = %q, want %q", name, got, tc.want)
+		}
+	}
+}
+
 // Bans, forum mode, the admin log and usernames exist only on channels; a
 // basic group must fail before a round trip with the reason, and upgrading
 // anything but a basic group likewise.

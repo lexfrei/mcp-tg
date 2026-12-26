@@ -766,6 +766,7 @@ func convertMessages(
 		switch typed := m.(type) {
 		case *tg.Message:
 			converted = ConvertMessage(typed)
+			fillChecklistRefs(converted.Checklist, users, chats)
 		case *tg.MessageService:
 			converted = convertServiceMessage(typed)
 			fillServiceRefs(converted.Service, users, chats)
@@ -1071,6 +1072,7 @@ func enrichUpdateMessage(raw *tg.Message, users, chats map[int64]peerRef) Messag
 	fillSenderRef(&converted, users, chats, InputPeer{})
 	fillForwardRefs(&converted, users, chats)
 	fillReplyToRef(&converted, users, chats)
+	fillChecklistRefs(converted.Checklist, users, chats)
 
 	return converted
 }

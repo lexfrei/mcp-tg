@@ -81,16 +81,19 @@ type MessageItem struct {
 	ReplyToMessage *ReplyToMessage       `json:"replyToMessage,omitempty"`
 	Forward        *telegram.ForwardInfo `json:"forward,omitempty"`
 
-	Service *telegram.ServiceAction `json:"service,omitempty"`
+	Checklist *telegram.Checklist     `json:"checklist,omitempty"`
+	Service   *telegram.ServiceAction `json:"service,omitempty"`
 }
 
 // ReplyToMessage carries minimal parent-message context used to help
 // callers reconstruct thread structure when the parent is outside the
-// returned batch. Service words a service parent, whose Text is empty.
+// returned batch. Checklist is the title of a checklist parent,
+// and Service words a service one; neither of them is in Text.
 type ReplyToMessage struct {
 	FromName     string `json:"fromName,omitempty"`
 	FromUsername string `json:"fromUsername,omitempty"`
 	Text         string `json:"text,omitempty"`
+	Checklist    string `json:"checklist,omitempty"`
 	Service      string `json:"service,omitempty"`
 }
 
@@ -276,6 +279,7 @@ func MessageToItem(msg *telegram.Message) MessageItem {
 		Entities:     msg.Entities,
 		ReplyTo:      msg.ReplyTo,
 		Forward:      msg.Forward,
+		Checklist:    msg.Checklist,
 		Service:      msg.Service,
 	}
 

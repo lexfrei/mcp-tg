@@ -58,7 +58,8 @@ type Message struct {
 	Forwards     int          `json:"forwards,omitempty"`
 	EditDate     int          `json:"editDate,omitempty"`
 
-	Service *ServiceAction `json:"service,omitempty"` // set on service messages only
+	Checklist *Checklist     `json:"checklist,omitempty"`
+	Service   *ServiceAction `json:"service,omitempty"` // set on service messages only
 }
 
 // Transcription status values returned by Telegram audio transcription tools.

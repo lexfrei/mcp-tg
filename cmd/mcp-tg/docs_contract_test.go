@@ -2162,7 +2162,7 @@ const customEmojiSpelling = "](tg://emoji?id=<document id>)"
 func TestServerInstructions_MentionRequiredParseMode(t *testing.T) {
 	opts := newServerOptions(testutil.NoopClient{}, telegram.NewSubscriptionBroker(), tools.ToolPolicy{}, discardLogger())
 
-	for _, needle := range []string{"parseMode", "entitiesParsed", "CONTAINED formatting", customEmojiSpelling} {
+	for _, needle := range append(quotedParseModes(), "parseMode", "entitiesParsed", "CONTAINED formatting", customEmojiSpelling) {
 		if !strings.Contains(opts.Instructions, needle) {
 			t.Errorf("server instructions no longer mention %s", needle)
 		}
@@ -2170,11 +2170,11 @@ func TestServerInstructions_MentionRequiredParseMode(t *testing.T) {
 }
 
 // TestDocsParseMode_MatchesTheContract pins the message page to the
-// shipped contract: both enum values named, the retired alias absent.
+// shipped contract: every enum value named, the retired alias absent.
 func TestDocsParseMode_MatchesTheContract(t *testing.T) {
 	body := readDocsPage(t, docsMessagesPage)
 
-	for _, needle := range []string{"'plain'", "'commonmark'", "allowRawMarkdown", "entitiesParsed", "<https://autolink>"} {
+	for _, needle := range append(quotedParseModes(), "allowRawMarkdown", "entitiesParsed", "<https://autolink>") {
 		if !strings.Contains(body, needle) {
 			t.Errorf("%s no longer mentions %s", docsMessagesPage, needle)
 		}
@@ -2263,11 +2263,150 @@ func TestDocsCustomEmoji_ExamplesParse(t *testing.T) {
 	}
 }
 
+// The syntax blocks of the Bot API's modes are whole messages, so the parser has
+// to take them and find in them everything the page says they show.
+func TestDocsBotAPIModes_SyntaxBlocksParse(t *testing.T) {
+	counts := map[string]int{
+		telegram.EntityTypeBold: 2, telegram.EntityTypeItalic: 2, telegram.EntityTypeUnderline: 1, telegram.EntityTypeStrike: 2,
+		telegram.EntityTypeSpoiler: 1, telegram.EntityTypeTextURL: 1, telegram.EntityTypeMentionName: 1,
+		telegram.EntityTypeCustomEmoji: 1, telegram.EntityTypeDateTime: 1, telegram.EntityTypeCode: 1, telegram.EntityTypePre: 2,
+		telegram.EntityTypeBlockquote: 2,
+	}
+	// The html block shows every tag that has a second or a third name with each.
+	aliases := map[string]int{
+		telegram.EntityTypeBold: 1, telegram.EntityTypeItalic: 1, telegram.EntityTypeUnderline: 1, telegram.EntityTypeStrike: 2,
+		telegram.EntityTypeSpoiler: 1,
+	}
+
+	for mode, block := range map[string]string{
+		telegram.ParseModeMarkdownV2: "(?s)#### MarkdownV2\n.*?````text\n(.*?)\n````",
+		telegram.ParseModeHTML:       "(?s)#### HTML\n.*?```html\n(.*?)\n```",
+	} {
+		_, entities, err := telegram.ParseText(messagesPageRule(t, block)[1], mode)
+		if err != nil {
+			t.Errorf("%s: the %s block is refused: %v", docsMessagesPage, mode, err)
+
+			continue
+		}
+
+		found := map[string]int{}
+		for _, entity := range telegram.ConvertEntities(entities) {
+			found[entity.Type]++
+		}
+
+		for kind, want := range counts {
+			if mode == telegram.ParseModeHTML {
+				want += aliases[kind]
+			}
+
+			if found[kind] != want {
+				t.Errorf("%s: the %s block holds %d %s entities, want %d", docsMessagesPage, mode, found[kind], kind, want)
+			}
+		}
+	}
+}
+
+func TestDocsBotAPIModes_StatedExamplesHold(t *testing.T) {
+	refused := messagesPageRule(t, "with an error such as `(markdownv2: [^`]+)`")[1]
+
+	_, _, err := telegram.ParseText("a b .", telegram.ParseModeMarkdownV2)
+	if err == nil || "markdownv2: "+err.Error() != refused {
+		t.Errorf("%s shows the error %q, the parser answers %v", docsMessagesPage, refused, err)
+	}
+
+	pair := messagesPageRule(t, "put an empty bold between them: `([^`]+)`")[1]
+
+	plain, entities, err := telegram.ParseText(pair, telegram.ParseModeMarkdownV2)
+	if err != nil || plain != "italic underline" || len(entities) != 2 {
+		t.Errorf("%s: %s gives %q with %d entities: %v", docsMessagesPage, pair, plain, len(entities), err)
+	}
+
+	warned := messagesPageRule(t, "In `([^`]+)` the text is sent readable.*as in `([^`]+)`.*"+
+		"are refused here: an empty spoiler, as in `([^`]+)`,.*holds `([^`]+)` alone")
+
+	for _, source := range []string{warned[3], warned[4] + "\nSECRET\n" + warned[4]} {
+		if plain, _, err := telegram.ParseText(source, telegram.ParseModeMarkdownV2); err == nil {
+			t.Errorf("%s says %q is refused, the parser gives %q", docsMessagesPage, source, plain)
+		}
+	}
+
+	for source, hidden := range map[string]bool{warned[1]: false, warned[2]: true} {
+		plain, entities, err := telegram.ParseText(source, telegram.ParseModeMarkdownV2)
+
+		isSpoiler := slices.ContainsFunc(telegram.ConvertEntities(entities), func(ent telegram.Entity) bool {
+			return ent.Type == telegram.EntityTypeSpoiler
+		})
+		if err != nil || !strings.Contains(plain, "SECRET") || isSpoiler != hidden {
+			t.Errorf("%s: %q gives %q, hidden: %v, %v, want hidden: %v", docsMessagesPage, source, plain, isSpoiler, err, hidden)
+		}
+	}
+
+	addresses := messagesPageRule(t, "gets a `/`: `([^`]+)` is sent as `([^`]+)`.*so `([^`]+)` stays as it is.*IPv6 address, as in `([^`]+)`")
+	for address, want := range map[string]string{addresses[1]: addresses[2], addresses[3]: addresses[3], addresses[4]: addresses[4]} {
+		_, entities, err := telegram.ParseText("[a]("+address+")", telegram.ParseModeMarkdownV2)
+		if sent := telegram.ConvertEntities(entities); err != nil || len(sent) != 1 || sent[0].URL != want {
+			t.Errorf("%s says %s is sent as %s, the parser gives %+v, %v", docsMessagesPage, address, want, sent, err)
+		}
+	}
+
+	kept := messagesPageRule(t, "is sent as written, so `([^`]+)` and `([^`]+)` stay as they are")
+	for _, text := range kept[1:] {
+		if plain, _, err := telegram.ParseText(text, telegram.ParseModeHTML); plain != text || err != nil {
+			t.Errorf("%s says %q stays as it is, the parser gives %q, %v", docsMessagesPage, text, plain, err)
+		}
+	}
+}
+
+// The page shows these as texts to send, so a copy of one has to give what the
+// page says.
+func TestDocsBotAPIModes_AddressesAndEscapesHold(t *testing.T) {
+	bare := messagesPageRule(t, "A link without an address, `([^`]+)` in `markdownv2` or `([^`]+)` in `html`, takes its text for one")
+	for mode, source := range map[string]string{telegram.ParseModeMarkdownV2: bare[1], telegram.ParseModeHTML: bare[2]} {
+		plain, entities, err := telegram.ParseText(source, mode)
+		if sent := telegram.ConvertEntities(entities); err != nil || len(sent) != 1 || sent[0].URL != "http://"+plain+"/" {
+			t.Errorf("%s says %s takes its text for the address, the parser gives %+v, %v", docsMessagesPage, source, sent, err)
+		}
+	}
+
+	logins := messagesPageRule(t, "so `([^`]+)` and `([^`]+)` are refused.*`([^`]+)` is sent as it is")
+	for _, address := range logins[1:3] {
+		if plain, _, err := telegram.ParseText("[a]("+address+")", telegram.ParseModeMarkdownV2); err == nil {
+			t.Errorf("%s says %s is refused, the parser gives %q", docsMessagesPage, address, plain)
+		}
+	}
+
+	_, entities, err := telegram.ParseText("[a]("+logins[3]+")", telegram.ParseModeMarkdownV2)
+	if sent := telegram.ConvertEntities(entities); err != nil || len(sent) != 1 || sent[0].URL != logins[3] {
+		t.Errorf("%s says %s is sent as it is, the parser gives %+v, %v", docsMessagesPage, logins[3], sent, err)
+	}
+
+	lowered := messagesPageRule(t, "is put in lower case, so `([^`]+)` is read as `([^`]+)`")
+	_, entities, err = telegram.ParseText(`<tg-time unix="1" `+lowered[1]+`>a</tg-time>`, telegram.ParseModeHTML)
+	if sent := telegram.ConvertEntities(entities); err != nil || len(sent) != 1 || sent[0].DateTimeFormat != lowered[2] {
+		t.Errorf("%s says %s is read as %s, the parser gives %+v, %v", docsMessagesPage, lowered[1], lowered[2], sent, err)
+	}
+
+	path := messagesPageRule(t, "`([^`]+)` arrives as `([^`]+)`, and `([^`]+)` as `([^`]+)`")
+	for source, want := range map[string]string{path[1]: path[2], path[3]: path[4]} {
+		if plain, _, err := telegram.ParseText(source, telegram.ParseModeMarkdownV2); err != nil || plain != want {
+			t.Errorf("%s says %s arrives as %s, the parser gives %q, %v", docsMessagesPage, source, want, plain, err)
+		}
+	}
+
+	query := messagesPageRule(t, "in an address too: there `([^`]+)` stands for `([^`]+)`, and the parameter is written `([^`]+)`")
+	for source, want := range map[string]string{query[1]: query[2], query[3]: query[1]} {
+		_, entities, err := telegram.ParseText(`<a href="https://example.com/?a=1`+source+`">a</a>`, telegram.ParseModeHTML)
+		if sent := telegram.ConvertEntities(entities); err != nil || len(sent) != 1 || sent[0].URL != "https://example.com/?a=1"+want {
+			t.Errorf("%s says %s stands for %s, the parser gives %+v, %v", docsMessagesPage, source, want, sent, err)
+		}
+	}
+}
+
 func TestDocsMarkdownSourceCap_MatchesTheCode(t *testing.T) {
 	want := fmt.Sprintf("may hold at most %d characters including its markup", telegram.MaxMarkdownSource)
 
 	if !strings.Contains(readDocsPage(t, docsMessagesPage), want) {
-		t.Errorf("%s does not say that a commonmark text %s", docsMessagesPage, want)
+		t.Errorf("%s does not say that a text with markup %s", docsMessagesPage, want)
 	}
 }
 

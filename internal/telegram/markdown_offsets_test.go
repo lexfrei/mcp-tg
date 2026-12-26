@@ -321,6 +321,51 @@ func TestParseMarkdown_RandomMarkupNeverYieldsAnEmptyEntity(t *testing.T) {
 	}
 }
 
+// Once a marker between them is gone, stray bytes can join into a character,
+// even into the one that stands for a code block.
+func TestMarkdown_BrokenUTF8DoesNotPanic(t *testing.T) {
+	check := func(text string) {
+		defer func() {
+			if cause := recover(); cause != nil {
+				t.Fatalf("%q: %v", text, cause)
+			}
+		}()
+
+		ParseMarkdown(text)
+		LooksLikeMarkdown(text)
+
+		_ = ValidateMarkdown(text)
+	}
+
+	for _, text := range []string{
+		"__\xe2\x99__\x9f",                // two parts of one character
+		"\x99",                            // a continuation byte alone
+		"**a\xf0\x9f\x99",                 // cut short at the end
+		"\xed\xa0\x80",                    // half of a surrogate pair
+		"\xef\ufdd1\xb7\x90",              // a code block's placeholder, in parts
+		"```\na\n```\xef\ufdd1\xb7\x90 b", // the same behind a code block
+	} {
+		check(text)
+	}
+
+	tokens := []string{
+		"**", "__", "_", "*", "`", "||", "\\", "[", "](u)", "> ", "\n", "    ", "```", "a", string(preHolder), string(bulletHolder),
+		"\xe2\x99", "\x9f", "\xf0\x9f", "\xed\xa0\x80", "\xef", "\xef\xb7", "\xb7\x90", "\x90",
+	}
+
+	rng := rand.New(rand.NewPCG(1, 2))
+
+	for range 50_000 {
+		var source strings.Builder
+
+		for range 1 + rng.IntN(8) {
+			source.WriteString(tokens[rng.IntN(len(tokens))])
+		}
+
+		check(source.String())
+	}
+}
+
 func TestValidateMarkdown_RefusesACustomEmojiTargetOnALink(t *testing.T) {
 	for _, text := range []string{
 		`\` + emojiMarkup(robot, "5"),

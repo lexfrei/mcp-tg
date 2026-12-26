@@ -495,6 +495,21 @@ func TestValidateMarkdown_UnbalancedEmojiTargetsAreNotCubic(t *testing.T) {
 	}
 }
 
+// Eight times the cap, which ParseMarkdown does not enforce, sets the times far
+// apart: a parser that measures the run again for each of its markers is many
+// times over the budget, this one far below it.
+func TestParseMarkdown_ARunOfMarkersInALinkTextIsReadOnce(t *testing.T) {
+	const budget = 5 * time.Second
+
+	started := cpuTime(t)
+
+	ParseMarkdown("[a" + strings.Repeat("*", 8*MaxMarkdownSource) + "(](u)")
+
+	if elapsed := cpuTime(t) - started; elapsed > budget {
+		t.Errorf("took %v, budget %v", elapsed, budget)
+	}
+}
+
 // The cap must leave room for the markup of a message that uses all of
 // Telegram's own limit.
 func TestMaxMarkdownSource_LeavesRoomForMarkup(t *testing.T) {

@@ -230,6 +230,10 @@ type reading struct {
 	codeEnds  map[int]int
 	targets   map[int]foundTarget
 	links     map[int]foundLink
+
+	// The runs of the marker tried last and of the one that would close it.
+	// Every marker of a run asks for the bounds of the whole run.
+	opening, closing markerRun
 }
 
 type foundTarget struct {
@@ -289,6 +293,7 @@ func (read *reading) inside(rest int) *reading {
 
 	inner := *read
 	inner.tail += rest
+	inner.opening, inner.closing = markerRun{}, markerRun{}
 
 	return &inner
 }
@@ -1129,23 +1134,38 @@ func (read *reading) pairs(text string, pos, end int, marker inlineMarker) bool 
 		return true
 	}
 
-	opening := markerRunAround(text, pos, marker.open[:1])
-	closing := markerRunAround(text, end-1, marker.open[:1])
+	if !read.opening.holds(pos) {
+		read.opening = markerRunAround(text, pos, marker.open[:1])
+	}
+
+	if !read.closing.holds(end - 1) {
+		read.closing = markerRunAround(text, end-1, marker.open[:1])
+	}
+
+	opening, closing := read.opening, read.closing
 
 	if !flanks(opening.after, opening.before) || !flanks(closing.before, closing.after) {
 		return false
 	}
 
-	return (!opening.inside() && !closing.inside()) || (opening.length+closing.length)%3 != 0 || opening.length%3 == 0
+	return (!opening.inside() && !closing.inside()) || (opening.length()+closing.length())%3 != 0 || opening.length()%3 == 0
 }
 
 // markerRun is an unbroken run of one marker character, none of them escaped,
-// with its neighbors.
+// with its bounds and its neighbors.
 // utf8.RuneError stands for the edge of the text, where the bracket of the link
 // or another marker is. It is a symbol, so flanks takes it for punctuation too.
 type markerRun struct {
 	before, after rune
-	length        int
+	start, end    int
+}
+
+func (run markerRun) holds(pos int) bool {
+	return run.start <= pos && pos < run.end
+}
+
+func (run markerRun) length() int {
+	return run.end - run.start
 }
 
 func markerRunAround(text string, pos int, char string) markerRun {
@@ -1159,7 +1179,7 @@ func markerRunAround(text string, pos int, char string) markerRun {
 	before, _ := utf8.DecodeLastRuneInString(left)
 	after, _ := utf8.DecodeRuneInString(right)
 
-	return markerRun{before: before, after: after, length: len(text) - len(left) - len(right)}
+	return markerRun{before: before, after: after, start: len(left), end: len(text) - len(right)}
 }
 
 // inside reports whether the run could both open and close.

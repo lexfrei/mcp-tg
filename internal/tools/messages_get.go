@@ -13,6 +13,8 @@ type MessagesGetParams struct {
 	IDs            []int  `json:"ids"                      jsonschema:"Message IDs to retrieve"`
 	Format         string `json:"format,omitempty"         jsonschema:"Output shape: full (default), json (messages only), text (output only)"`
 	ResolveReplies *bool  `json:"resolveReplies,omitempty" jsonschema:"Fetch parent message text for replies (default false, extra API call)"`
+
+	IncludeMarkdown *bool `json:"includeMarkdown,omitempty" jsonschema:"Add textMarkdown: text as commonmark, to send again (default false)"`
 }
 
 // MessagesGetResult is the output of the tg_messages_get tool.
@@ -63,6 +65,8 @@ func NewMessagesGetHandler(client telegram.Client) mcp.ToolHandlerFor[MessagesGe
 		if shouldResolveReplies(params.ResolveReplies, params.Format) {
 			resolveReplyParents(ctx, client, peer, items, msgs)
 		}
+
+		addTextMarkdown(params.IncludeMarkdown, params.Format, items, msgs)
 
 		result := buildMessagesGetResult(msgs, items)
 		result.Messages = messagesForFormat(params.Format, result.Messages)

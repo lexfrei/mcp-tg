@@ -382,6 +382,31 @@ A line indented by four spaces that holds a fenced block after other text is not
 
 Windows line endings (CRLF) are read as line feeds, in code and outside it.
 
+## Messages as Markdown
+
+`tg_messages_list`, `tg_messages_get`, `tg_messages_context`, `tg_messages_search` and `tg_messages_search_global` accept an optional `includeMarkdown` (default `false`). With it on, a message carries `textMarkdown`: its `text` with the formatting from its `entities` written as `commonmark` source. Pass that to a tool that takes [`parseMode`](#parse-mode) with `parseMode: "commonmark"`, and it is parsed into the same text with the same formatting. The checklist tools take [less formatting](#writing-checklists) than that and refuse the rest. A message in `messages[]` then looks like this:
+
+```json
+{
+  "text": "Run a*b now",
+  "entities": [{"type": "code", "offset": 4, "length": 3}],
+  "textMarkdown": "Run `a*b` now"
+}
+```
+
+Characters of the text that could be read as markup are escaped, so `2 * 3` becomes `2 \* 3`, also where the parser would have left them alone. Links, mentions and hashtags that Telegram finds on its own are not formatting: they stay plain text in `textMarkdown`, and Telegram looks for them again when the text is sent.
+
+The server parses every `textMarkdown` before returning it and compares the result with the message. When anything differs, **the field is absent**; read `text` and `entities` then. An absent field therefore does not mean that the message has no formatting. A message without text has no `textMarkdown` either. For any other, the reason is usually one of these:
+
+- Formatting that `commonmark` has no syntax for: a mention of a user by ID (`mention_name`), a collapsed quote, and any kind that `entities` does not show.
+- Formatting entities that overlap without one containing the other, unless one of them is a quote.
+- A quote that does not cover whole lines, and two quotes on consecutive lines.
+- Formatting other than a quote inside inline code or a code block.
+- Formatting that the parser could read in another way next to the characters or the markup around it. Examples are bold right after bold, an underline that begins in the middle of a word, inline code inside the text of a link, and, in a message with a spoiler, inline code that holds a backtick. Not every message like these is affected.
+- A message with more than 200 formatting entities or with more than 10 inside each other, not counting a quote, and one whose source would be longer than the parser accepts. The first two limits keep the time a read takes in check.
+
+`textMarkdown` covers `text` and nothing else. The title and the tasks of a [checklist](#checklists), the words of a [service message](#service-messages), a poll and the text in `replyToMessage` do not have it. It costs no request to Telegram, only the time to write and parse each message. The text `output` is the same with and without it, and with `format: "text"` the parameter does nothing, because that shape has no `messages`. [Events](events.md) and the [chat messages resource](resources.md#resources) never carry it, because a caller has no parameter there to ask for it.
+
 ## Markdown — Known Limitations
 
 The CommonMark subset supported via `parseMode: "commonmark"` covers most everyday formatting, but a handful of CommonMark spec features are intentionally not implemented. The first three are captured as commented-out tests in `internal/telegram/markdown_audit_test.go`, ready to be unblocked when work begins; tests in the same directory pin what is sent for the rest.

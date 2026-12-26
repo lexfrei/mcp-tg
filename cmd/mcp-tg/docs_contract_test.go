@@ -2456,7 +2456,7 @@ func toolsOffering(t *testing.T, param string) map[string]bool {
 // start lying, either sending a caller to pass a parameter that is rejected,
 // or hiding one that works.
 func TestDocsOptionalParams_MatchTheOfferingTools(t *testing.T) {
-	for _, param := range []string{resolveRepliesParam, "replyToTask"} {
+	for _, param := range []string{resolveRepliesParam, "replyToTask", "includeMarkdown"} {
 		documented := docsToolsAccepting(t, param)
 		slices.Sort(documented)
 
@@ -2532,6 +2532,52 @@ func TestDocsReplyFields_MatchTheStructTags(t *testing.T) {
 func TestDocsChecklistFields_MatchTheStructTags(t *testing.T) {
 	checkDocumentedShape(t, "checklist", "## Checklists", reflect.TypeFor[telegram.Checklist]())
 	checkDocumentedShape(t, "tasks", "### Checklist Tasks", reflect.TypeFor[telegram.ChecklistTask]())
+}
+
+// TestDocsTextMarkdown_MatchesTheCode pins the example against the renderer and
+// the numbers against its limits.
+func TestDocsTextMarkdown_MatchesTheCode(t *testing.T) {
+	_, section, found := strings.Cut(readDocsPage(t, docsMessagesPage), "\n## Messages as Markdown\n")
+	if !found {
+		t.Fatalf("%s no longer has the section on textMarkdown", docsMessagesPage)
+	}
+
+	section, _, _ = strings.Cut(section, "\n## ")
+
+	example := regexp.MustCompile("(?s)```json\n(.*?)\n```").FindStringSubmatch(section)
+	if example == nil {
+		t.Fatal("the section has no JSON example")
+	}
+
+	var item tools.MessageItem
+
+	err := json.Unmarshal([]byte(example[1]), &item)
+	if err != nil {
+		t.Fatalf("parse the example: %v", err)
+	}
+
+	if got, _ := telegram.RenderMarkdown(item.Text, item.Entities); got == "" || got != item.TextMarkdown {
+		t.Errorf("the example shows textMarkdown %q, the code renders %q", item.TextMarkdown, got)
+	}
+
+	source, err := os.ReadFile("../../internal/telegram/render_markdown.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for constant, claim := range map[string]string{
+		"maxRenderedEntities": "more than %s formatting entities",
+		"maxRenderedDepth":    "more than %s inside each other",
+	} {
+		value := regexp.MustCompile(constant + `\s+= (\d+)`).FindSubmatch(source)
+		if value == nil {
+			t.Fatalf("%s is no longer declared in render_markdown.go", constant)
+		}
+
+		if want := fmt.Sprintf(claim, value[1]); !strings.Contains(section, want) {
+			t.Errorf("%s does not state %q", docsMessagesPage, want)
+		}
+	}
 }
 
 func checkDocumentedShape(t *testing.T, name, heading string, typ reflect.Type) {

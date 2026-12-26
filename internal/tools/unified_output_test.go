@@ -222,6 +222,7 @@ func TestMessageItemFieldShape(t *testing.T) {
 		"ReplyTo":        "replyTo,omitempty",
 		"ReplyToMessage": "replyToMessage,omitempty",
 		"Forward":        "forward,omitempty",
+		"TextMarkdown":   "textMarkdown,omitempty",
 	})
 }
 

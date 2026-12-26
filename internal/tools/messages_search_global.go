@@ -29,6 +29,8 @@ type MessagesSearchGlobalParams struct {
 	OffsetID   *int   `json:"offsetId,omitempty"   jsonschema:"Pagination cursor: nextOffsetId from the previous page"`
 	OffsetPeer string `json:"offsetPeer,omitempty" jsonschema:"Pagination cursor: nextOffsetPeer from the previous page"`
 	Format     string `json:"format,omitempty"     jsonschema:"Output shape: full (default), json (messages only), text (output only)"`
+
+	IncludeMarkdown *bool `json:"includeMarkdown,omitempty" jsonschema:"Add textMarkdown: text as commonmark, to send again (default false)"`
 }
 
 // MessagesSearchGlobalResult is the output of tg_messages_search_global.
@@ -96,6 +98,8 @@ func NewMessagesSearchGlobalHandler(
 			result.NextOffsetID = last.ID
 			result.NextOffsetPeer = FormatPeer(last.PeerID)
 		}
+
+		addTextMarkdown(params.IncludeMarkdown, params.Format, result.Messages, page.Messages)
 
 		result.Messages = messagesForFormat(params.Format, result.Messages)
 		result.Output = outputForFormat(params.Format, result.Output)

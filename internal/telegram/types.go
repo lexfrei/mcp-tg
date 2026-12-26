@@ -60,6 +60,10 @@ type Message struct {
 
 	Checklist *Checklist     `json:"checklist,omitempty"`
 	Service   *ServiceAction `json:"service,omitempty"` // set on service messages only
+
+	// HasOtherFormatting is set when Telegram sent formatting that Entities
+	// does not show.
+	HasOtherFormatting bool `json:"-"`
 }
 
 // Transcription status values returned by Telegram audio transcription tools.

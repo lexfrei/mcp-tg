@@ -88,33 +88,11 @@ func parseInline(text string, read *reading) (string, []rawEntity) {
 
 	pos := 0
 	for pos < len(text) {
-		if text[pos] == '\\' && pos+1 < len(text) {
-			result.WriteByte('\\')
-			result.WriteByte(text[pos+1])
-			pos += 2
-
-			continue
+		handled, newPos := trySpan(text, pos, read, &result, &entities)
+		if !handled {
+			handled, newPos = tryMarker(text, pos, read, &result, &entities)
 		}
 
-		if handled, newPos := tryAutolink(text, pos, &result, &entities); handled {
-			pos = newPos
-
-			continue
-		}
-
-		if handled, newPos := tryCustomEmoji(text, pos, read, &result, &entities); handled {
-			pos = newPos
-
-			continue
-		}
-
-		if handled, newPos := tryLink(text, pos, read, &result, &entities); handled {
-			pos = newPos
-
-			continue
-		}
-
-		handled, newPos := tryMarker(text, pos, read, &result, &entities)
 		if handled {
 			pos = newPos
 
@@ -127,6 +105,39 @@ func parseInline(text string, read *reading) (string, []rawEntity) {
 	}
 
 	return result.String(), entities
+}
+
+// trySpan parses what stands at pos and is no marker: an escape, an
+// autolink, a custom emoji or a link. In the text of a link they are left as
+// written, and so is inline code.
+//
+//nolint:gocritic // unnamedResult conflicts with nonamedreturns linter.
+func trySpan(
+	text string, pos int, read *reading,
+	result *strings.Builder, entities *[]rawEntity,
+) (bool, int) {
+	if read.linkText {
+		end := skipVerbatim(text, pos, read)
+		result.WriteString(text[pos:end])
+
+		return end > pos, end
+	}
+
+	if text[pos] == '\\' && pos+1 < len(text) {
+		result.WriteString(text[pos : pos+len(`\x`)])
+
+		return true, pos + len(`\x`)
+	}
+
+	if handled, newPos := tryAutolink(text, pos, result, entities); handled {
+		return true, newPos
+	}
+
+	if handled, newPos := tryCustomEmoji(text, pos, read, result, entities); handled {
+		return true, newPos
+	}
+
+	return tryLink(text, pos, read, result, entities)
 }
 
 // kindAutolink marks a text_url entity that came from a `<url>` autolink
@@ -209,11 +220,12 @@ type bracketLink struct {
 // text, and every bracket before it and every search for a closing marker
 // meets it again.
 //
-// A position is known by its distance from the end of the message: the
-// functions get tails of the text parseInline was given, and tail is what the
-// message has behind that text.
+// A position is known by its distance from the end of the message, or of the
+// link text when that is what is read: the functions get tails of the text
+// parseInline was given, and tail is what stands behind that text.
 type reading struct {
 	noSpoiler bool
+	linkText  bool
 	tail      int
 	codeEnds  map[int]int
 	targets   map[int]foundTarget
@@ -237,6 +249,31 @@ func newReading(noSpoiler bool) *reading {
 		targets:   map[int]foundTarget{},
 		links:     map[int]foundLink{},
 	}
+}
+
+// parseLinkText is parseInline for the text of a link. Its first line does not
+// begin a line of the message, so only the later ones can be list items.
+func parseLinkText(text string) (string, []rawEntity) {
+	first, rest, found := strings.Cut(text, "\n")
+	if found {
+		text = first + "\n" + holdBullets(rest)
+	}
+
+	plain, entities := parseInline(text, newLinkTextReading())
+
+	return releaseBullets(plain), entities
+}
+
+// newLinkTextReading returns the reading for the text of a link. That text
+// has its end already, so nothing in it can pair with a marker of a spoiler
+// outside, and it is read as in a message without one. Only markers are
+// markup there: the Bot API's nesting rules let a link contain no code, custom
+// emoji or other link.
+func newLinkTextReading() *reading {
+	read := newReading(true)
+	read.linkText = true
+
+	return read
 }
 
 // inside returns the reading for the text between two markers, which has rest
@@ -573,6 +610,11 @@ func escapedInURL(text string, idx int, inURL bool) bool {
 		return false
 	}
 
+	return escaped(text, idx)
+}
+
+// escaped reports whether a backslash escapes the character at idx.
+func escaped(text string, idx int) bool {
 	before := text[:idx]
 
 	return (len(before)-len(strings.TrimRight(before, `\`)))%2 == 1
@@ -732,9 +774,13 @@ func tryLink(
 		return false, pos
 	}
 
-	result.WriteString(link.text)
-	*entities = append(*entities, rawEntity{
-		start: start, length: utf16Len(link.text),
+	plain, inner := parseLinkText(link.text)
+
+	shiftEntities(inner, start)
+	result.WriteString(plain)
+
+	*entities = append(append(*entities, inner...), rawEntity{
+		start: start, length: utf16Len(plain),
 		kind: EntityTypeTextURL, extra: link.target,
 	})
 
@@ -961,7 +1007,7 @@ func matchMarker(
 	// The two halves of "__" enclose nothing, so there is no word to keep.
 	// Before an ASCII letter or digit the first half is still refused: that lets
 	// the second one open the italic of "__a_".
-	if closesInWord(text, endPos, marker, read.noSpoiler && closeIdx > 0) {
+	if closesInWord(text, endPos, marker, read.noSpoiler && closeIdx > 0) || !read.pairs(text, pos, endPos, marker) {
 		return pos
 	}
 
@@ -1073,14 +1119,62 @@ func findPairClose(text, marker string, read *reading) int {
 	return -1
 }
 
+// pairs reports whether the marker at both ends of text[pos:end] may format
+// what stands between them. In the text of a link both ends have to flank it,
+// so that "2 * 3 * 4" keeps its asterisks. As in CommonMark §6.2 the whole run
+// a marker is part of counts: half of the "**" in "v2**(beta)**" flanks no more
+// than all of it, and by the rule of three the runs in "2*a**b" are no pair.
+func (read *reading) pairs(text string, pos, end int, marker inlineMarker) bool {
+	if !read.linkText {
+		return true
+	}
+
+	opening := markerRunAround(text, pos, marker.open[:1])
+	closing := markerRunAround(text, end-1, marker.open[:1])
+
+	if !flanks(opening.after, opening.before) || !flanks(closing.before, closing.after) {
+		return false
+	}
+
+	return (!opening.inside() && !closing.inside()) || (opening.length+closing.length)%3 != 0 || opening.length%3 == 0
+}
+
+// markerRun is an unbroken run of one marker character, none of them escaped,
+// with its neighbors.
+// utf8.RuneError stands for the edge of the text, where the bracket of the link
+// or another marker is. It is a symbol, so flanks takes it for punctuation too.
+type markerRun struct {
+	before, after rune
+	length        int
+}
+
+func markerRunAround(text string, pos int, char string) markerRun {
+	left := strings.TrimRight(text[:pos], char)
+	if len(left) < pos && escaped(text, len(left)) {
+		left = text[:len(left)+1]
+	}
+
+	right := strings.TrimLeft(text[pos:], char)
+
+	before, _ := utf8.DecodeLastRuneInString(left)
+	after, _ := utf8.DecodeRuneInString(right)
+
+	return markerRun{before: before, after: after, length: len(text) - len(left) - len(right)}
+}
+
+// inside reports whether the run could both open and close.
+func (run markerRun) inside() bool {
+	return flanks(run.after, run.before) && flanks(run.before, run.after)
+}
+
 // skipLink returns the position after the link or custom emoji whose
 // opening bracket is at pos, or pos when none is there or a code block
 // stands in its target. A backtick in a target would otherwise be taken for
 // the start of a code span that hides the closing marker. A link that holds a
 // custom emoji is passed over too, so that tryLink reaches it and marks it to
-// be refused.
+// be refused. The text of a link holds none.
 func skipLink(text string, pos int, read *reading) int {
-	if text[pos] != '[' {
+	if read.linkText || text[pos] != '[' {
 		return pos
 	}
 

@@ -2,6 +2,7 @@ package telegram
 
 import (
 	"strconv"
+	"strings"
 
 	"github.com/gotd/td/tg"
 )
@@ -27,6 +28,7 @@ const (
 	EntityTypeEmail       = "email"
 	EntityTypePhone       = "phone"
 	EntityTypeCustomEmoji = "custom_emoji"
+	EntityTypeDateTime    = "date_time"
 )
 
 // ConvertEntities maps MTProto entities into the domain representation
@@ -86,7 +88,7 @@ func IsFormattingEntity(entityType string) bool {
 	switch entityType {
 	case EntityTypeBold, EntityTypeItalic, EntityTypeUnderline, EntityTypeStrike,
 		EntityTypeSpoiler, EntityTypeCode, EntityTypePre, EntityTypeBlockquote,
-		EntityTypeTextURL, EntityTypeMentionName, EntityTypeCustomEmoji:
+		EntityTypeTextURL, EntityTypeMentionName, EntityTypeCustomEmoji, EntityTypeDateTime:
 		return true
 	default:
 		return false
@@ -179,6 +181,41 @@ func extraEntityFromTG(ent tg.MessageEntityClass) (Entity, bool) {
 			CustomEmojiID: strconv.FormatInt(typed.DocumentID, 10),
 		}, true
 	default:
+		return parsedEntityFromTG(ent)
+	}
+}
+
+func parsedEntityFromTG(ent tg.MessageEntityClass) (Entity, bool) {
+	switch typed := ent.(type) {
+	case *tg.MessageEntityFormattedDate:
+		return Entity{
+			Type: EntityTypeDateTime, Offset: typed.Offset, Length: typed.Length,
+			UnixTime: typed.Date, DateTimeFormat: dateTimeFormat(typed),
+		}, true
+	default:
 		return Entity{}, false
 	}
+}
+
+// dateTimeFormat spells the flags of a date the way the Bot API does.
+func dateTimeFormat(date *tg.MessageEntityFormattedDate) string {
+	var format strings.Builder
+
+	for _, part := range []struct {
+		set    bool
+		letter string
+	}{
+		{date.Relative, "r"},
+		{date.DayOfWeek, "w"},
+		{date.ShortDate, "d"},
+		{date.LongDate, "D"},
+		{date.ShortTime, "t"},
+		{date.LongTime, "T"},
+	} {
+		if part.set {
+			format.WriteString(part.letter)
+		}
+	}
+
+	return format.String()
 }

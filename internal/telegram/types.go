@@ -144,6 +144,10 @@ type Entity struct {
 	// CustomEmojiID is a decimal string: a document ID needs 63 bits, more
 	// than a client that parses JSON numbers as float64 can hold.
 	CustomEmojiID string `json:"customEmojiId,omitempty"`
+	// UnixTime and DateTimeFormat are the unix_time and date_time_format of the
+	// Bot API. Without a format the date is shown as the text of the entity.
+	UnixTime       int    `json:"unixTime,omitempty"`
+	DateTimeFormat string `json:"dateTimeFormat,omitempty"`
 }
 
 // User represents a simplified Telegram user.

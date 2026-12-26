@@ -118,6 +118,24 @@ func TestConvertEntities_CustomEmoji(t *testing.T) {
 	}
 }
 
+func TestConvertEntities_DateTime(t *testing.T) {
+	const when = 1647531900
+
+	for want, date := range map[string]tg.MessageEntityFormattedDate{
+		"":    {},
+		"r":   {Relative: true},
+		"wdt": {DayOfWeek: true, ShortDate: true, ShortTime: true},
+		"DT":  {LongDate: true, LongTime: true},
+	} {
+		date.Offset, date.Length, date.Date = 1, 2, when
+
+		got := ConvertEntities([]tg.MessageEntityClass{&date})
+		if len(got) != 1 || got[0] != (Entity{Type: "date_time", Offset: 1, Length: 2, UnixTime: when, DateTimeFormat: want}) {
+			t.Errorf("%+v converts to %+v, want a date_time with the format %q", date, got, want)
+		}
+	}
+}
+
 // Decoding into any parses a JSON number as float64, which is what
 // JavaScript's JSON.parse does as well.
 func TestEntity_CustomEmojiIDSurvivesAFloat64Decoder(t *testing.T) {
@@ -205,7 +223,7 @@ func TestIsFormattingEntity_ExcludesServerAutoDetected(t *testing.T) {
 	formatting := []string{
 		EntityTypeBold, EntityTypeItalic, EntityTypeUnderline, EntityTypeStrike,
 		EntityTypeSpoiler, EntityTypeCode, EntityTypePre, EntityTypeBlockquote,
-		EntityTypeTextURL, EntityTypeMentionName, EntityTypeCustomEmoji,
+		EntityTypeTextURL, EntityTypeMentionName, EntityTypeCustomEmoji, EntityTypeDateTime,
 	}
 
 	for _, entityType := range formatting {

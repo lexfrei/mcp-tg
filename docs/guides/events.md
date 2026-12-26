@@ -49,7 +49,7 @@ The payload is enough to decide whether the message matters. Read the whole mess
 
 | Field | Meaning |
 | --- | --- |
-| `messageId` | ID of the service message. `tg_messages_get` returns the rest of what it says, such as the new title |
+| `messageId` | ID of the service message. `tg_messages_get` returns the rest of what it says, such as the new title, or the IDs of the checklist tasks that were marked or added |
 | `peer` | Numeric ID of the chat the message is in, as for a message |
 | `topicId` | Forum topic, or root of the reply thread, the message belongs to, when it has one |
 | `from` | Sender, normally who did it: `id`, `type`, `name`, `username`. When Telegram names no sender, as for an action taken in a channel's own name, the chat itself stands in; absent when Telegram's answer does not describe the chat either |

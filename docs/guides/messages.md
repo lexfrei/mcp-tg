@@ -99,9 +99,11 @@ On a change of the chat photo, `tg_media_view`, `tg_media_download` and `tg_medi
 | `scheduleDate` | Unix time an approved suggested post is scheduled for |
 | `balanceTooLow` | The suggested post was approved, but the user's balance does not cover its price; absent otherwise |
 | `payerInitiated` | The payer refunded the Stars a suggested post was paid with; absent when the post was deleted too early instead |
+| `completedTasks` / `uncompletedTasks` | IDs of the [checklist](#checklists) tasks marked as done, and of those marked as not done |
+| `tasks` | Tasks added to a checklist, each with `id`, `text` and `entities` |
 | `rawType` | Telegram's own name of the action, only with `other` |
 
-Actions: `chat_created`, `channel_created`, `member_joined`, `member_joined_by_link`, `member_joined_by_request`, `members_added`, `member_left`, `member_removed`, `title_changed`, `photo_changed`, `photo_removed`, `message_pinned`, `migrated_to`, `migrated_from`, `topic_created`, `topic_edited`, `phone_call`, `conference_call`, `group_call_started`, `group_call_ended`, `auto_delete_changed`, `gift`, `gift_offer`, `gift_offer_declined`, `gift_onchain_offer`, `suggested_post_approved`, `suggested_post_rejected`, `suggested_post_paid`, `suggested_post_refunded`, `giveaway_started`, `giveaway_ended`, `giveaway_prize`, `payment_sent`, `payment_refunded`, `boosts_applied`, `gram_transfer`, `ton_connect_request`, `no_paid_messages_token_used`, `message_price_changed`, `theme_changed`, `wallpaper_changed`, `other`. Everything without a value of its own comes as `other`, with `rawType` such as `messageActionScreenshotTaken`.
+Actions: `chat_created`, `channel_created`, `member_joined`, `member_joined_by_link`, `member_joined_by_request`, `members_added`, `member_left`, `member_removed`, `title_changed`, `photo_changed`, `photo_removed`, `message_pinned`, `migrated_to`, `migrated_from`, `topic_created`, `topic_edited`, `phone_call`, `conference_call`, `group_call_started`, `group_call_ended`, `auto_delete_changed`, `gift`, `gift_offer`, `gift_offer_declined`, `gift_onchain_offer`, `suggested_post_approved`, `suggested_post_rejected`, `suggested_post_paid`, `suggested_post_refunded`, `giveaway_started`, `giveaway_ended`, `giveaway_prize`, `payment_sent`, `payment_refunded`, `boosts_applied`, `gram_transfer`, `ton_connect_request`, `no_paid_messages_token_used`, `message_price_changed`, `theme_changed`, `wallpaper_changed`, `checklist_tasks_marked`, `checklist_tasks_added`, `other`. Everything without a value of its own comes as `other`, with `rawType` such as `messageActionScreenshotTaken`.
 
 For `message_pinned` the object does not say which message was pinned. The reply header does: `replyTo.messageId` is the ID of the pinned message, and [`resolveReplies: true`](#resolving-parent-messages) puts its text in `replyToMessage.text`. Checked on a live account in a private supergroup.
 
@@ -163,6 +165,8 @@ A message with a [checklist](https://core.telegram.org/api/todo) has `type: "che
 | `entities` | Formatting of the text, with offsets counted from the start of this task; absent when there is none |
 | `completedBy` | Who completed the task, in the shape of `forward.from`; absent while the task is open. It is not always a user: a task completed by an anonymous group admin is credited to the group, or to the identity the admin sends as by default |
 | `completedAt` | Unix time of the completion |
+
+Two [service messages](#service-messages) report changes: `checklist_tasks_marked` when tasks were marked as done or not done, and `checklist_tasks_added` when tasks were added. Neither names the checklist in `service`. TDLib, Telegram's own client library, takes it from the reply header, which is `replyTo.messageId` here; this has not been checked against a live account. Telegram documents that tasks added by editing the message itself produce no `checklist_tasks_added`.
 
 Telegram sets the largest size of a checklist in its [client configuration](https://core.telegram.org/api/config): `todo_items_max` tasks, `todo_item_length_max` for the text of a task and `todo_title_length_max` for the title. The example on that page has 30, 200 and 255. The server hands these values out, so they can change, and this server does not read them.
 

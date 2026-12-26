@@ -12,7 +12,7 @@ type Checklist struct {
 }
 
 // ChecklistTask is one task of a checklist. CompletedBy is nil while the task
-// is open.
+// is open, and always nil in ServiceAction.Tasks.
 type ChecklistTask struct {
 	ID          int      `json:"id"`
 	Text        string   `json:"text"`
@@ -66,5 +66,18 @@ func fillChecklistRefs(list *Checklist, users, chats map[int64]peerRef) {
 
 	for idx := range list.Tasks {
 		fillPeerRef(list.Tasks[idx].CompletedBy, users, chats)
+	}
+}
+
+func checklistAction(action tg.MessageActionClass) *ServiceAction {
+	switch typed := action.(type) {
+	case *tg.MessageActionTodoCompletions:
+		return &ServiceAction{
+			Action: ServiceChecklistTasksMarked, CompletedTasks: typed.Completed, UncompletedTasks: typed.Incompleted,
+		}
+	case *tg.MessageActionTodoAppendTasks:
+		return &ServiceAction{Action: ServiceChecklistTasksAdded, Tasks: checklistTasks(typed.List)}
+	default:
+		return nil
 	}
 }

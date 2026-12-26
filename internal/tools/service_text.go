@@ -51,6 +51,8 @@ func servicePhrases() map[string]string {
 		telegram.ServiceMessagePriceChanged:   "changed the price of a message",
 		telegram.ServiceThemeChanged:          "changed the chat theme",
 		telegram.ServiceWallpaperChanged:      "changed the chat wallpaper",
+		telegram.ServiceChecklistTasksMarked:  "marked checklist tasks",
+		telegram.ServiceChecklistTasksAdded:   "added checklist tasks",
 	}
 }
 
@@ -139,6 +141,8 @@ func serviceDetails(action *telegram.ServiceAction) []string {
 
 		return append(details, formatSeconds(action.Period))
 	}
+
+	details = append(details, checklistDetails(action)...)
 
 	return append(details, callDetails(action)...)
 }

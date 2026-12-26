@@ -83,3 +83,21 @@ func TestChecklist_NamesWhoCompletedATask(t *testing.T) {
 		t.Errorf("echoed checklist = %+v, want %+v", echo.Checklist, want)
 	}
 }
+
+func TestConvertServiceMessage_ChecklistActions(t *testing.T) {
+	checkServiceCases(t, map[string]serviceCase{
+		"marked": {
+			action: &tg.MessageActionTodoCompletions{Completed: []int{1, 4}, Incompleted: []int{5}},
+			want: ServiceAction{
+				Action: ServiceChecklistTasksMarked, CompletedTasks: []int{1, 4}, UncompletedTasks: []int{5},
+			},
+		},
+		"added": {
+			action: &tg.MessageActionTodoAppendTasks{List: groceries().Todo.List[1:]},
+			want: ServiceAction{Action: ServiceChecklistTasksAdded, Tasks: []ChecklistTask{
+				{ID: 4, Text: "Rye bread", Entities: []Entity{{Type: EntityTypeItalic, Length: 3}}},
+				{ID: 5, Text: "Eggs"},
+			}},
+		},
+	})
+}

@@ -83,7 +83,7 @@ internal/telegram/           Telegram abstraction layer
   wrapper_helpers.go         Helper functions for wrapper (extractors, converters)
   convert.go                 tg types → domain types conversion
   service.go                 Service messages: tg.MessageService → ServiceAction
-  checklists.go              Checklists: the message payload
+  checklists.go              Checklists: the message payload and the two service actions about them
   service_gifts.go           Its gift, offer, suggested-post, giveaway, payment, boost, wallet and chat-appearance actions
   login.go                   Login: a step-wise Telegram login driven one answer at a time
   login_api.go               NewLoginAPI: gotd's auth client plus the email requests the login makes
@@ -113,7 +113,7 @@ internal/tools/              MCP tool handlers (123 tools)
   helpers.go                 Shared helpers (deref, FormatPeer, formatPeerRef, formatUserName, peerLabel)
   format.go                  Output formatting (timestamps, messages, dialogs)
   service_text.go            One-line wording of a service action
-  checklist_text.go          Text of a checklist
+  checklist_text.go          Text of a checklist and of the tasks a service message names
   service_gift_text.go       The same for gifts, offers, suggested posts, giveaways, payments, boosts and chat appearance
   file_roots.go              File path validation against the TELEGRAM_FILE_ROOTS allowlist
   new_messages.go            One-page read of what follows a message in a chat or thread, behind tg_messages_wait and events/poll
@@ -332,7 +332,7 @@ Who sees them is each reader's choice. `tg_messages_list` only with `includeServ
 
 ### Checklists (reading)
 
-`extractChecklist` (`internal/telegram/checklists.go`) reads `messageMediaToDo` into `Message.Checklist` and joins each task with its completion by task ID; a completion of a task the list no longer has is dropped. `Text` stays what Telegram sent and never repeats the list, which is why `replyToMessage` carries the title of a checklist parent in `checklist`. `fillChecklistRefs` names who completed a task and has to run wherever a message is enriched, which is `convertMessages` for reads and `enrichUpdateMessage` for echoes (`TestChecklist_NamesWhoCompletedATask`). In the text form the completion stands before the task's text, so that text cannot pass for one (`TestFormatMessage_ChecklistCannotForgeALine`). Entity offsets count from the start of their own title or task. `message.received` carries the list whole, as `ChecklistData`, because event payloads label peers where a `PeerRef` carries a number. Telegram's `MessagesFilter` has no checklist constructor, hence a `type` and no `filter`.
+`extractChecklist` (`internal/telegram/checklists.go`) reads `messageMediaToDo` into `Message.Checklist` and joins each task with its completion by task ID; a completion of a task the list no longer has is dropped. `Text` stays what Telegram sent and never repeats the list, which is why `replyToMessage` carries the title of a checklist parent in `checklist`. `fillChecklistRefs` names who completed a task and has to run wherever a message is enriched, which is `convertMessages` for reads and `enrichUpdateMessage` for echoes (`TestChecklist_NamesWhoCompletedATask`). In the text form the completion stands before the task's text, so that text cannot pass for one (`TestFormatMessage_ChecklistCannotForgeALine`), and the text of an added task is quoted with its quotes escaped, so it cannot pass for another task (`TestServiceText`). Entity offsets count from the start of their own title or task. `message.received` carries the list whole, as `ChecklistData`, because event payloads label peers where a `PeerRef` carries a number. The service event keeps to `action` and `users`, so task IDs are read with `tg_messages_get`. Telegram's `MessagesFilter` has no checklist constructor, hence a `type` and no `filter`.
 
 ### Search filters and global pagination
 

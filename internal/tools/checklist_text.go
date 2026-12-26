@@ -41,3 +41,23 @@ func writeChecklistLines(buf *strings.Builder, list *telegram.Checklist) {
 		fmt.Fprintf(buf, "task %d %s: %s\n", task.ID, state, singleLine(task.Text))
 	}
 }
+
+func checklistDetails(action *telegram.ServiceAction) []string {
+	details := make([]string, 0, len(action.CompletedTasks)+len(action.UncompletedTasks)+len(action.Tasks))
+
+	for _, id := range action.CompletedTasks {
+		details = append(details, fmt.Sprintf("#%d done", id))
+	}
+
+	for _, id := range action.UncompletedTasks {
+		details = append(details, fmt.Sprintf("#%d not done", id))
+	}
+
+	// Without the escaping a task's text could close its quotes and add a task.
+	escape := strings.NewReplacer(`\`, `\\`, `"`, `\"`)
+	for _, task := range action.Tasks {
+		details = append(details, fmt.Sprintf("#%d ", task.ID)+`"`+escape.Replace(singleLine(task.Text))+`"`)
+	}
+
+	return details
+}

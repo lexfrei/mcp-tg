@@ -49,6 +49,13 @@ func TestServiceText(t *testing.T) {
 		"auto-delete timer set automatically from the default of Bob [@bob] (24h0m0s)": {
 			Action: telegram.ServiceAutoDeleteChanged, Period: 86400, AutoSettingFrom: &bob,
 		},
+		"marked checklist tasks (#1 done, #4 done, #5 not done)": {
+			Action: telegram.ServiceChecklistTasksMarked, CompletedTasks: []int{1, 4}, UncompletedTasks: []int{5},
+		},
+		`added checklist tasks (#4 "Rye bread", #5 "a\", #6 \"b\\ c")`: {
+			Action: telegram.ServiceChecklistTasksAdded,
+			Tasks:  []telegram.ChecklistTask{{ID: 4, Text: "Rye bread"}, {ID: 5, Text: "a\", #6 \"b\\\nc"}},
+		},
 		`changed the title to "👨‍💻 Dev"`:     {Action: telegram.ServiceTitleChanged, Title: "👨‍💻 Dev"},
 		"other messageActionScreenshotTaken": {Action: telegram.ServiceOther, RawType: "messageActionScreenshotTaken"},
 	} {

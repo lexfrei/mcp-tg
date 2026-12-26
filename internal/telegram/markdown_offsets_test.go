@@ -412,22 +412,22 @@ func TestValidateMarkdown_CapsTheSourceLength(t *testing.T) {
 	}
 }
 
-// parseTime is the best of up to three runs, which stops early once one is
-// within the budget: only a slow input needs the noise removed.
+// parseTime is the processor time of the best of up to three runs, which stops
+// early once one is within the budget: only a slow input needs the noise removed.
 func parseTime(t *testing.T, source string, budget time.Duration) time.Duration {
 	t.Helper()
 
 	var best time.Duration
 
 	for run := range 3 {
-		started := time.Now()
+		started := cpuTime(t)
 
 		err := ValidateMarkdown(source)
 		if errors.Is(err, ErrMarkdownTooLong) {
 			t.Fatal("the source is over the cap and was not parsed")
 		}
 
-		if elapsed := time.Since(started); run == 0 || elapsed < best {
+		if elapsed := cpuTime(t) - started; run == 0 || elapsed < best {
 			best = elapsed
 		}
 
@@ -505,8 +505,8 @@ func TestMaxMarkdownSource_LeavesRoomForMarkup(t *testing.T) {
 
 // Sources that are slow, or were with an earlier parser. One that reads on
 // from the same place more than once can take minutes on them.
-// The budget is far above what they take, to leave room for a loaded
-// machine and the race detector.
+// The budget is processor time, so that a busy machine does not use it up, and
+// far above what they take, to leave room for the race detector.
 func TestValidateMarkdown_HostileSourcesAtTheCap(t *testing.T) {
 	const budget = 20 * time.Second
 
@@ -565,27 +565,39 @@ func TestValidateMarkdown_HostileSourcesAtTheCap(t *testing.T) {
 		"quotes and targets between brackets": "* *" + half[:len(half)-10] + `<** "](<<** "](<` + strings.Repeat("<", len(half)) + "\n)",
 		"unpaired markers and open targets":   unpaired + repeated("\n)", "[", "](")[len(unpaired)*2:],
 	} {
-		t.Run(name, func(t *testing.T) {
+		passed := t.Run(name, func(t *testing.T) {
 			length := utf8.RuneCountInString(source)
 			if length > MaxMarkdownSource {
 				t.Fatalf("%d characters are over the cap and would not be parsed", length)
 			}
 
-			done := make(chan time.Duration, 1)
-			started := time.Now()
+			done := make(chan struct{})
+			started := cpuTime(t)
 
 			go func() {
-				_ = ValidateMarkdown(source)
+				defer close(done)
 
-				done <- time.Since(started)
+				_ = ValidateMarkdown(source)
 			}()
 
-			select {
-			case elapsed := <-done:
-				t.Logf("%d characters took %v", length, elapsed)
-			case <-time.After(budget):
-				t.Fatalf("%d characters took more than %v", length, budget)
+			tick := time.NewTicker(100 * time.Millisecond)
+			defer tick.Stop()
+
+			for {
+				select {
+				case <-done:
+					t.Logf("%d characters took %v", length, cpuTime(t)-started)
+
+					return
+				case <-tick.C:
+					if used := cpuTime(t) - started; used > budget {
+						t.Fatalf("%d characters took more than %v", length, budget)
+					}
+				}
 			}
 		})
+		if !passed {
+			t.Fatal("the source above failed and may still be being parsed, so no other one can be timed")
+		}
 	}
 }

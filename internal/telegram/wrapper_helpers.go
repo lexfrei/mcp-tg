@@ -160,7 +160,7 @@ func buildMultiMediaRequest(
 		Silent:     opts.Silent,
 	}
 
-	if reply := buildReplyTo(opts.TopicID, opts.ReplyTo); reply != nil {
+	if reply := buildReplyTo(&opts); reply != nil {
 		req.ReplyTo = reply
 	}
 
@@ -196,7 +196,8 @@ func applySendAs(sendAs *InputPeer, set func(tg.InputPeerClass)) {
 // Returns nil when neither topicID nor replyTo is set.
 // When topicID is set without replyTo, sets ReplyToMsgID=topicID
 // (Telegram requires reply_to_msg_id when top_msg_id is used).
-func buildReplyTo(topicID, replyTo int) *tg.InputReplyToMessage {
+func buildReplyTo(opts *SendOpts) *tg.InputReplyToMessage {
+	topicID, replyTo := opts.TopicID, opts.ReplyTo
 	if topicID <= 0 && replyTo <= 0 {
 		return nil
 	}
@@ -211,6 +212,10 @@ func buildReplyTo(topicID, replyTo int) *tg.InputReplyToMessage {
 
 	if topicID > 0 {
 		reply.SetTopMsgID(topicID)
+	}
+
+	if opts.ReplyToTask > 0 {
+		reply.SetTodoItemID(opts.ReplyToTask)
 	}
 
 	return reply

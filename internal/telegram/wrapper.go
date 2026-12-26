@@ -1123,7 +1123,7 @@ func (w *Wrapper) SendFile(ctx context.Context, peer InputPeer, path, caption st
 
 	applySendMediaCaption(req, caption, opts.ParseMode)
 
-	if reply := buildReplyTo(opts.TopicID, opts.ReplyTo); reply != nil {
+	if reply := buildReplyTo(&opts); reply != nil {
 		req.ReplyTo = reply
 	}
 
@@ -3270,7 +3270,7 @@ func (w *Wrapper) sendText(ctx context.Context, peer InputPeer, text string, opt
 		return nil, validErr
 	}
 
-	if reply := buildReplyTo(opts.TopicID, opts.ReplyTo); reply != nil {
+	if reply := buildReplyTo(&opts); reply != nil {
 		req.ReplyTo = reply
 	}
 

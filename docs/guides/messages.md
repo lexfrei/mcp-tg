@@ -173,6 +173,10 @@ Telegram sets the largest size of a checklist in its [client configuration](http
 
 Telegram's search has no filter for checklists. `tg_messages_list` with `type: "checklist"` finds them by reading the history.
 
+### Replying to a Task
+
+`tg_messages_send`, `tg_messages_send_contact`, `tg_media_send_voice` and `tg_inline_send` accept an optional `replyToTask`: the `id` of a task in the checklist that `replyTo` names. Without `replyTo` it is rejected. What Telegram does with the ID of a task the checklist does not have is not documented. On reads such a reply carries the ID in [`replyTo.taskId`](#reply-metadata).
+
 ## Reply Metadata
 
 A message that replies to another carries a structured `replyTo` object on its `messages[]` entry. The field is omitted entirely when the message is not a reply, so its presence is the reply test — there is no zero-value sentinel to check. All five read tools populate it.

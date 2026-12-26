@@ -164,6 +164,11 @@ var ErrTopicIDOnNonForum = errors.New(
 	"topicId is only valid for forum-enabled supergroups; this chat is not a forum",
 )
 
+// ErrReplyToTask is returned when replyToTask cannot name a task.
+var ErrReplyToTask = errors.New(
+	"replyToTask is a positive task ID and needs replyTo, the message with the checklist",
+)
+
 // ErrTooManyIDs is returned when too many message IDs are provided.
 var ErrTooManyIDs = errors.New("too many IDs (max 100)")
 

@@ -833,6 +833,10 @@ func registerTools(
 	tools.AddTool(server, registry, gate, tools.PollsCreateTool(), tools.NewPollsCreateHandler(client))
 	tools.AddTool(server, registry, gate, tools.PollsGetTool(), tools.NewPollsGetHandler(client))
 	tools.AddTool(server, registry, gate, tools.PollsVoteTool(), tools.NewPollsVoteHandler(client))
+	tools.AddTool(server, registry, gate, tools.ChecklistsCreateTool(), tools.NewChecklistsCreateHandler(client))
+	tools.AddTool(server, registry, gate, tools.ChecklistsMarkTool(), tools.NewChecklistsMarkHandler(client))
+	tools.AddTool(server, registry, gate, tools.ChecklistsAddTasksTool(), tools.NewChecklistsAddTasksHandler(client))
+	tools.AddTool(server, registry, gate, tools.ChecklistsEditTool(), tools.NewChecklistsEditHandler(client))
 	tools.AddTool(server, registry, gate, tools.BotsGetInfoTool(), tools.NewBotsGetInfoHandler(client))
 
 	// Group administration.

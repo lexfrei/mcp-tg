@@ -25,6 +25,9 @@ import (
 var companionMentions = map[string][]string{
 	"tg_chats_get_send_as":         {"tg_chats_set_send_as"},
 	"tg_chats_search_public":       {"tg_contacts_search", "tg_dialogs_search"},
+	"tg_checklists_create":         {"tg_chats_get_send_as"},
+	"tg_checklists_edit":           {"tg_messages_get"},
+	"tg_checklists_mark":           {"tg_messages_get"},
 	"tg_contacts_search":           {"tg_chats_search_public"},
 	"tg_dialogs_search":            {"tg_chats_search_public"},
 	"tg_folders_delete":            {"tg_folders_leave"},

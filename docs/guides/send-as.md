@@ -1,6 +1,6 @@
 # Posting as a channel (`sendAs`)
 
-Telegram lets an account post into a supergroup under the identity of a channel it administrates, rather than under its own name. Nine tools take an optional `sendAs` parameter for this: `tg_messages_send`, `tg_messages_send_file`, `tg_media_send_album`, `tg_messages_forward`, `tg_topics_create`, `tg_stickers_send`, `tg_media_send_voice`, `tg_inline_send` and `tg_messages_send_contact`.
+Telegram lets an account post into a supergroup under the identity of a channel it administrates, rather than under its own name. Ten tools take an optional `sendAs` parameter for this: `tg_messages_send`, `tg_messages_send_file`, `tg_media_send_album`, `tg_messages_forward`, `tg_topics_create`, `tg_stickers_send`, `tg_media_send_voice`, `tg_inline_send`, `tg_messages_send_contact` and `tg_checklists_create`.
 
 Omitting `sendAs` does **not** force your own account — it lets the server apply the chat's saved default, exactly as the official clients do. That default is your account until `tg_chats_set_send_as` changes it, after which every send that omits `sendAs` posts as the saved identity. Pass `sendAs` explicitly when the identity matters.
 
@@ -14,7 +14,7 @@ When Telegram refuses an identity it does not say so plainly. Posting as a chann
 
 No amount of client code can add these:
 
-- **Reactions and poll votes cannot name an identity per call.** `messages.sendReaction` has no `send_as` field, so those follow the chat default set through `tg_chats_set_send_as`. That is the only lever.
+- **Reactions, poll votes and checklist marks cannot name an identity per call.** Their requests have no `send_as` field. Reactions and votes follow the chat default set through `tg_chats_set_send_as`. That is the only lever. For marks on a [checklist](messages.md#checklists) Telegram documents this only for anonymous group admins, who mark tasks as the group or as that default.
 - **Drafts always belong to the account.** `messages.saveDraft` has no `send_as` field, so `tg_drafts_set` is unaffected by any of this.
 - **Direct messages and legacy basic groups have no send-as at all.** Both send-as tools reject those peers before the round trip.
 - **Only identities the server offers.** You cannot post as a channel you do not administrate, and `premiumRequired` cannot be bypassed.

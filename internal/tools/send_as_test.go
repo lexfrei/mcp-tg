@@ -83,6 +83,19 @@ func TestMessagesSendHandler_OmitsSendAsWhenAbsent(t *testing.T) {
 	}
 }
 
+func TestChecklistsCreateHandler_PassesSendAs(t *testing.T) {
+	mock := sendAsMock()
+
+	_, _, err := NewChecklistsCreateHandler(mock)(context.Background(), nil, ChecklistsCreateParams{
+		ParseMode: "plain", Peer: "@group", Title: "t", Tasks: []string{"a"}, SendAs: new(sendAsRef),
+	})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	assertSendAsChannel(t, mock.lastSendOpts.SendAs)
+}
+
 func TestMessagesSendFileHandler_PassesSendAs(t *testing.T) {
 	mock := sendAsMock()
 	handler := NewMessagesSendFileHandler(mock, nil)

@@ -157,13 +157,18 @@ type mockClient struct {
 	folderLinkPeers  []telegram.InputPeer
 
 	// Bot keyboards and polls.
-	buttons      []telegram.MessageButton
-	press        *telegram.ButtonPress
-	lastPress    [2]int
-	botInfo      *telegram.BotInfo
-	poll         *telegram.Poll
-	lastPollOpts *telegram.PollOpts
-	lastVote     []int
+	buttons           []telegram.MessageButton
+	press             *telegram.ButtonPress
+	lastPress         [2]int
+	botInfo           *telegram.BotInfo
+	poll              *telegram.Poll
+	lastPollOpts      *telegram.PollOpts
+	lastVote          []int
+	checklist         telegram.Checklist
+	lastNewChecklist  *telegram.NewChecklist
+	lastMarks         [2][]int
+	lastAddedTasks    []string
+	lastChecklistEdit *telegram.ChecklistEdit
 
 	// Group administration.
 	lastBan        [2]telegram.InputPeer
@@ -1000,6 +1005,44 @@ func (m *mockClient) VotePoll(_ context.Context, peer telegram.InputPeer, _ int,
 	m.lastVote = indexes
 
 	return m.err
+}
+
+func (m *mockClient) SendChecklist(
+	_ context.Context, peer telegram.InputPeer, list *telegram.NewChecklist, opts telegram.SendOpts,
+) (*telegram.Message, error) {
+	m.lastPeer = peer
+	m.lastNewChecklist = list
+	m.lastSendOpts = opts
+
+	return m.message, m.err
+}
+
+func (m *mockClient) MarkChecklistTasks(
+	_ context.Context, peer telegram.InputPeer, _ int, done, notDone []int,
+) error {
+	m.lastPeer = peer
+	m.lastMarks = [2][]int{done, notDone}
+
+	return m.err
+}
+
+func (m *mockClient) AddChecklistTasks(
+	_ context.Context, peer telegram.InputPeer, _ int, tasks []string, parseMode string,
+) ([]telegram.ChecklistTask, error) {
+	m.lastPeer = peer
+	m.lastAddedTasks = tasks
+	m.lastParseMode = parseMode
+
+	return m.checklist.Tasks, m.err
+}
+
+func (m *mockClient) EditChecklist(
+	_ context.Context, peer telegram.InputPeer, _ int, edit *telegram.ChecklistEdit,
+) (*telegram.Checklist, error) {
+	m.lastPeer = peer
+	m.lastChecklistEdit = edit
+
+	return &m.checklist, m.err
 }
 
 func (m *mockClient) BanMember(_ context.Context, group, user telegram.InputPeer, untilDate int, unban bool) error {

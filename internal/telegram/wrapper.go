@@ -68,6 +68,10 @@ type Wrapper struct {
 	// read, which would undo a delete landing in between. A delete resent
 	// after a lost answer would remove a folder a create took the freed id for.
 	folderMu sync.Mutex
+	// checklistMu serializes checklist edits and adds, which depend on what they read.
+	// An edit writes the whole list back, which would undo another write landing
+	// in between, and two adds would pick the same task IDs.
+	checklistMu sync.Mutex
 
 	logger *slog.Logger // nil discards
 }

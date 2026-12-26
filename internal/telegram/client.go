@@ -24,6 +24,7 @@ type Client interface {
 	StatusClient
 	SendAsClient
 	BotClient
+	ChecklistClient
 	PeerResolver
 }
 
@@ -213,6 +214,14 @@ type BotClient interface {
 	SendPoll(ctx context.Context, peer InputPeer, opts *PollOpts) (*Message, error)
 	GetPoll(ctx context.Context, peer InputPeer, msgID int) (*Poll, error)
 	VotePoll(ctx context.Context, peer InputPeer, msgID int, indexes []int) error
+}
+
+// ChecklistClient writes checklists; a read of the message returns one.
+type ChecklistClient interface {
+	SendChecklist(ctx context.Context, peer InputPeer, list *NewChecklist, opts SendOpts) (*Message, error)
+	MarkChecklistTasks(ctx context.Context, peer InputPeer, msgID int, done, notDone []int) error
+	AddChecklistTasks(ctx context.Context, peer InputPeer, msgID int, tasks []string, parseMode string) ([]ChecklistTask, error)
+	EditChecklist(ctx context.Context, peer InputPeer, msgID int, edit *ChecklistEdit) (*Checklist, error)
 }
 
 // PeerResolver resolves string identifiers to InputPeer.

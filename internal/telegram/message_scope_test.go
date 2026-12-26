@@ -349,6 +349,11 @@ func scopedCalls(t *testing.T) map[string]func(wrapper *Wrapper, peer InputPeer,
 
 			return err
 		},
+		"a checklist": func(w *Wrapper, peer InputPeer, opts SendOpts) error {
+			_, err := w.SendChecklist(ctx, peer, &NewChecklist{Title: "title", Tasks: []string{"task"}}, opts)
+
+			return err
+		},
 		"an inline result": func(w *Wrapper, peer InputPeer, opts SendOpts) error {
 			_, err := w.SendInlineResult(ctx, peer, 1, "id", opts)
 

@@ -118,6 +118,10 @@ var allowlistPassThrough = map[string]string{
 	"SendPoll":                viaResolvePeer,
 	"GetPoll":                 scopedByWrapper,
 	"VotePoll":                scopedByWrapper,
+	"SendChecklist":           idChecked,
+	"MarkChecklistTasks":      scopedByWrapper,
+	"AddChecklistTasks":       scopedByWrapper,
+	"EditChecklist":           scopedByWrapper,
 }
 
 // PeerAllowlist embeds Client, so a method added to Client later reaches the

@@ -78,12 +78,13 @@ cmd/mcp-tg/proxy.go         TELEGRAM_PROXY → gotd dcs.Resolver (SOCKS5 via x/n
 internal/config/             Env var loading and validation (access.go: TELEGRAM_ALLOWED_PEERS / READ_ONLY / TOOLS / DISABLED_TOOLS)
 internal/telegram/           Telegram abstraction layer
   types.go                   Domain types (Message, User, Dialog, etc.)
-  client.go                  Client interface (16 sub-interfaces)
+  client.go                  Client interface (17 sub-interfaces)
   wrapper.go                 gotd/td implementation of Client
   wrapper_helpers.go         Helper functions for wrapper (extractors, converters)
   convert.go                 tg types → domain types conversion
   service.go                 Service messages: tg.MessageService → ServiceAction
   checklists.go              Checklists: the message payload and the two service actions about them
+  checklist_write.go         Checklists: SendChecklist, MarkChecklistTasks, AddChecklistTasks, EditChecklist
   service_gifts.go           Its gift, offer, suggested-post, giveaway, payment, boost, wallet and chat-appearance actions
   login.go                   Login: a step-wise Telegram login driven one answer at a time
   login_api.go               NewLoginAPI: gotd's auth client plus the email requests the login makes

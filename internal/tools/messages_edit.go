@@ -13,7 +13,7 @@ type MessagesEditParams struct {
 	Peer      string `json:"peer"      jsonschema:"@username, t.me/ link, or numeric ID"`
 	MessageID int    `json:"messageId" jsonschema:"ID of the message to edit"`
 	Text      string `json:"text"      jsonschema:"New message text"`
-	ParseMode string `json:"parseMode" jsonschema:"'plain' (no formatting) or 'commonmark' (CommonMark subset)"`
+	ParseMode string `json:"parseMode" jsonschema:"How text is formatted"`
 
 	NoWebpage *bool `json:"noWebpage,omitempty" jsonschema:"Suppress the link preview, dropping any it had (default true; pass false for one)"`
 
@@ -100,7 +100,7 @@ func MessagesEditTool() *mcp.Tool {
 	return &mcp.Tool{
 		Name: "tg_messages_edit",
 		Description: "Edit an existing message in a Telegram chat " +
-			"(parseMode is required: 'plain' or 'commonmark')",
+			"(parseMode is required: 'plain', 'commonmark', 'markdownv2' or 'html')",
 		InputSchema: withDefault(
 			textInputSchema[MessagesEditParams](), "noWebpage", defaultNoWebpage),
 		Annotations: idempotentAnnotations(),

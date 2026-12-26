@@ -1,6 +1,7 @@
 package tools
 
 import (
+	"slices"
 	"testing"
 )
 
@@ -64,8 +65,8 @@ func TestBoolJSONFields_NotAStruct(t *testing.T) {
 func TestInputSchemaWithEnum_PatchesOnlyTheNamedProperty(t *testing.T) {
 	schema := inputSchemaWithEnum[MessagesSendParams]("parseMode", parseModeEnum())
 
-	if got := schema.Properties["parseMode"].Enum; len(got) != 2 || got[0] != "plain" || got[1] != "commonmark" {
-		t.Errorf("parseMode enum = %v, want [plain commonmark]", got)
+	if got := schema.Properties["parseMode"].Enum; !slices.Equal(got, []any{"plain", "commonmark", "markdownv2", "html"}) {
+		t.Errorf("parseMode enum = %v, want [plain commonmark markdownv2 html]", got)
 	}
 
 	if schema.Properties["peer"].Enum != nil {

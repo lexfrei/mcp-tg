@@ -14,7 +14,7 @@ type MessagesSendParams struct {
 	Text         string  `json:"text"                   jsonschema:"Message text to send"`
 	TopicID      *int    `json:"topicId,omitempty"      jsonschema:"Forum topic ID to send into"`
 	ReplyTo      *int    `json:"replyTo,omitempty"      jsonschema:"Message ID to reply to"`
-	ParseMode    string  `json:"parseMode"              jsonschema:"'plain' (no formatting) or 'commonmark' (CommonMark subset)"`
+	ParseMode    string  `json:"parseMode"              jsonschema:"How text is formatted"`
 	Silent       *bool   `json:"silent,omitempty"       jsonschema:"Send without notification sound"`
 	NoWebpage    *bool   `json:"noWebpage,omitempty"    jsonschema:"Suppress the link preview (default true; pass false for one)"`
 	ScheduleDate *int    `json:"scheduleDate,omitempty" jsonschema:"Unix timestamp to schedule message for later delivery"`
@@ -142,7 +142,7 @@ func MessagesSendTool() *mcp.Tool {
 	return &mcp.Tool{
 		Name: "tg_messages_send",
 		Description: "Send a text message to a Telegram chat (silent mode, scheduling; " +
-			"parseMode is required: 'plain' or 'commonmark')",
+			"parseMode is required: 'plain', 'commonmark', 'markdownv2' or 'html')",
 		InputSchema: withDefault(
 			textInputSchema[MessagesSendParams](), "noWebpage", defaultNoWebpage),
 		Annotations: writeAnnotations(),

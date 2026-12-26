@@ -121,6 +121,12 @@ func TestValidateTextMarkup_Matrix(t *testing.T) {
 			telegram.ParseModeCommonMark, true, "a **b** c",
 			ErrAllowRawMarkdownWithoutPlain,
 		},
+		{"plain html passes", telegram.ParseModePlain, false, "a <b>b</b> c", nil},
+		{"html passes", telegram.ParseModeHTML, false, "a <b>b</b> c", nil},
+		{"html override rejected", telegram.ParseModeHTML, true, "a", ErrAllowRawMarkdownWithoutPlain},
+		{"markdownv2 passes", telegram.ParseModeMarkdownV2, false, "a *b* c", nil},
+		{"markdownv2 override rejected", telegram.ParseModeMarkdownV2, true, "a", ErrAllowRawMarkdownWithoutPlain},
+		{"empty html passes", telegram.ParseModeHTML, false, "", nil},
 	}
 
 	for _, tc := range cases {
@@ -142,38 +148,53 @@ func TestTextTools_CommonmarkRefusesBeforeAnyRequest(t *testing.T) {
 		"source over the cap":        {strings.Repeat("a", telegram.MaxMarkdownSource+1), telegram.ErrMarkdownTooLong},
 	} {
 		t.Run(name, func(t *testing.T) {
-			assertTextToolsRefuse(t, tc.text, tc.want)
+			assertTextToolsRefuse(t, "commonmark", tc.text, func(err error) bool { return errors.Is(err, tc.want) })
 		})
 	}
 }
 
-func assertTextToolsRefuse(t *testing.T, bad string, want error) {
+func TestTextTools_BotAPIModesRefuseBeforeAnyRequest(t *testing.T) {
+	overCap := strings.Repeat("a", telegram.MaxMarkdownSource+1)
+
+	for mode, malformed := range map[string]string{telegram.ParseModeHTML: "a\n<b>b", telegram.ParseModeMarkdownV2: "a\n*b"} {
+		t.Run(mode, func(t *testing.T) {
+			assertTextToolsRefuse(t, mode, malformed, func(err error) bool {
+				var markup *telegram.MarkupError
+
+				return errors.As(err, &markup) && markup.Line == 2 && markup.Column == 1 && strings.HasPrefix(err.Error(), mode+": line 2")
+			})
+			assertTextToolsRefuse(t, mode, overCap, func(err error) bool { return errors.Is(err, telegram.ErrMarkdownTooLong) })
+		})
+	}
+}
+
+func assertTextToolsRefuse(t *testing.T, mode, bad string, wanted func(err error) bool) {
 	t.Helper()
 
 	ctx := context.Background()
 
 	_, _, sendErr := NewMessagesSendHandler(&mockClient{})(ctx, nil, MessagesSendParams{
-		Peer: "@chat", Text: bad, ParseMode: "commonmark",
+		Peer: "@chat", Text: bad, ParseMode: mode,
 	})
 	_, _, editErr := NewMessagesEditHandler(&mockClient{})(ctx, nil, MessagesEditParams{
-		Peer: "@chat", MessageID: 5, Text: bad, ParseMode: "commonmark",
+		Peer: "@chat", MessageID: 5, Text: bad, ParseMode: mode,
 	})
 	_, _, fileErr := NewMessagesSendFileHandler(&mockClient{}, nil)(ctx, emptyToolRequest(), MessagesSendFileParams{
-		Peer: "@chat", Path: "/tmp/f", Caption: &bad, ParseMode: "commonmark",
+		Peer: "@chat", Path: "/tmp/f", Caption: &bad, ParseMode: mode,
 	})
 	_, _, albumErr := NewMediaSendAlbumHandler(&mockClient{}, nil)(ctx, emptyToolRequest(), MediaSendAlbumParams{
-		Peer: "@chat", Paths: []string{"/tmp/a"}, Caption: &bad, ParseMode: "commonmark",
+		Peer: "@chat", Paths: []string{"/tmp/a"}, Caption: &bad, ParseMode: mode,
 	})
 	_, _, draftErr := NewDraftsSetHandler(&mockClient{})(ctx, nil, DraftsSetParams{
-		Peer: "@chat", Text: bad, ParseMode: "commonmark",
+		Peer: "@chat", Text: bad, ParseMode: mode,
 	})
 
 	for tool, err := range map[string]error{
 		"tg_drafts_set": draftErr, "tg_messages_send": sendErr, "tg_messages_edit": editErr,
 		"tg_messages_send_file": fileErr, "tg_media_send_album": albumErr,
 	} {
-		if !errors.Is(err, want) {
-			t.Errorf("%s: err = %v, want %v", tool, err, want)
+		if !wanted(err) {
+			t.Errorf("%s: err = %v is not the refusal expected", tool, err)
 		}
 
 		if !errors.Is(err, ErrValidation) {

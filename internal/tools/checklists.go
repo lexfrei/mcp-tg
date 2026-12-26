@@ -26,7 +26,7 @@ type ChecklistsCreateParams struct {
 	Peer         string   `json:"peer"                   jsonschema:"@username, t.me/ link, or numeric ID"`
 	Title        string   `json:"title"                  jsonschema:"Title of the checklist"`
 	Tasks        []string `json:"tasks"                  jsonschema:"Texts of the tasks, one line each; they get the IDs 1, 2, 3 and so on"`
-	ParseMode    string   `json:"parseMode"              jsonschema:"'plain' or 'commonmark' for the title and the tasks"`
+	ParseMode    string   `json:"parseMode"              jsonschema:"How the title and the tasks are formatted"`
 	TopicID      *int     `json:"topicId,omitempty"      jsonschema:"Forum topic ID to send into"`
 	ReplyTo      *int     `json:"replyTo,omitempty"      jsonschema:"Message ID to reply to"`
 	Silent       *bool    `json:"silent,omitempty"       jsonschema:"Send without notification sound"`
@@ -115,7 +115,7 @@ func ChecklistsCreateTool() *mcp.Tool {
 	return &mcp.Tool{
 		Name: "tg_checklists_create",
 		Description: "Send a checklist (to-do list) to a Telegram chat; needs Telegram Premium " +
-			"(parseMode is required: 'plain' or 'commonmark')",
+			"(parseMode is required: 'plain', 'commonmark', 'markdownv2' or 'html')",
 		InputSchema: textInputSchema[ChecklistsCreateParams](),
 		Annotations: writeAnnotations(),
 	}
@@ -202,7 +202,7 @@ type ChecklistsAddTasksParams struct {
 	Peer      string   `json:"peer"      jsonschema:"@username, t.me/ link, or numeric ID"`
 	MessageID int      `json:"messageId" jsonschema:"ID of the message with the checklist"`
 	Tasks     []string `json:"tasks"     jsonschema:"Texts of the new tasks, one line each"`
-	ParseMode string   `json:"parseMode" jsonschema:"'plain' or 'commonmark' for the tasks"`
+	ParseMode string   `json:"parseMode" jsonschema:"How the tasks are formatted"`
 
 	// AllowRawMarkdown skips the plain-mode markdown lint.
 	AllowRawMarkdown *bool `json:"allowRawMarkdown,omitempty" jsonschema:"Send markdown-looking characters literally in plain mode"`
@@ -255,7 +255,7 @@ func ChecklistsAddTasksTool() *mcp.Tool {
 		Name: "tg_checklists_add_tasks",
 		Description: "Add tasks to the end of a Telegram checklist, your own or one whose othersCanAppend is true; " +
 			"may need Telegram Premium " +
-			"(parseMode is required: 'plain' or 'commonmark')",
+			"(parseMode is required: 'plain', 'commonmark', 'markdownv2' or 'html')",
 		InputSchema: textInputSchema[ChecklistsAddTasksParams](),
 		Annotations: writeAnnotations(),
 	}
@@ -274,7 +274,7 @@ type ChecklistsEditParams struct {
 	Title       *string             `json:"title,omitempty"       jsonschema:"New title. Omit to keep it"`
 	Tasks       []ChecklistTaskEdit `json:"tasks,omitempty"       jsonschema:"Existing tasks to reword; the others stay as they are"`
 	RemoveTasks []int               `json:"removeTasks,omitempty" jsonschema:"IDs of the tasks to remove"`
-	ParseMode   string              `json:"parseMode"             jsonschema:"'plain' or 'commonmark' for the title and the tasks"`
+	ParseMode   string              `json:"parseMode"             jsonschema:"How the title and the tasks are formatted"`
 
 	OthersCanAppend   *bool `json:"othersCanAppend,omitempty"   jsonschema:"Whether others can add tasks. Omit to keep it"`
 	OthersCanComplete *bool `json:"othersCanComplete,omitempty" jsonschema:"Whether others can mark tasks. Omit to keep it"`
@@ -357,7 +357,7 @@ func ChecklistsEditTool() *mcp.Tool {
 	return &mcp.Tool{
 		Name: "tg_checklists_edit",
 		Description: "Edit a Telegram checklist this account sent: reword the title or tasks, remove tasks, " +
-			"change what others may do (parseMode is required: 'plain' or 'commonmark')",
+			"change what others may do (parseMode is required: 'plain', 'commonmark', 'markdownv2' or 'html')",
 		InputSchema: textInputSchema[ChecklistsEditParams](),
 		Annotations: idempotentAnnotations(),
 	}

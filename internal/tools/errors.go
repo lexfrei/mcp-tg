@@ -197,7 +197,7 @@ var ErrInvalidSlowmode = errors.New(
 // no default on purpose: optional formatting params get systematically
 // omitted by LLM callers, and markdown then ships as literal asterisks.
 var ErrParseModeRequired = errors.New(
-	"parseMode is required; pass 'plain' (no formatting) or 'commonmark'",
+	"parseMode is required; pass 'plain' (no formatting), 'commonmark', 'markdownv2' or 'html'",
 )
 
 // ErrMarkdownAliasRemoved is returned for the retired 'markdown' alias.
@@ -225,7 +225,7 @@ var ErrAllowRawMarkdownWithoutPlain = errors.New(
 // ErrUnknownParseMode is returned when parseMode is a value the wrapper
 // does not recognise.
 var ErrUnknownParseMode = errors.New(
-	"unknown parseMode; allowed: 'plain', 'commonmark'",
+	"unknown parseMode; allowed: 'plain', 'commonmark', 'markdownv2', 'html'",
 )
 
 // ErrUnknownMessageType is returned when a messages_list type filter is
@@ -312,12 +312,6 @@ var ErrInvalidWaitSeconds = errors.New("waitSeconds must be between 0 and 120")
 // ErrEmptyTranscriptionResult is returned when the transcription client returns no result and no error.
 var ErrEmptyTranscriptionResult = errors.New("empty transcription result")
 
-// ErrParseModeNotImplemented is returned when parseMode is a valid value
-// whose implementation is not yet available.
-var ErrParseModeNotImplemented = errors.New(
-	"parseMode not yet implemented; use 'commonmark' (supports **bold**, *italic*, `code`, [text](url), ```pre```, > quote)",
-)
-
 // validationErr marks an error as a validation error.
 func validationErr(err error) error {
 	//nolint:wrapcheck // Mark adds a sentinel category, the caller already provides context.
@@ -337,7 +331,7 @@ func telegramErr(msg string, err error) error {
 		telegram.ErrFolderLinkUser, telegram.ErrFolderLinkNotFound, telegram.ErrFolderNotShared,
 		telegram.ErrChatNotInFolder, telegram.ErrEmptyDraft, telegram.ErrNotAChecklist, telegram.ErrChecklistTaskUnknown,
 		telegram.ErrChecklistNoTasks, telegram.ErrChecklistBlank, telegram.ErrChecklistTaskLines,
-		telegram.ErrChecklistFormatting, telegram.ErrChecklistNothingToAdd) {
+		telegram.ErrChecklistFormatting, telegram.ErrChecklistNothingToAdd, telegram.ErrMentionUnresolved) {
 		return validationErr(err)
 	}
 

@@ -97,7 +97,8 @@ func CustomEmojiSearchTool() *mcp.Tool {
 	return &mcp.Tool{
 		Name: "tg_custom_emoji_search",
 		Description: "Search single custom emoji by keywords, by plain emoji, or both. The id of a result goes into " +
-			"commonmark text as ![🤖](tg://emoji?id=<id>) and into a reaction as custom:<id>. " +
+			"commonmark or markdownv2 text as ![🤖](tg://emoji?id=<id>), " +
+			"into html text as <tg-emoji emoji-id=\"<id>\">🤖</tg-emoji>, and into a reaction as custom:<id>. " +
 			"When the result carries nextOffset, pass it back as offset to get the next page",
 		Annotations: readOnlyAnnotations(),
 	}

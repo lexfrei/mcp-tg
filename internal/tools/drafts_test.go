@@ -17,7 +17,6 @@ func TestDraftsSetHandler_ParseModeContract(t *testing.T) {
 	}{
 		"omitted":            {DraftsSetParams{Text: "hi"}, ErrParseModeRequired},
 		"retired alias":      {DraftsSetParams{Text: "hi", ParseMode: "markdown"}, ErrMarkdownAliasRemoved},
-		"not implemented":    {DraftsSetParams{Text: "hi", ParseMode: "html"}, ErrParseModeNotImplemented},
 		"unknown":            {DraftsSetParams{Text: "hi", ParseMode: testBadParseMode}, ErrUnknownParseMode},
 		"plain lint":         {DraftsSetParams{Text: "a **b** c", ParseMode: "plain"}, ErrPlainLooksLikeMarkdown},
 		"override elsewhere": {DraftsSetParams{Text: "hi", ParseMode: "commonmark", AllowRawMarkdown: &allow}, ErrAllowRawMarkdownWithoutPlain},
@@ -45,6 +44,8 @@ func TestDraftsSetHandler_PassesTheNormalizedMode(t *testing.T) {
 		want   string
 	}{
 		"commonmark":         {DraftsSetParams{Text: "a **b** c", ParseMode: "CommonMark"}, telegram.ParseModeCommonMark},
+		"html":               {DraftsSetParams{Text: "a <b>b</b> c", ParseMode: "HTML"}, telegram.ParseModeHTML},
+		"markdownv2":         {DraftsSetParams{Text: "a *b* c", ParseMode: "MarkdownV2"}, telegram.ParseModeMarkdownV2},
 		"plain":              {DraftsSetParams{Text: "a b c", ParseMode: "plain"}, telegram.ParseModePlain},
 		"plain with markers": {DraftsSetParams{Text: "a **b** c", ParseMode: "plain", AllowRawMarkdown: &allow}, telegram.ParseModePlain},
 	} {

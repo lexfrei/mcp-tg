@@ -12,21 +12,22 @@ import (
 )
 
 // parseModeEnum locks the parseMode schema property to the telegram
-// constants, so the protocol itself rejects anything but the two modes
-// before a handler runs.
+// constants, so the protocol itself rejects any other value before a
+// handler runs.
 func parseModeEnum() []any {
-	return []any{telegram.ParseModePlain, telegram.ParseModeCommonMark}
+	return []any{telegram.ParseModePlain, telegram.ParseModeCommonMark, telegram.ParseModeMarkdownV2, telegram.ParseModeHTML}
 }
 
-// customEmojiHint is in the schema because an MCP client sees no other
-// account of the spelling: it is this parser's own, not CommonMark.
-const customEmojiHint = ". In commonmark a custom emoji is ![\U0001F916](tg://emoji?id=<document id>): " +
+// parseModeHint is in the schema because an MCP client sees no other account of
+// the modes. The custom emoji spelling is this parser's own, not CommonMark.
+const parseModeHint = ": 'plain' (no formatting), 'commonmark' (CommonMark subset), 'markdownv2' or 'html' " +
+	"(as in the Bot API, malformed text is refused). In commonmark a custom emoji is ![\U0001F916](tg://emoji?id=<document id>): " +
 	"exactly one emoji between the brackets, never inside a link text"
 
 // textInputSchema is the input schema of a tool that takes parseMode.
 func textInputSchema[P any]() *jsonschema.Schema {
 	schema := inputSchemaWithEnum[P]("parseMode", parseModeEnum())
-	schema.Properties["parseMode"].Description += customEmojiHint
+	schema.Properties["parseMode"].Description += parseModeHint
 
 	return schema
 }

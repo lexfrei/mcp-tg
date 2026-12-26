@@ -2,8 +2,20 @@ package telegram
 
 import (
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
+)
+
+// unescaped matches what may stand before a marker that no backslash
+// escapes: an even run of them escapes only itself.
+const unescaped = `(?:^|[^\\])(?:\\\\)*`
+
+// angleOpen and linkTitle match what may surround the address in a link
+// target.
+const (
+	angleOpen = `(?:[ \t]*<)`
+	linkTitle = `(?:[ \t]+(?:"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'))?[ \t]*`
 )
 
 // markdownHints compiles conservative approximations of the constructs
@@ -30,26 +42,37 @@ import (
 var markdownHints = sync.OnceValue(func() []*regexp.Regexp {
 	// (?m)(?:^|\s) — the opening marker must start a word.
 	return []*regexp.Regexp{
-		regexp.MustCompile("`[^`\n]+`"),                                       // inline code
-		regexp.MustCompile(`(?m)(?:^|\s)\*{2,3}[^\s*](?:[^*\n]*[^\s*])?\*\*`), // bold
-		regexp.MustCompile(`(?m)(?:^|\s)~~\S(?:[^~\n]*\S)?~~`),                // strikethrough
-		regexp.MustCompile(`(?m)(?:^|\s)\|\|\S(?:[^|\n]*\S)?\|\|`),            // spoiler
-		regexp.MustCompile(`(?m)(?:^|\s)\[[^\]\n]+\]\([^)\s]+\)`),             // [text](url)
-		regexp.MustCompile(`<https?://[^>\s]+>`),                              // <autolink>
-		regexp.MustCompile(`!\[[^\]\n]*\]\(tg://emoji\?id=[^)\s]*\)`),         // ![alt](tg://emoji?id=N) custom emoji
+		regexp.MustCompile(`(?m)(?:^|\s)\*{2,3}[^\s*](?:[^*\n]*[^\s*])?\*\*`),                                               // bold
+		regexp.MustCompile(`(?m)(?:^|\s)~~\S(?:[^~\n]*\S)?~~`),                                                              // strikethrough
+		regexp.MustCompile(`(?m)(?:^|\s)\|\|\S(?:[^|\n]*\S)?\|\|`),                                                          // spoiler
+		regexp.MustCompile(`(?m)(?:^|\s)\[[^\]\n]+\]\((?:` + angleOpen + `(?:\\.|[^<>\\\n])+>|[^)\s]+)` + linkTitle + `\)`), // [text](url)
+		regexp.MustCompile(unescaped + `<https?://[^>\s]+>`),                                                                // <autolink>
+		regexp.MustCompile(`!\[[^\]\n]*\]\(` + angleOpen + `?tg://emoji\?id=[^)\s]*` + linkTitle + `\)`),                    // custom emoji
 	}
 })
 
-// The underline hint takes the parser's two readings: "__a__b" is one only
-// in a text that may hold a spoiler.
+// The parser has two readings of a text, and these hints differ between
+// them. In one that may hold a spoiler, "__a__b" is an underline and code
+// ends at the next backtick; in any other, code ends at a run of as many
+// backticks as it began with.
 //
 //nolint:gochecknoglobals // compiled once, like the hint set.
 var (
-	underlineHint = sync.OnceValue(func() *regexp.Regexp {
-		return regexp.MustCompile(`(?m)(?:^|\s)__\S(?:[^_\n]*\S)?__`)
+	maySpoilerHints = sync.OnceValue(func() []*regexp.Regexp {
+		return []*regexp.Regexp{
+			regexp.MustCompile(unescaped + "`(?:\\\\.|[^`\\\\\n])+`"),
+			regexp.MustCompile(`(?m)(?:^|\s)__\S(?:[^_\n]*\S)?__`),
+		}
 	})
-	underlineOutsideWordHint = sync.OnceValue(func() *regexp.Regexp {
-		return regexp.MustCompile(`(?m)(?:^|\s)_{2,3}[^\s_](?:[^_\n]*[^\s_])?__+(?:$|[^_\p{L}\p{N}\p{Mn}\p{Mc}])`)
+	noSpoilerHints = sync.OnceValue(func() []*regexp.Regexp {
+		// runStart matches what may stand before a whole run of backticks.
+		const runStart = "(?:(?:^|[^`\\\\])(?:\\\\.)*|`(?:\\\\.)+)"
+
+		return []*regexp.Regexp{
+			regexp.MustCompile(runStart + "`(?:(?:``)?(?:\\\\.|[^`\\\\\n]))+`(?:$|[^`])"),
+			regexp.MustCompile(runStart + "``[^`](?:`?[^`])*``(?:$|[^`])"),
+			regexp.MustCompile(`(?m)(?:^|\s)_{2,3}[^\s_](?:[^_\n]*[^\s_])?__+(?:$|[^_\p{L}\p{N}\p{Mn}\p{Mc}])`),
+		}
 	})
 )
 
@@ -63,15 +86,12 @@ func LooksLikeMarkdown(text string) bool {
 		return true
 	}
 
-	for _, hint := range markdownHints() {
-		if hint.MatchString(text) {
-			return true
-		}
-	}
-
+	hints := noSpoilerHints()
 	if mayHoldSpoiler(text) {
-		return underlineHint().MatchString(text)
+		hints = maySpoilerHints()
 	}
 
-	return underlineOutsideWordHint().MatchString(text)
+	return slices.ContainsFunc(slices.Concat(markdownHints(), hints), func(hint *regexp.Regexp) bool {
+		return hint.MatchString(text)
+	})
 }

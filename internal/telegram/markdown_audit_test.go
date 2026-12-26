@@ -288,17 +288,26 @@ func TestAudit_ListsAndSpoilersKnownLimitation(t *testing.T) {
 			"- a  b\n-  secret ||",
 			[]string{"spoiler[ b\n- ]"},
 		},
+		{"two backticks with a spoiler", "``a ` b`` ||x||", "``a  b` x", []string{"code[ b]", "spoiler[x]"}},
 		{"identifier with a spoiler", "a__b__c ||secret||", "abc secret", []string{"underline[b]", "spoiler[secret]"}},
 	})
 }
 
-func TestAudit_AsteriskPairsAcrossCodeAndItemsKnownLimitation(t *testing.T) {
+func TestAudit_AsteriskPairsAcrossItemsKnownLimitation(t *testing.T) {
 	checkMarkerCases(t, []markerCase{
-		{"into a code span", "* see *.go, not `*_test.go`", "* see .go, not `_test.go`", []string{"italic[.go, not `]"}},
-		{"into a code span, dash list", "- see *.go, not `*_test.go`", "- see .go, not `_test.go`", []string{"italic[.go, not `]"}},
-		{"into bold", "* 2*3 is **six**", "* 23 is six*", []string{"italic[3 is ]", "italic[six]"}},
-		{"into bold, dash list", "- 2*3 is **six**", "- 23 is six*", []string{"italic[3 is ]", "italic[six]"}},
 		{"into a later item", "* 5*x one\n* 5*x two", "* 5x one\n* 5x two", []string{"italic[x one\n* 5]"}},
+		{
+			"into a link, with a spoiler", "- see *.go in [x*](u) ||x||", "- see .go in [x](u) x",
+			[]string{"italic[.go in [x]", "spoiler[x]"},
+		},
+		{
+			"into a code span, with a spoiler", "- see *.go, not `*_test.go` ||x||", "- see .go, not `_test.go` x",
+			[]string{"italic[.go, not `]", "spoiler[x]"},
+		},
+		{
+			"into bold, with a spoiler", "- 2*3 is **six** ||x||", "- 23 is six* x",
+			[]string{"italic[3 is ]", "italic[six]", "spoiler[x]"},
+		},
 	})
 }
 
@@ -315,7 +324,6 @@ func TestAudit_BlanksToFillInKnownLimitation(t *testing.T) {
 
 func TestAudit_UnderscoresAndWordsKnownLimitation(t *testing.T) {
 	checkMarkerCases(t, []markerCase{
-		{"underline inside an italic", "_a __b__ c_", "_a b c_", []string{"underline[b]"}},
 		{"spaced underscore after a doubled one", "x __ж _", "x __ж _", nil},
 		{"identifier inside an italic", "_a_b c_", "_a_b c_", nil},
 		{"text without spaces", "これは__たいせつ__で_ここ_です", "これは__たいせつ__で_ここ_です", nil},

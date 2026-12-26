@@ -23,6 +23,25 @@ func TestLooksLikeMarkdown_Positives(t *testing.T) {
 		"autolink":         "visit <https://example.com/page> now",
 		"bold at start":    "**bold** opens the line",
 		"link after space": "read [the docs](https://example.com) now",
+
+		"autolink behind an escaped backslash":    `\\<https://x_y>`,
+		"autolink behind another escape":          `\*<https://x_y>`,
+		"inline code behind an escaped backslash": "\\\\`a`",
+		"escaped backtick inside inline code":     "`a\\`b`",
+		"link with a title":                       `see [a](https://example.com "b c")`,
+		"link with a title in single quotes":      "see [a](https://example.com 'b c')",
+		"link in angle brackets":                  "see [a](<b c>)",
+		"escaped bracket in angle brackets":       `see [a](<b \> c>)`,
+		"custom emoji in angle brackets":          "![🙂](<tg://emoji?id=5>)",
+		"custom emoji with a title":               `![🙂](tg://emoji?id=5 "a")`,
+		"escaped quote in a link title":           `see [a](https://example.com "b \" c")`,
+		"space before the angle brackets":         "see [a]( <b>)",
+		"two backticks inside one":                "`a `` b`",
+		"one backtick against two, with bars":     "`a`` ||x ||",
+		"one backtick behind two and an escape":   "``\\\\`a`",
+		"two backticks behind an escaped one":     "\\```a`` b",
+		"two backticks":                           "``a ` b``",
+		"two backticks over a line break":         "``a\nb``",
 	}
 
 	for name, text := range cases {
@@ -70,6 +89,18 @@ func TestLooksLikeMarkdown_Negatives(t *testing.T) {
 		"asterisk bullets":   "* one\n* two",
 		"nested bullets":     "- one\n  * two\n  * three",
 		"quoted bullets":     "> * one\n> * two",
+
+		"escaped autolink":                      `\<https://x_y>`,
+		"autolink behind three backslashes":     `\\\<https://x_y>`,
+		"escaped backticks":                     "\\`a\\`",
+		"opening backtick escaped":              "\\`a`",
+		"brackets, then a remark":               `see [a](b "c" d)`,
+		"brackets, then a line break":           "see [a](\nb)",
+		"one backtick against two":              "use `a`` here",
+		"two backticks against one":             "use ``a` here",
+		"closing backtick escaped":              "`a\\`",
+		"two backticks, line break and spoiler": "``a\nb`` ||x ||",
+		"escaped backticks behind a line break": "a\n\\`b\\`",
 	}
 
 	for name, text := range cases {

@@ -134,6 +134,8 @@ func TestParseMarkdown_CodeBlockInsideALinkTargetIsNoLink(t *testing.T) {
 		want               []string
 	}{
 		{"backtick fence", "[a](x```\ny\n```)" + later, "[a](xy) z", []string{"pre[y]", "pre[z]"}},
+		{"title", "[a](x \"```\ny\n```\")" + later, "[a](x \"y\") z", []string{"pre[y]", "pre[z]"}},
+		{"angle brackets", "[a](<x```\ny\n```>)" + later, "[a](<xy>) z", []string{"pre[y]", "pre[z]"}},
 		{"tilde fence", "[a](~~~\ny\n~~~)" + later, "[a](y) z", []string{"pre[y]", "pre[z]"}},
 		{"indented block", "[a](x\n\n    y\n) b", "[a](x\n\ny\n) b", []string{"pre[y]"}},
 		{"image", "![a](x```\ny\n```)" + later, "![a](xy) z", []string{"pre[y]", "pre[z]"}},
@@ -211,6 +213,98 @@ func TestParseMarkdown_LinkTargetWithParentheses(t *testing.T) {
 	}
 }
 
+func TestParseMarkdown_LinkTargetInAngleBracketsOrWithATitle(t *testing.T) {
+	const url = "https://example.com"
+
+	cases := []struct{ name, target, url, rest string }{
+		{"angle brackets", "<https://example.com>", url, ""},
+		{"space inside them", "<https://example.com/a b>", url + "/a b", ""},
+		{"parentheses inside them", "<https://example.com/a)b>", url + "/a)b", " (c)"},
+		{"escapes inside them", `<https://example.com/\<a\>\)>`, url + "/<a>)", ""},
+		{"spaces around them", " <https://example.com> ", url, ""},
+		{"nothing inside them", "<>", "<>", ""},
+		{"text after them", "<https://example.com>/a", "<https://example.com>/a", ""},
+		{"double quotes", `https://example.com "title"`, url, ""},
+		{"single quotes", "https://example.com 'title'", url, ""},
+		{"empty title", `https://example.com ""`, url, ""},
+		{"spaces around the title", "https://example.com \t \"title\" ", url, ""},
+		{"angle brackets and a title", `<https://example.com/a b> "title"`, url + "/a b", ""},
+		{"parentheses in the title", `https://example.com "a (b) c"`, url, ""},
+		{"one parenthesis in the title", `https://example.com "a) b"`, url, " c)"},
+		{"escaped quote in the title", `https://example.com "a \" b"`, url, ""},
+		{"title behind parentheses", `https://example.com/x_(y) "title"`, url + "/x_(y)", ""},
+		{"title behind an unbalanced one", `https://example.com/x_(y "title"`, url + "/x_(y", ""},
+		{"spaces in the target", `a b (1).pdf "title"`, "a b (1).pdf", ""},
+		{"no space before the quote", `https://example.com/"a"`, url + `/"a"`, ""},
+		{"text after the quote", `https://example.com/ "a" b`, url + `/ "a" b`, ""},
+		{"title alone", `"title"`, `"title"`, ""},
+		{"title alone behind a space", ` "title"`, ` "title"`, ""},
+		{"title in parentheses is part of the target", "report (1)", "report (1)", ""},
+		{"escaped parenthesis in a URL", `https://example.com/x\)`, url + "/x)", ""},
+		{"two of them", `https://example.com/x\)\)y`, url + "/x))y", " (z)"},
+		{"escaped one behind a pair", `https://example.com/(x)\)`, url + "/(x))", ""},
+	}
+
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			plain, entities := ParseMarkdown("[a](" + test.target + ")" + test.rest)
+			if plain != "a"+test.rest {
+				t.Errorf("plain = %q, want %q", plain, "a"+test.rest)
+			}
+
+			if got := describeEntities(t, plain, entities); !slices.Equal(got, []string{"url[a]" + test.url}) {
+				t.Errorf("entities = %q, want a link to %q", got, test.url)
+			}
+		})
+	}
+}
+
+// The markup of a text that may hold a spoiler takes the same characters
+// as before, so only what the link points to changes there.
+func TestParseMarkdown_LinkTargetBesideASpoiler(t *testing.T) {
+	checkMarkerCases(t, []markerCase{
+		{"angle brackets", "[a](<https://example.com>) ||x||", "a x", []string{"url[a]https://example.com", "spoiler[x]"}},
+		{"title", `[a](https://example.com "b") ||x||`, "a x", []string{"url[a]https://example.com", "spoiler[x]"}},
+		{"hidden text in the target", "[a](<b) ||x||>)", "a x>)", []string{"url[a]<b", "spoiler[x]"}},
+		{"parenthesis in the title", `[a](b "c) ||x||")`, `a x")`, []string{`url[a]b "c`, "spoiler[x]"}},
+		{"escaped parenthesis", `[a](https://example.com/x\)) ||x||`, "a) x", []string{`url[a]https://example.com/x\`, "spoiler[x]"}},
+		{"line break", "[a](b\nc) ||x||", "a x", []string{"url[a]b\nc", "spoiler[x]"}},
+	})
+}
+
+func TestParseMarkdown_ALineBreakInTheTargetMakesItNoLink(t *testing.T) {
+	const docs = "url[docs]https://example.com"
+
+	checkMarkerCases(t, []markerCase{
+		{"in the target", "a[x](\n b**)", "a[x](\n b**)", nil},
+		{"before the title", "[a](b\n\"c\")", "[a](b\n\"c\")", nil},
+		{"in the title", "[a](b \"c\nd\")", "[a](b \"c\nd\")", nil},
+		{"in angle brackets", "[a](<b\nc>)", "[a](<b\nc>)", nil},
+		{"behind a backslash in angle brackets", "[a](<b\\\nc>)", "[a](<b\nc>)", nil},
+		{"after an unbalanced parenthesis", "[a](b_(c\nd)", "[a](b_(c\nd)", nil},
+		{"unclosed target before a link", "[a](b\n[docs](https://example.com)", "[a](b\ndocs", []string{docs}},
+	})
+
+	err := ValidateMarkdown("![x](tg://emoji?id=5\n6)")
+	if !errors.Is(err, ErrCustomEmojiID) {
+		t.Errorf("ValidateMarkdown = %v, want ErrCustomEmojiID", err)
+	}
+}
+
+func TestParseMarkdown_CustomEmojiTargetReadsLikeALinkTarget(t *testing.T) {
+	want := []string{"emoji[" + robot + "]5"}
+
+	checkMarkerCases(t, []markerCase{
+		{"angle brackets", "![" + robot + "](<tg://emoji?id=5>)", robot, want},
+		{"title", "![" + robot + `](tg://emoji?id=5 "a")`, robot, want},
+	})
+
+	err := ValidateMarkdown("[a](<tg://emoji?id=5>)")
+	if !errors.Is(err, ErrCustomEmojiNotImage) {
+		t.Errorf("ValidateMarkdown = %v, want ErrCustomEmojiNotImage", err)
+	}
+}
+
 // A target with no "(" ends at its first ")", even after a backslash.
 func TestParseMarkdown_LinkTargetDoesNotReachIntoProse(t *testing.T) {
 	const docs = "url[b]https://example.com"
@@ -270,6 +364,7 @@ func TestCustomEmojiInsideALinkIsRefused(t *testing.T) {
 		"[a [b " + emoji + "](https://example.org) c](https://example.com)",
 		"[" + emojiMarkup(robot, "x") + "](https://example.com)",
 		"![" + emoji + "](https://example.com/a.png)",
+		"_[" + emoji + "_](https://example.com)",
 		"![a " + emoji + "](tg://emoji?id=6)",
 		"[" + emojiMarkup(robot, "]") + " a](https://example.com)",
 	} {
@@ -280,12 +375,8 @@ func TestCustomEmojiInsideALinkIsRefused(t *testing.T) {
 	}
 
 	plain, entities := ParseMarkdown("[" + emoji + "](https://example.com)")
-	if want := "[" + robot + "](https://example.com)"; plain != want {
-		t.Errorf("plain = %q, want %q", plain, want)
-	}
-
-	if got := describeEntities(t, plain, entities); !slices.Equal(got, []string{"emoji[" + robot + "]5"}) {
-		t.Errorf("entities = %q, want the emoji alone", got)
+	if want := "[" + emoji + "](https://example.com)"; plain != want || len(entities) != 0 {
+		t.Errorf("ParseMarkdown = %q with %d entities, want %q with none", plain, len(entities), want)
 	}
 }
 
@@ -335,8 +426,8 @@ func TestParseMarkdown_RandomTextKeepsEveryEntityOnItsText(t *testing.T) {
 		{"e\u0301", "e\u0301", ""},
 		{family, family, ""},
 		{"(x) ", "(x) ", ""},
-		{"`a](b)`", "a](b)", "code[a](b)]"},
-		{"`c\\d" + robot + "[`", "c\\d" + robot + "[", "code[c\\d" + robot + "[]"},
+		{"`a](b)` ", "a](b) ", "code[a](b)]"},
+		{"`c\\d" + robot + "[` ", "c\\d" + robot + "[ ", "code[c\\d" + robot + "[]"},
 		{"[docs](https://example.com)", "docs", "url[docs]https://example.com"},
 		{"[x](https://example.com/a_(b)_(c))", "x", "url[x]https://example.com/a_(b)_(c)"},
 		{"[x](https://example.com/(a) ", "x ", "url[x]https://example.com/(a"},

@@ -31,7 +31,8 @@ func checkMarkerCases(t *testing.T, cases []markerCase) {
 func TestParseMarkdown_UnderscoresInsideAWordStayAsWritten(t *testing.T) {
 	for _, input := range []string{
 		"user__profile__name", "имя_поля_тут", "имя__поля__тут", "か_な_", "1_000_000", "x²_a_",
-		"__a__b", "__a___b", "a__b_", "a__b_ c", "_a__b", "и\u0306_a_", "का__a__", "____a_",
+		"__a__b", "__a___b", "a__b_", "a__b_ c", "_a__b", "__a__b__c__", "__a__b__c_",
+		"_a my__b__c d_", "и\u0306_a_", "का__a__", "____a_",
 	} {
 		plain, entities := ParseMarkdown(input)
 		if plain != input || len(entities) != 0 {
@@ -107,7 +108,8 @@ func TestParseMarkdown_AsteriskBulletsStayBullets(t *testing.T) {
 		{"after a fenced block", "```\nx\n```\n* a\n* b", "x\n* a\n* b", []string{"pre[x]"}},
 		{"inside bold", "**a\n* b\n* c**", "a\n* b\n* c", []string{"bold[a\n* b\n* c]"}},
 		{"inside code", "`a\n* b`", "a\n* b", []string{"code[a\n* b]"}},
-		{"inside a link", "[a\n* b](x\n* y)", "a\n* b", []string{"url[a\n* b]x\n* y"}},
+		{"inside a link", "[a\n* b](x)", "a\n* b", []string{"url[a\n* b]x"}},
+		{"inside brackets that are no link", "[a](x\n* y)", "[a](x\n* y)", nil},
 	})
 }
 
@@ -162,5 +164,103 @@ func TestParseMarkdown_WhichBarsCountAsSpoilerMarkers(t *testing.T) {
 		{"in an indented block", "* a\n* b\n\n    x || y || z", "* a\n* b\n\nx || y || z", []string{"pre[x || y || z]"}},
 		{"in a code span", "* a `x || y || z`\n* b", " a x || y || z\n b", []string{"italic[ a x || y || z\n]", "code[x || y || z]"}},
 		{"in a code span, no bullets", "a `x || y || z` b", "a x || y || z b", []string{"code[x || y || z]"}},
+	})
+}
+
+func TestParseMarkdown_AMarkerDoesNotCloseInsideCodeOrBold(t *testing.T) {
+	checkMarkerCases(t, []markerCase{
+		{"italic around code", "*a `*` b*", "a * b", []string{"italic[a * b]", "code[*]"}},
+		{"bold around code", "**use `a**b` now**", "use a**b now", []string{"bold[use a**b now]", "code[a**b]"}},
+		{"strike around code", "~~a `~~` b~~", "a ~~ b", []string{"strike[a ~~ b]", "code[~~]"}},
+		{"underline around code", "__a `__` b__", "a __ b", []string{"underline[a __ b]", "code[__]"}},
+		{"glob before code", "* see *.go, not `*_test.go`", "* see *.go, not *_test.go", []string{"code[*_test.go]"}},
+		{"glob before code, dash list", "- see *.go, not `*_test.go`", "- see *.go, not *_test.go", []string{"code[*_test.go]"}},
+		{
+			"glob before an autolink", "*.go and <https://example.com/a*b>", "*.go and https://example.com/a*b",
+			[]string{"url[https://example.com/a*b]https://example.com/a*b"},
+		},
+		{"product before bold", "* 2*3 is **six**", "* 2*3 is six", []string{"bold[six]"}},
+		{"product before bold, dash list", "- 2*3 is **six**", "- 2*3 is six", []string{"bold[six]"}},
+		{"bold inside an italic", "*a **b** c*", "a b c", []string{"italic[a b c]", "bold[b]"}},
+		{"bold at the end of an italic", "*a **b***", "a b", []string{"italic[a b]", "bold[b]"}},
+		{"bold inside a word", "*a**b**c*", "abc", []string{"italic[abc]", "bold[b]"}},
+		{"underline inside an italic", "_a __b__ c_", "a b c", []string{"italic[a b c]", "underline[b]"}},
+		{
+			"bold around a backtick in a target", "**see [docs](https://example.com/`x) now** and `code`", "see docs now and code",
+			[]string{"bold[see docs now]", "url[docs]https://example.com/`x", "code[code]"},
+		},
+		{
+			"italic around a backtick in a title", "*see [docs](https://example.com \"the `x\") now* and `code`", "see docs now and code",
+			[]string{"italic[see docs now]", "url[docs]https://example.com", "code[code]"},
+		},
+		{
+			"glob before a link", "* see *.go in [x*](https://example.com/a*b)", "* see *.go in x*",
+			[]string{"url[x*]https://example.com/a*b"},
+		},
+		{"glob before a custom emoji", "*.go ![*\ufe0f\u20e3](tg://emoji?id=5)", "*.go *\ufe0f\u20e3", []string{"emoji[*\ufe0f\u20e3]5"}},
+		{"code inside the bold", "*a **b `**` c** d*", "a b ** c d", []string{"italic[a b ** c d]", "bold[b ** c]", "code[**]"}},
+	})
+}
+
+// A doubled marker that CommonMark would not read as one half of a pair
+// still closes a single one.
+func TestParseMarkdown_ADoubledMarkerThatIsNoPairStillCloses(t *testing.T) {
+	checkMarkerCases(t, []markerCase{
+		{"no second half", "*Note**: x", "Note*: x", []string{"italic[Note]"}},
+		{"second half opens", "*Note**: x **y**", "Note*: x y", []string{"italic[Note]", "bold[y]"}},
+		{"punctuation after the first half", "*a**, *b**", "a, b**", []string{"italic[a]", "italic[, ]"}},
+		{"punctuation before the second half", "*a **b.**c", "a b.*c", []string{"italic[a ]", "italic[b.]"}},
+		{"space after the first half", "*a** b*c** d", "a bc** d", []string{"italic[a]", "italic[ b]"}},
+		{"three asterisks", "*a ***b*** c*", "a b* c*", []string{"italic[a ]", "bold[b]"}},
+	})
+}
+
+func TestParseMarkdown_CodeSpanClosesOnARunOfTheSameLength(t *testing.T) {
+	checkMarkerCases(t, []markerCase{
+		{"two backticks", "``a`` b", "a b", []string{"code[a]"}},
+		{"a backtick inside", "``a ` b``", "a ` b", []string{"code[a ` b]"}},
+		{"backticks at the edges", "`` `a` ``", "`a`", []string{"code[`a`]"}},
+		{"one space goes on each side", "``  a  ``", " a ", []string{"code[ a ]"}},
+		{"a space on one side stays", "`` a``", " a", []string{"code[ a]"}},
+		{"only spaces stay", "``  ``", "  ", []string{"code[  ]"}},
+		{"spaces inside one backtick stay", "` a `", " a ", []string{"code[ a ]"}},
+		{"two backticks inside one", "`a `` b`", "a `` b", []string{"code[a `` b]"}},
+		{"markup inside", "``**a** [b](c)``", "**a** [b](c)", []string{"code[**a** [b](c)]"}},
+		{"a backslash before the end", "``C:\\``", "C:\\", []string{"code[C:\\]"}},
+		{"an escaped backtick inside one", "`a\\`b`", "a\\`b", []string{"code[a\\`b]"}},
+		{"an escaped backtick before two", "\\```a`` b", "`a b", []string{"code[a]"}},
+		{"line break inside", "``a\nb``", "a\nb", []string{"code[a\nb]"}},
+		{"no end", "``a` **b**", "``a` b", []string{"bold[b]"}},
+		{"one backtick does not end at two", "`a`` **b**", "`a`` b", []string{"bold[b]"}},
+		{"three do not end at one", "x ```**b**` y", "x ```b` y", []string{"bold[b]"}},
+		{"one does not end at three", "x `**b**``` y", "x `b``` y", []string{"bold[b]"}},
+		{"inside bold", "**a ``**`` b**", "a ** b", []string{"bold[a ** b]", "code[**]"}},
+		{"inside a link text", "[a ``]`` b](https://example.com)", "a ``]`` b", []string{"url[a ``]`` b]https://example.com"}},
+	})
+}
+
+func TestParseMarkdown_AQuoteMarkerInsideCodeOrALinkTextIsNoQuote(t *testing.T) {
+	checkMarkerCases(t, []markerCase{
+		{"code", "`> a`", "> a", []string{"code[> a]"}},
+		{"code that is only the marker", "`>`", ">", []string{"code[>]"}},
+		{"code without a space", "x\n`>= 1`", "x\n>= 1", []string{"code[>= 1]"}},
+		{"code between two backticks", "``>>> a ` b``", ">>> a ` b", []string{"code[>>> a ` b]"}},
+		{"code behind a dropped space", "`` > ` ``", "> `", []string{"code[> `]"}},
+		{"code in bold", "**`> a` b**", "> a b", []string{"code[> a]", "bold[> a b]"}},
+		{"code after an emoji line", "\U0001f642\n`> a`", "\U0001f642\n> a", []string{"code[> a]"}},
+		{"code beside a spoiler", "`> a` ||b||", "> a b", []string{"code[> a]", "spoiler[b]"}},
+		{"code after a quote", "> a\n`> b`", "a\n> b", []string{"quote[a]", "code[> b]"}},
+		{"code in a quote", "> `> a`", "> a", []string{"code[> a]", "quote[> a]"}},
+		{"code over two quoted lines", "> `a\n> b`", "a\nb", []string{"code[a\nb]", "quote[a\nb]"}},
+		{"link text", "[> a](https://example.com)", "> a", []string{"url[> a]https://example.com"}},
+	})
+}
+
+// The link reaches past the closing marker as long as the code block counts as
+// part of its target. The text between the markers holds a shorter one.
+func TestParseMarkdown_AMarkerMayCloseInsideATargetWithACodeBlock(t *testing.T) {
+	checkMarkerCases(t, []markerCase{
+		{"title", "**[a](b \"c)** ```x```\")", "a x\")", []string{"url[a]b \"c", "bold[a]", "pre[x]"}},
+		{"angle brackets", "_[a](<b)_ ```x```>)", "a x>)", []string{"url[a]<b", "italic[a]", "pre[x]"}},
 	})
 }

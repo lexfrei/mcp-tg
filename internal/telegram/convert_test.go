@@ -161,6 +161,7 @@ func TestMessageType(t *testing.T) {
 		},
 		{name: "webpage", raw: &tg.Message{Media: &tg.MessageMediaWebPage{}}, want: "webpage"},
 		{name: "poll", raw: &tg.Message{Media: &tg.MessageMediaPoll{}}, want: "poll"},
+		{name: "checklist", raw: &tg.Message{Media: &tg.MessageMediaToDo{}}, want: "checklist"},
 		{name: "game", raw: &tg.Message{Media: &tg.MessageMediaGame{}}, want: "game"},
 		{name: "invoice", raw: &tg.Message{Media: &tg.MessageMediaInvoice{}}, want: "invoice"},
 		{name: "unsupported", raw: &tg.Message{Media: &tg.MessageMediaUnsupported{}}, want: "unsupported"},

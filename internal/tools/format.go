@@ -44,6 +44,10 @@ func formatTimestamp(unix int) string {
 //	quote: «<QuoteText>»
 //	type: <message type>
 //	service: <what happened>                          (service messages)
+//	checklist: <title>                                (checklists, with a line per task)
+//	others can: add tasks, mark tasks
+//	task <id> [x] by <Name [@username]> at <ts>: <text>
+//	task <id> [ ]: <text>
 //	text:
 //	<msg.Text>
 //
@@ -68,6 +72,8 @@ func formatMessage(msg *telegram.Message) string {
 	if msg.Service != nil {
 		fmt.Fprintf(&buf, "service: %s\n", serviceText(msg.Service))
 	}
+
+	writeChecklistLines(&buf, msg.Checklist)
 
 	if msg.Text != "" {
 		buf.WriteString("text:\n")

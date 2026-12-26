@@ -518,6 +518,34 @@ func TestPoll_EventShape(t *testing.T) {
 	}
 }
 
+func TestPoll_ChecklistEventShape(t *testing.T) {
+	bob := telegram.PeerRef{Peer: telegram.InputPeer{Type: telegram.PeerUser, ID: 5, AccessHash: 99}, Name: "Bob"}
+	bold := []telegram.Entity{{Type: telegram.EntityTypeBold, Length: 4}}
+
+	client := newScriptedClient(10, 11)
+	client.history[0].Type = telegram.MessageTypeChecklist
+	client.history[0].Checklist = &telegram.Checklist{
+		Title: "List", TitleEntities: bold, OthersCanAppend: true,
+		Tasks: []telegram.ChecklistTask{{ID: 1, Text: "Milk", Entities: bold, CompletedBy: &bob, CompletedAt: 1700000000}, {ID: 2}},
+	}
+
+	data := messageData(t, mustPoll(t, newPoller(client), pollParams(at(10))).Events[0])
+
+	want := &ChecklistData{
+		Title: "List", TitleEntities: bold, OthersCanAppend: true,
+		Tasks: []ChecklistTaskData{
+			{
+				ID: 1, Text: "Milk", Entities: bold, CompletedAt: 1700000000,
+				CompletedBy: &tools.PeerRefItem{ID: 5, Type: "user", Name: "Bob"},
+			},
+			{ID: 2},
+		},
+	}
+	if data.Type != "checklist" || !reflect.DeepEqual(data.Checklist, want) {
+		t.Errorf("type %q, checklist %+v, want %+v", data.Type, data.Checklist, want)
+	}
+}
+
 func TestPoll_NoSenderIsOmitted(t *testing.T) {
 	client := newScriptedClient(10, 11)
 	client.history[0].FromID = 0

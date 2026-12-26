@@ -89,6 +89,26 @@ type MessageData struct {
 	From      *tools.ParticipantItem `json:"from,omitempty"    jsonschema:"Sender, or the chat itself when Telegram names none"`
 	Type      string                 `json:"type"              jsonschema:"Message type label"`
 	Text      string                 `json:"text"              jsonschema:"Beginning of the text or caption, untrusted content"`
+
+	Checklist *ChecklistData `json:"checklist,omitempty" jsonschema:"The to-do list of a checklist message, untrusted content"`
+}
+
+// ChecklistData is telegram.Checklist with labelled peers.
+type ChecklistData struct {
+	Title             string              `json:"title"                   jsonschema:"Title of the checklist"`
+	TitleEntities     []telegram.Entity   `json:"titleEntities,omitempty" jsonschema:"Formatting of the title"`
+	Tasks             []ChecklistTaskData `json:"tasks"                   jsonschema:"Its tasks"`
+	OthersCanAppend   bool                `json:"othersCanAppend"         jsonschema:"Users other than the creator can add tasks"`
+	OthersCanComplete bool                `json:"othersCanComplete"       jsonschema:"Users other than the creator can mark tasks"`
+}
+
+// ChecklistTaskData is telegram.ChecklistTask with a labelled peer.
+type ChecklistTaskData struct {
+	ID          int                `json:"id"                    jsonschema:"Task ID, unique within the checklist"`
+	Text        string             `json:"text"                  jsonschema:"Text of the task"`
+	Entities    []telegram.Entity  `json:"entities,omitempty"    jsonschema:"Formatting of the text"`
+	CompletedBy *tools.PeerRefItem `json:"completedBy,omitempty" jsonschema:"Who completed the task; absent while it is open"`
+	CompletedAt int                `json:"completedAt,omitempty" jsonschema:"Unix time of the completion"`
 }
 
 // ServiceMessageData is the payload of service_message.received.
@@ -165,10 +185,21 @@ func argumentsSchema() *jsonschema.Schema {
 // payload invalid for a client holding the schema it read earlier.
 func payloadSchema[T any]() *jsonschema.Schema {
 	schema := schemaFor[T]()
-	schema.AdditionalProperties = nil
-	schema.Properties["from"].AdditionalProperties = nil
+	openObjects(schema)
 
 	return schema
+}
+
+func openObjects(schema *jsonschema.Schema) {
+	schema.AdditionalProperties = nil
+
+	for _, property := range schema.Properties {
+		openObjects(property)
+	}
+
+	if schema.Items != nil {
+		openObjects(schema.Items)
+	}
 }
 
 func messageSchema(registry *tools.Registry) *jsonschema.Schema {
@@ -181,7 +212,6 @@ func messageSchema(registry *tools.Registry) *jsonschema.Schema {
 
 func serviceMessageSchema(registry *tools.Registry) *jsonschema.Schema {
 	schema := payloadSchema[ServiceMessageData]()
-	schema.Properties["users"].Items.AdditionalProperties = nil
 	schema.Properties["messageId"].Description += registry.Mention(tools.MessagesGetTool, ", for the rest of what it says (%s)")
 	// Not an enum: a value added later must not make a payload invalid either.
 	schema.Properties["action"].Description += ". More values may be added; known ones: " +

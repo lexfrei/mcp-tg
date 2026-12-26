@@ -45,6 +45,7 @@ func ConvertMessage(raw *tg.Message) Message {
 	msg.TopicID = extractTopicID(raw.ReplyTo)
 	msg.Entities = ConvertEntities(raw.Entities)
 	msg.Forward = extractForward(raw)
+	msg.Checklist = extractChecklist(raw.Media)
 
 	return msg
 }
@@ -241,6 +242,7 @@ const (
 	MessageTypeLocation    = "location"
 	MessageTypeVenue       = "venue"
 	MessageTypePoll        = "poll"
+	MessageTypeChecklist   = "checklist"
 	MessageTypeWebpage     = "webpage"
 	MessageTypeGame        = "game"
 	MessageTypeInvoice     = "invoice"
@@ -267,6 +269,7 @@ func MessageTypes() []string {
 		MessageTypeLocation,
 		MessageTypeVenue,
 		MessageTypePoll,
+		MessageTypeChecklist,
 		MessageTypeWebpage,
 		MessageTypeGame,
 		MessageTypeInvoice,
@@ -305,6 +308,10 @@ func MessagePayloadType(media tg.MessageMediaClass) string {
 
 	if typed, ok := media.(*tg.MessageMediaDocument); ok {
 		return documentMessageType(typed)
+	}
+
+	if _, ok := media.(*tg.MessageMediaToDo); ok {
+		return MessageTypeChecklist
 	}
 
 	if messageType, ok := simpleMediaMessageType(media); ok {

@@ -312,6 +312,7 @@ func payload(peer string, msg *telegram.Message) any {
 		return MessageData{
 			MessageID: item.ID, Peer: peer, TopicID: item.TopicID, From: from,
 			Type: item.Type, Text: tools.TruncateText(item.Text, textLimit),
+			Checklist: checklistData(msg.Checklist),
 		}
 	}
 
@@ -319,6 +320,27 @@ func payload(peer string, msg *telegram.Message) any {
 		MessageID: item.ID, Peer: peer, TopicID: item.TopicID, From: from,
 		Action: msg.Service.Action, Users: tools.PeerRefsToItems(msg.Service.Users),
 	}
+}
+
+func checklistData(list *telegram.Checklist) *ChecklistData {
+	if list == nil {
+		return nil
+	}
+
+	data := &ChecklistData{
+		Title: list.Title, TitleEntities: list.TitleEntities, Tasks: make([]ChecklistTaskData, len(list.Tasks)),
+		OthersCanAppend: list.OthersCanAppend, OthersCanComplete: list.OthersCanComplete,
+	}
+
+	for idx, task := range list.Tasks {
+		data.Tasks[idx] = ChecklistTaskData{ID: task.ID, Text: task.Text, Entities: task.Entities, CompletedAt: task.CompletedAt}
+
+		if task.CompletedBy != nil {
+			data.Tasks[idx].CompletedBy = &tools.PeerRefsToItems([]telegram.PeerRef{*task.CompletedBy})[0]
+		}
+	}
+
+	return data
 }
 
 // position names a message: as an event ID with the message's own chat, as a

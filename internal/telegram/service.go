@@ -45,6 +45,8 @@ const (
 	ServiceMessagePriceChanged   = "message_price_changed"
 	ServiceThemeChanged          = "theme_changed"
 	ServiceWallpaperChanged      = "wallpaper_changed"
+	ServiceChecklistTasksMarked  = "checklist_tasks_marked"
+	ServiceChecklistTasksAdded   = "checklist_tasks_added"
 	ServiceOther                 = "other"
 )
 
@@ -92,6 +94,8 @@ func ServiceActions() []string {
 		ServiceMessagePriceChanged,
 		ServiceThemeChanged,
 		ServiceWallpaperChanged,
+		ServiceChecklistTasksMarked,
+		ServiceChecklistTasksAdded,
 		ServiceOther,
 	}
 }
@@ -147,6 +151,10 @@ type ServiceAction struct {
 	BalanceTooLow  bool `json:"balanceTooLow,omitempty"`  // approved, but the user cannot pay for the post yet
 	PayerInitiated bool `json:"payerInitiated,omitempty"` // the payer refunded the Stars; otherwise the post was deleted
 
+	CompletedTasks   []int           `json:"completedTasks,omitempty"`   // IDs of checklist tasks
+	UncompletedTasks []int           `json:"uncompletedTasks,omitempty"` // IDs of checklist tasks
+	Tasks            []ChecklistTask `json:"tasks,omitempty"`            // added to a checklist
+
 	RawType string `json:"rawType,omitempty"` // TL constructor behind ServiceOther
 }
 
@@ -182,6 +190,10 @@ func serviceAction(raw *tg.MessageService) *ServiceAction {
 
 	if action == nil {
 		action = giftFamilyAction(raw.Action)
+	}
+
+	if action == nil {
+		action = checklistAction(raw.Action)
 	}
 
 	if action == nil {

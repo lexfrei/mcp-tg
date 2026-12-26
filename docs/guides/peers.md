@@ -11,7 +11,7 @@ The `"group"` label covers only legacy basic groups (MTProto `PeerChat`). Superg
 
 This applies uniformly across:
 
-- `tg_messages_*` — sender, forwarded-from origin, reply target, participants, and the people and chats a [service message](messages.md#service-messages) names
+- `tg_messages_*` — sender, forwarded-from origin, reply target, participants, the people and chats a [service message](messages.md#service-messages) names, and who completed a task of a [checklist](messages.md#checklists)
 - `tg_dialogs_*` — dialog title + username
 - `tg_users_*`, `tg_contacts_*` — user display name + @handle
 - `tg_groups_info` / `tg_groups_list` / `tg_groups_members_list` / `tg_chats_get_admins` — group/channel titles, member display names
@@ -25,9 +25,9 @@ This applies uniformly across:
 | the sender in `messages[]` | `{fromId, fromType, fromName, fromUsername}` | a kind label |
 | `participants[]`, and `chats[]` of `tg_users_get_common_chats` | `{id, type, name, username}` | a kind label |
 | `identities[]` of `tg_chats_get_send_as`, `defaultSendAs` of `tg_groups_info` | `{id, type, name, username, peer, premiumRequired}`, `peer` being the bot-API ID as a string | a kind label |
-| `from` and `users[]` in the payload of an [event](events.md) | `{id, type, name, username}`; the payload's own `peer` is the bot-API ID as a string | a kind label |
+| `from`, `users[]` and `completedBy` of a checklist task in the payload of an [event](events.md) | `{id, type, name, username}`; the payload's own `peer` is the bot-API ID as a string | a kind label |
 | `dialogs[]` of `tg_dialogs_list` and `tg_dialogs_search`, `groups[]` of `tg_groups_list` | `{peer, title, username, type}` plus the listing's counters and flags, `peer` being the bot-API ID as a string | a kind label |
-| `messages[].peerId`, `replyTo.fromPeerId`, `forward.from.peer`, `drafts[].peer`, `peer` of `tg_groups_invite_check`, and the `peer` inside a [service message](messages.md#service-messages)'s `users[]`, `inviter`, `chat`, `giftFrom` and `autoSettingFrom` | `{type, id}` | an integer: `0` user, `1` basic group, `2` channel or supergroup |
+| `messages[].peerId`, `replyTo.fromPeerId`, `forward.from.peer`, `drafts[].peer`, `peer` of `tg_groups_invite_check`, and the `peer` inside a [service message](messages.md#service-messages)'s `users[]`, `inviter`, `chat`, `giftFrom` and `autoSettingFrom` and in `completedBy` of a [checklist task](messages.md#checklist-tasks) in `messages[]` | `{type, id}` | an integer: `0` user, `1` basic group, `2` channel or supergroup |
 | `chats[]` of `tg_chats_search_public`, `chat` of `tg_groups_join_invite`, `supergroup` of `tg_groups_upgrade` | `{peer, title, username, about, type}`, `peer` being the object above | `"user"`, `"bot"`, `"chat"` (basic group), `"supergroup"` or `"channel"` |
 | `users[]` of member and contact listings, `admins[]` of `tg_chats_get_admins` | `{id, firstName, lastName, username}` | none |
 | `peers`, `pinnedPeers` and `excludePeers` in `folders[]` of `tg_folders_list` | arrays of bot-API IDs as strings | none |

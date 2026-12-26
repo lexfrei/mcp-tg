@@ -99,6 +99,9 @@ func TestPollData_ConformsToThePayloadSchema(t *testing.T) {
 
 	client := newScriptedClient(10, 11, 12)
 	client.history[0].FromID = 0
+	client.history[0].Checklist = &telegram.Checklist{Tasks: []telegram.ChecklistTask{
+		{ID: 1, Entities: []telegram.Entity{{Type: telegram.EntityTypeBold}}, CompletedBy: &telegram.PeerRef{}, CompletedAt: 1}, {ID: 2},
+	}}
 	client.join(13, 14)
 	client.history[0].FromID = 0
 	client.history[0].Service = &telegram.ServiceAction{

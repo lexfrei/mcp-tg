@@ -297,6 +297,10 @@ func buildReplyToMessage(parent *telegram.Message, refByID map[senderKey]senderR
 		Text:         TruncateText(parent.Text, replyParentTextLimit),
 	}
 
+	if parent.Checklist != nil {
+		resolved.Checklist = parent.Checklist.Title
+	}
+
 	if parent.Service != nil {
 		resolved.Service = serviceText(parent.Service)
 	}

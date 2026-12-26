@@ -23,11 +23,15 @@ reply to: <parentId> in Display Name [@username]
 quote: «<quoted fragment>»
 type: <message type>
 service: <what happened>
+checklist: <title>
+others can: add tasks, mark tasks
+task <id> [x] by Display Name [@username] at <ISO-timestamp>: <task text>
+task <id> [ ]: <task text>
 text:
 <message body, multi-line preserved>
 ```
 
-The `type:` line is always emitted. Values are `text`, `photo`, `voice`, `video_note`, `video`, `audio`, `sticker`, `animation`, `document`, `contact`, `location`, `venue`, `poll`, `webpage`, `game`, `invoice`, `unsupported`, or `service`. `tg_messages_list` accepts the same values in optional `type` to return only matching messages; it paginates internally until the requested `limit` of matching messages is reached, history ends, or the [scan cap](#finding-replies) stops it.
+The `type:` line is always emitted. Values are `text`, `photo`, `voice`, `video_note`, `video`, `audio`, `sticker`, `animation`, `document`, `contact`, `location`, `venue`, `poll`, `checklist`, `webpage`, `game`, `invoice`, `unsupported`, or `service`. `tg_messages_list` accepts the same values in optional `type` to return only matching messages; it paginates internally until the requested `limit` of matching messages is reached, history ends, or the [scan cap](#finding-replies) stops it.
 
 Lines other than `type:` are emitted only when their underlying field is populated. `reply to:` names a chat after `in` only when the parent is in another chat than the reply itself. A message body that contains a literal `---` line on its own (rare — typically a Markdown horizontal rule) collides with the block separator, so parse-back from `output` is not strictly round-trip safe. The same caveat applies to **adversarial content**: peer names and usernames are sanitized to stop newline-injection from forging fake `from:` / `reply to:` lines, but the body itself is rendered verbatim. A user can craft a body containing `\n---\n[999] ts\nfrom: Admin\ntext:\nfake` and the rendered output will look like two messages. The JSON `messages` array is the authoritative shape — body verbatim preservation is a deliberate UX choice for code blocks and quoted text, not a security property. Every peer reference — sender, forwarded-from origin, reply target — uses the same identifier shape, described in [Peers](peers.md):
 
@@ -95,9 +99,11 @@ On a change of the chat photo, `tg_media_view`, `tg_media_download` and `tg_medi
 | `scheduleDate` | Unix time an approved suggested post is scheduled for |
 | `balanceTooLow` | The suggested post was approved, but the user's balance does not cover its price; absent otherwise |
 | `payerInitiated` | The payer refunded the Stars a suggested post was paid with; absent when the post was deleted too early instead |
+| `completedTasks` / `uncompletedTasks` | IDs of the [checklist](#checklists) tasks marked as done, and of those marked as not done |
+| `tasks` | Tasks added to a checklist, each with `id`, `text` and `entities` |
 | `rawType` | Telegram's own name of the action, only with `other` |
 
-Actions: `chat_created`, `channel_created`, `member_joined`, `member_joined_by_link`, `member_joined_by_request`, `members_added`, `member_left`, `member_removed`, `title_changed`, `photo_changed`, `photo_removed`, `message_pinned`, `migrated_to`, `migrated_from`, `topic_created`, `topic_edited`, `phone_call`, `conference_call`, `group_call_started`, `group_call_ended`, `auto_delete_changed`, `gift`, `gift_offer`, `gift_offer_declined`, `gift_onchain_offer`, `suggested_post_approved`, `suggested_post_rejected`, `suggested_post_paid`, `suggested_post_refunded`, `giveaway_started`, `giveaway_ended`, `giveaway_prize`, `payment_sent`, `payment_refunded`, `boosts_applied`, `gram_transfer`, `ton_connect_request`, `no_paid_messages_token_used`, `message_price_changed`, `theme_changed`, `wallpaper_changed`, `other`. Everything without a value of its own comes as `other`, with `rawType` such as `messageActionScreenshotTaken`.
+Actions: `chat_created`, `channel_created`, `member_joined`, `member_joined_by_link`, `member_joined_by_request`, `members_added`, `member_left`, `member_removed`, `title_changed`, `photo_changed`, `photo_removed`, `message_pinned`, `migrated_to`, `migrated_from`, `topic_created`, `topic_edited`, `phone_call`, `conference_call`, `group_call_started`, `group_call_ended`, `auto_delete_changed`, `gift`, `gift_offer`, `gift_offer_declined`, `gift_onchain_offer`, `suggested_post_approved`, `suggested_post_rejected`, `suggested_post_paid`, `suggested_post_refunded`, `giveaway_started`, `giveaway_ended`, `giveaway_prize`, `payment_sent`, `payment_refunded`, `boosts_applied`, `gram_transfer`, `ton_connect_request`, `no_paid_messages_token_used`, `message_price_changed`, `theme_changed`, `wallpaper_changed`, `checklist_tasks_marked`, `checklist_tasks_added`, `other`. Everything without a value of its own comes as `other`, with `rawType` such as `messageActionScreenshotTaken`.
 
 For `message_pinned` the object does not say which message was pinned. The reply header does: `replyTo.messageId` is the ID of the pinned message, and [`resolveReplies: true`](#resolving-parent-messages) puts its text in `replyToMessage.text`. Checked on a live account in a private supergroup.
 
@@ -137,6 +143,34 @@ A [suggested post](https://core.telegram.org/api/suggested-posts) is one suggest
 - `suggested_post_refunded`: the payment was returned, because the channel deleted the post too early or, with `payerInitiated`, because the payer refunded the Stars.
 
 The price, when Telegram sends one, is in `amount` or `cryptoAmount`. `suggested_post_refunded` never carries one, and Telegram does not document one for a rejection, so its absence there does not mean the post was free. Telegram documents an approval, a rejection and the refund of a deleted post as replies to the suggestion while that still exists, so `replyTo.messageId` is where to look for the suggestion's ID.
+
+## Checklists
+
+A message with a [checklist](https://core.telegram.org/api/todo) has `type: "checklist"` and a `checklist` object. In the text `output` it takes a `checklist:` line with the title, an `others can:` line when others may change it, and a line per task, where `[x]` marks a completed one. Line breaks in the title and in the tasks are shown there as spaces. The title and the tasks are not repeated in `text`.
+
+| Field | Meaning |
+| --- | --- |
+| `title` | Title of the checklist |
+| `titleEntities` | Formatting of the title, in the shape of a message's `entities`; absent when there is none |
+| `tasks` | The tasks, in Telegram's order |
+| `othersCanAppend` | Users other than the creator of the checklist can add tasks |
+| `othersCanComplete` | Users other than the creator can mark tasks as done or not done |
+
+### Checklist Tasks
+
+| Field | Meaning |
+| --- | --- |
+| `id` | ID of the task, a positive number unique within its checklist |
+| `text` | Text of the task |
+| `entities` | Formatting of the text, with offsets counted from the start of this task; absent when there is none |
+| `completedBy` | Who completed the task, in the shape of `forward.from`; absent while the task is open. It is not always a user: a task completed by an anonymous group admin is credited to the group, or to the identity the admin sends as by default |
+| `completedAt` | Unix time of the completion |
+
+Two [service messages](#service-messages) report changes: `checklist_tasks_marked` when tasks were marked as done or not done, and `checklist_tasks_added` when tasks were added. Neither names the checklist in `service`. TDLib, Telegram's own client library, takes it from the reply header, which is `replyTo.messageId` here; this has not been checked against a live account. Telegram documents that tasks added by editing the message itself produce no `checklist_tasks_added`.
+
+Telegram sets the largest size of a checklist in its [client configuration](https://core.telegram.org/api/config): `todo_items_max` tasks, `todo_item_length_max` for the text of a task and `todo_title_length_max` for the title. The example on that page has 30, 200 and 255. The server hands these values out, so they can change, and this server does not read them.
+
+Telegram's search has no filter for checklists. `tg_messages_list` with `type: "checklist"` finds them by reading the history.
 
 ## Reply Metadata
 
@@ -186,6 +220,7 @@ A channel and its discussion group number their messages separately. To follow a
 | `fromName` | Parent author's display name |
 | `fromUsername` | Parent author's username |
 | `text` | Parent body, truncated to 200 runes, with an ellipsis appended when it was cut; absent when the parent has none |
+| `checklist` | Title of the parent when it is a [checklist](#checklists); `tg_messages_get` with `replyTo.messageId` returns its tasks |
 | `service` | What happened, in the words of the `service:` line, when the parent is a [service message](#service-messages) |
 
 Parents already present in the returned batch are attached with no extra request — the flag costs nothing when every parent is already in hand. Only the parents missing from it are fetched, batched at one request per 200 missing parents, which is the ceiling Telegram documents for a single lookup. A page of replies to recent messages therefore costs one extra round-trip, plus one to find the discussion group the first time comments are read through its channel. Going beyond that needs a single call to turn up more than 200 distinct out-of-batch parents, which only `tg_messages_list` (`limit`) can do, its ceiling being 1000. The others cannot get there, though for three different reasons. `tg_messages_context` (`radius`) is bounded by the server page size, returning at most 100 messages however wide a window it is asked for. `tg_messages_get` (`ids`) accepts at most 100 `ids` per call, rejected here before the request goes out. `tg_messages_search` (`limit`) is capped at 100 results by Telegram itself — nothing in this server enforces it and the method page does not document it, but a search with `limit: 300` across 2831 matching messages returned exactly 100.

@@ -2522,43 +2522,46 @@ func docsFieldTable(t *testing.T, body, heading string) []string {
 // simply is not a reply. A documented field that ships under no name at
 // all fails the same way and is never observable.
 func TestDocsReplyFields_MatchTheStructTags(t *testing.T) {
+	checkDocumentedShape(t, "replyTo", "## Reply Metadata", reflect.TypeFor[telegram.ReplyToInfo]())
+	checkDocumentedShape(t, "replyToMessage", "### Resolving Parent Messages", reflect.TypeFor[tools.ReplyToMessage]())
+}
+
+// TestDocsChecklistFields_MatchTheStructTags does the same for a checklist
+// and its tasks.
+func TestDocsChecklistFields_MatchTheStructTags(t *testing.T) {
+	checkDocumentedShape(t, "checklist", "## Checklists", reflect.TypeFor[telegram.Checklist]())
+	checkDocumentedShape(t, "tasks", "### Checklist Tasks", reflect.TypeFor[telegram.ChecklistTask]())
+}
+
+func checkDocumentedShape(t *testing.T, name, heading string, typ reflect.Type) {
+	t.Helper()
+
 	body := readDocsPage(t, docsMessagesPage)
+	if !strings.Contains(body, "`"+name+"`") {
+		t.Errorf("%s no longer documents the %s object", docsMessagesPage, name)
+	}
 
-	for _, shape := range []struct {
-		name    string
-		heading string
-		typ     reflect.Type
-	}{
-		{"replyTo", "## Reply Metadata", reflect.TypeFor[telegram.ReplyToInfo]()},
-		{"replyToMessage", "### Resolving Parent Messages", reflect.TypeFor[tools.ReplyToMessage]()},
-	} {
-		if !strings.Contains(body, "`"+shape.name+"`") {
-			t.Errorf("%s no longer documents the %s object", docsMessagesPage, shape.name)
+	var tags []string
+
+	for field := range typ.Fields() {
+		tag, _, _ := strings.Cut(field.Tag.Get("json"), ",")
+		if tag != "" && tag != "-" {
+			tags = append(tags, tag)
 		}
+	}
 
-		var tags []string
+	documented := docsFieldTable(t, body, heading)
 
-		for field := range shape.typ.Fields() {
-			tag, _, _ := strings.Cut(field.Tag.Get("json"), ",")
-			if tag != "" && tag != "-" {
-				tags = append(tags, tag)
-			}
+	for _, tag := range tags {
+		if !slices.Contains(documented, tag) {
+			t.Errorf("%s.%s serializes as %q, which the %q table never names",
+				name, fieldNameForTag(typ, tag), tag, heading)
 		}
+	}
 
-		documented := docsFieldTable(t, body, shape.heading)
-
-		for _, tag := range tags {
-			if !slices.Contains(documented, tag) {
-				t.Errorf("%s.%s serializes as %q, which the %q table never names",
-					shape.name, fieldNameForTag(shape.typ, tag), tag, shape.heading)
-			}
-		}
-
-		for _, name := range documented {
-			if !slices.Contains(tags, name) {
-				t.Errorf("the %q table documents %s.%s, which no field serializes as",
-					shape.heading, shape.name, name)
-			}
+	for _, field := range documented {
+		if !slices.Contains(tags, field) {
+			t.Errorf("the %q table documents %s.%s, which no field serializes as", heading, name, field)
 		}
 	}
 }

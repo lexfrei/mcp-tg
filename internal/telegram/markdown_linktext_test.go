@@ -17,6 +17,7 @@ func TestParseMarkdown_MarkupInsideALinkText(t *testing.T) {
 		{"spoiler", "[||b||" + target, "b", []string{"spoiler[b]", "url[b" + url}},
 		{"part of the text", "x [a **b** c" + target + " d", "x a b c d", []string{"url[a b c" + url, "bold[b]"}},
 		{"nested", "[**a _b_**" + target, "a b", []string{"bold[a b]", "url[a b" + url, "italic[b]"}},
+		{"spoiler in italic", "[_||b||_" + target, "b", []string{"spoiler[b]", "italic[b]", "url[b" + url}},
 		{"over a list item", "[*x\n* a*" + target, "x\n* a", []string{"italic[x\n* a]", "url[x\n* a" + url}},
 		{
 			"over a list item, beside a spoiler", "||y|| [*x\n* a*" + target, "y x\n* a",

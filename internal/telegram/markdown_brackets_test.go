@@ -350,6 +350,27 @@ func TestValidateMarkdown_IgnoresABadEmojiSpellingInCode(t *testing.T) {
 	}
 }
 
+// The underscore closes inside the brackets there, so the message holds no link
+// that the emoji could be part of.
+func TestCustomEmojiInBracketsThatAreNoLinkIsSent(t *testing.T) {
+	input := "||x|| _[" + emojiMarkup(robot, "5") + "_](https://example.com)"
+
+	err := ValidateMarkdown(input)
+	if err != nil {
+		t.Errorf("ValidateMarkdown = %v, want nil", err)
+	}
+
+	plain, entities := ParseMarkdown(input)
+	if want := "x [" + robot + "](https://example.com)"; plain != want {
+		t.Errorf("plain = %q, want %q", plain, want)
+	}
+
+	want := []string{"spoiler[x]", "italic[[" + robot + "]", "emoji[" + robot + "]5"}
+	if got := describeEntities(t, plain, entities); !slices.Equal(got, want) {
+		t.Errorf("entities = %q, want %q", got, want)
+	}
+}
+
 // ParseMarkdown cannot fail, so on that path the emoji survives and the
 // link does not.
 func TestCustomEmojiInsideALinkIsRefused(t *testing.T) {

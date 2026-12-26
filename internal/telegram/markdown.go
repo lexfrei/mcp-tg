@@ -122,6 +122,9 @@ func ValidateMarkdown(text string) error {
 // parseMarkdown runs the pipeline ParseMarkdown documents and stops short
 // of converting the entities.
 func parseMarkdown(text string) (string, []rawEntity) {
+	// Stray bytes could join into another character, a placeholder even, once
+	// the markers between them are gone.
+	text = strings.ToValidUTF8(text, string(utf8.RuneError))
 	text = strings.ReplaceAll(sanitizePlaceholders(text), "\r\n", "\n")
 
 	plain, blocks := extractCodeBlocks(text)

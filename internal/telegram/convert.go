@@ -141,7 +141,7 @@ func extractReplyTo(reply tg.MessageReplyHeaderClass) *ReplyToInfo {
 		return nil
 	}
 
-	info := &ReplyToInfo{MessageID: hdr.ReplyToMsgID}
+	info := &ReplyToInfo{MessageID: hdr.ReplyToMsgID, TaskID: hdr.TodoItemID}
 	fillReplyTopID(info, hdr)
 	fillReplyQuote(info, hdr)
 	fillReplyPeer(info, hdr)

@@ -87,13 +87,14 @@ type MessageItem struct {
 
 // ReplyToMessage carries minimal parent-message context used to help
 // callers reconstruct thread structure when the parent is outside the
-// returned batch. Checklist is the title of a checklist parent,
-// and Service words a service one; neither of them is in Text.
+// returned batch. Checklist is the title of a checklist parent, Task the text
+// of the task replied to, and Service words a service message; Text has none of them.
 type ReplyToMessage struct {
 	FromName     string `json:"fromName,omitempty"`
 	FromUsername string `json:"fromUsername,omitempty"`
 	Text         string `json:"text,omitempty"`
 	Checklist    string `json:"checklist,omitempty"`
+	Task         string `json:"task,omitempty"`
 	Service      string `json:"service,omitempty"`
 }
 

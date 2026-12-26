@@ -19,6 +19,7 @@ from: Display Name [@username]
 forwarded from: Display Name [@username] at <ISO-timestamp>
 forwarded from channel: Title [@username] #<post> by "<author>" at <ISO-timestamp>
 reply to: <parentId>
+reply to: <parentId> task <id>
 reply to: <parentId> in Display Name [@username]
 quote: «<quoted fragment>»
 type: <message type>
@@ -180,6 +181,7 @@ A message that replies to another carries a structured `replyTo` object on its `
 | --- | --- |
 | `messageId` | ID of the parent message this one replies to |
 | `topId` | ID of the thread root, for a reply inside a forum topic or a comment thread |
+| `taskId` | ID of the task the sender replied to, when they replied to one task of a [checklist](#checklists) |
 | `quoteText` | The fragment of the parent the sender quoted, when they quoted one |
 | `fromPeerId` | The parent's chat, when Telegram supplies one — not always, and not only for cross-chat replies; see below |
 | `fromName` / `fromUsername` | Advisory display name and username for `fromPeerId` |
@@ -188,7 +190,7 @@ A message that replies to another carries a structured `replyTo` object on its `
 
 A message that merely sits under a forum topic's root, without replying to any specific message, carries no `replyTo` at all — its thread is reported through the top-level `topicId` instead. Only a real reply target produces the object.
 
-The text `output` renders the same information as the `reply to:` and `quote:` lines described above, including the `reply to: <parentId> in <peer-ref>` form. That form is used only for a cross-chat reply, by the same comparison with the reply's own `peerId`, so an in-chat quote-reply renders as a plain `reply to: <parentId>` even when `fromPeerId` is set. Comments under a channel post live in the discussion group: a reply to another comment there is an in-chat one, also when you read the comments through the channel, and the ID on its `reply to:` line is a message in the group.
+The text `output` renders the same information as the `reply to:` and `quote:` lines described above, including the `reply to: <parentId> in <peer-ref>` form. A reply to one task of a checklist names it after the parent, as in `reply to: 42 task 3`. The `in` form is used only for a cross-chat reply, by the same comparison with the reply's own `peerId`, so an in-chat quote-reply renders as a plain `reply to: <parentId>` even when `fromPeerId` is set. Comments under a channel post live in the discussion group: a reply to another comment there is an in-chat one, also when you read the comments through the channel, and the ID on its `reply to:` line is a message in the group.
 
 ### Finding Replies
 
@@ -221,6 +223,7 @@ A channel and its discussion group number their messages separately. To follow a
 | `fromUsername` | Parent author's username |
 | `text` | Parent body, truncated to 200 runes, with an ellipsis appended when it was cut; absent when the parent has none |
 | `checklist` | Title of the parent when it is a [checklist](#checklists); `tg_messages_get` with `replyTo.messageId` returns its tasks |
+| `task` | Text of the task replied to (`replyTo.taskId`), truncated like `text`; absent when the checklist no longer has it |
 | `service` | What happened, in the words of the `service:` line, when the parent is a [service message](#service-messages) |
 
 Parents already present in the returned batch are attached with no extra request — the flag costs nothing when every parent is already in hand. Only the parents missing from it are fetched, batched at one request per 200 missing parents, which is the ceiling Telegram documents for a single lookup. A page of replies to recent messages therefore costs one extra round-trip, plus one to find the discussion group the first time comments are read through its channel. Going beyond that needs a single call to turn up more than 200 distinct out-of-batch parents, which only `tg_messages_list` (`limit`) can do, its ceiling being 1000. The others cannot get there, though for three different reasons. `tg_messages_context` (`radius`) is bounded by the server page size, returning at most 100 messages however wide a window it is asked for. `tg_messages_get` (`ids`) accepts at most 100 `ids` per call, rejected here before the request goes out. `tg_messages_search` (`limit`) is capped at 100 results by Telegram itself — nothing in this server enforces it and the method page does not document it, but a search with `limit: 300` across 2831 matching messages returned exactly 100.

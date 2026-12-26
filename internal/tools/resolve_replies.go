@@ -273,11 +273,11 @@ func attachReplyParents(
 			continue
 		}
 
-		items[idx].ReplyToMessage = buildReplyToMessage(parent, refByID)
+		items[idx].ReplyToMessage = buildReplyToMessage(parent, items[idx].ReplyTo.TaskID, refByID)
 	}
 }
 
-func buildReplyToMessage(parent *telegram.Message, refByID map[senderKey]senderRef) *ReplyToMessage {
+func buildReplyToMessage(parent *telegram.Message, taskID int, refByID map[senderKey]senderRef) *ReplyToMessage {
 	name, username := parent.FromName, parent.FromUsername
 
 	if parent.FromID != 0 {
@@ -299,6 +299,12 @@ func buildReplyToMessage(parent *telegram.Message, refByID map[senderKey]senderR
 
 	if parent.Checklist != nil {
 		resolved.Checklist = parent.Checklist.Title
+
+		for _, task := range parent.Checklist.Tasks {
+			if task.ID == taskID {
+				resolved.Task = TruncateText(task.Text, replyParentTextLimit)
+			}
+		}
 	}
 
 	if parent.Service != nil {

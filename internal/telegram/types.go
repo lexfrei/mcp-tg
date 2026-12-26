@@ -92,6 +92,7 @@ type Transcription struct {
 type ReplyToInfo struct {
 	MessageID    int        `json:"messageId"`
 	TopID        int        `json:"topId,omitempty"`
+	TaskID       int        `json:"taskId,omitempty"` // the checklist task replied to
 	QuoteText    string     `json:"quoteText,omitempty"`
 	FromPeerID   *InputPeer `json:"fromPeerId,omitempty"`
 	FromName     string     `json:"fromName,omitempty"`

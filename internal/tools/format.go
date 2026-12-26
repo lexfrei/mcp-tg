@@ -40,6 +40,7 @@ func formatTimestamp(unix int) string {
 //	forwarded from: <Name [hidden]> at <ts>           (when Forward.From is a user OR privacy-hidden)
 //	forwarded from channel: <Title [@username]> #<post> by "<author>" at <ts>
 //	reply to: <parentId>                              (parent in the message's own chat)
+//	reply to: <parentId> task <id>                    (one task of a checklist)
 //	reply to: <parentId> in <Name [@username]>        (parent in another chat)
 //	quote: «<QuoteText>»
 //	type: <message type>
@@ -179,12 +180,17 @@ func writeReplyLines(buf *strings.Builder, msg *telegram.Message) {
 		return
 	}
 
-	if isCrossChatReply(reply, msg.PeerID) {
-		ref := formatPeerRef(reply.FromName, reply.FromUsername, *reply.FromPeerID)
-		fmt.Fprintf(buf, "reply to: %d in %s\n", reply.MessageID, ref)
-	} else {
-		fmt.Fprintf(buf, "reply to: %d\n", reply.MessageID)
+	fmt.Fprintf(buf, "reply to: %d", reply.MessageID)
+
+	if reply.TaskID != 0 {
+		fmt.Fprintf(buf, " task %d", reply.TaskID)
 	}
+
+	if isCrossChatReply(reply, msg.PeerID) {
+		fmt.Fprintf(buf, " in %s", formatPeerRef(reply.FromName, reply.FromUsername, *reply.FromPeerID))
+	}
+
+	buf.WriteString("\n")
 
 	if reply.QuoteText != "" {
 		fmt.Fprintf(buf, "quote: «%s»\n", collapseLineBreaks(reply.QuoteText))

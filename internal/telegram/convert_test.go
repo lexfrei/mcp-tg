@@ -389,6 +389,16 @@ func TestExtractReplyTo_WithQuoteText(t *testing.T) {
 	}
 }
 
+func TestExtractReplyTo_WithChecklistTask(t *testing.T) {
+	header := &tg.MessageReplyHeader{}
+	header.SetReplyToMsgID(100)
+	header.SetTodoItemID(4)
+
+	if got := extractReplyTo(header); got == nil || got.MessageID != 100 || got.TaskID != 4 {
+		t.Errorf("extractReplyTo = %+v, want a reply to task 4 of message 100", got)
+	}
+}
+
 func TestExtractReplyTo_CrossChat(t *testing.T) {
 	hdr := &tg.MessageReplyHeader{ReplyToMsgID: 50}
 	hdr.SetReplyToPeerID(&tg.PeerChannel{ChannelID: 999})

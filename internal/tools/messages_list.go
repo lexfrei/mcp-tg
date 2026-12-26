@@ -25,6 +25,8 @@ type MessagesListParams struct {
 	Format         string `json:"format,omitempty"         jsonschema:"Output shape: full (default), json (messages only), text (output only)"`
 	//nolint:lll // the description is the only account of the cost a caller gets.
 	ResolveReplies *bool `json:"resolveReplies,omitempty" jsonschema:"Fetch reply parent text (default false; one call per 200 unseen, plus one to find a channel's discussion group)"`
+
+	IncludeMarkdown *bool `json:"includeMarkdown,omitempty" jsonschema:"Add textMarkdown: text as commonmark, to send again (default false)"`
 }
 
 // MessagesListResult is the output of the tg_messages_list tool.
@@ -69,6 +71,8 @@ func NewMessagesListHandler(client telegram.Client) mcp.ToolHandlerFor[MessagesL
 		if shouldResolveReplies(params.ResolveReplies, params.Format) {
 			resolveReplyParents(ctx, client, peer, result.Messages, msgs)
 		}
+
+		addTextMarkdown(params.IncludeMarkdown, params.Format, result.Messages, msgs)
 
 		result.Messages = messagesForFormat(params.Format, result.Messages)
 		result.Output = outputForFormat(params.Format, result.Output)

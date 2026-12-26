@@ -18,6 +18,8 @@ type MessagesContextParams struct {
 	Radius         *int   `json:"radius,omitempty"         jsonschema:"Number of messages before and after (default 10)"`
 	Format         string `json:"format,omitempty"         jsonschema:"Output shape: full (default), json (messages only), text (output only)"`
 	ResolveReplies *bool  `json:"resolveReplies,omitempty" jsonschema:"Fetch parent message text for replies (default false, extra API call)"`
+
+	IncludeMarkdown *bool `json:"includeMarkdown,omitempty" jsonschema:"Add textMarkdown: text as commonmark, to send again (default false)"`
 }
 
 // MessagesContextResult is the output of the tg_messages_context tool.
@@ -62,6 +64,8 @@ func NewMessagesContextHandler(client telegram.Client) mcp.ToolHandlerFor[Messag
 		if shouldResolveReplies(params.ResolveReplies, params.Format) {
 			resolveReplyParents(ctx, client, peer, items, msgs)
 		}
+
+		addTextMarkdown(params.IncludeMarkdown, params.Format, items, msgs)
 
 		return nil, MessagesContextResult{
 			Count:        len(msgs),

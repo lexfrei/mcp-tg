@@ -44,6 +44,7 @@ func ConvertMessage(raw *tg.Message) Message {
 	msg.ReplyTo = extractReplyTo(raw.ReplyTo)
 	msg.TopicID = extractTopicID(raw.ReplyTo)
 	msg.Entities = ConvertEntities(raw.Entities)
+	msg.HasOtherFormatting = slices.ContainsFunc(raw.Entities, isOtherFormatting)
 	msg.Forward = extractForward(raw)
 	msg.Checklist = extractChecklist(raw.Media)
 
@@ -488,4 +489,20 @@ func InputUserFromPeer(peer InputPeer) (*tg.InputUser, error) {
 		UserID:     peer.ID,
 		AccessHash: peer.AccessHash,
 	}, nil
+}
+
+// isOtherFormatting reports whether ConvertEntities loses formatting the sender
+// chose: a kind it does not know, or that a quote is collapsed. Telegram finds
+// card numbers on its own.
+func isOtherFormatting(ent tg.MessageEntityClass) bool {
+	switch typed := ent.(type) {
+	case *tg.MessageEntityBankCard:
+		return false
+	case *tg.MessageEntityBlockquote:
+		return typed.Collapsed
+	}
+
+	_, known := entityFromTG(ent)
+
+	return !known
 }

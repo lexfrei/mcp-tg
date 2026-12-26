@@ -658,3 +658,24 @@ func TestConvertMessage_KeepsTheOutgoingMark(t *testing.T) {
 		}
 	}
 }
+
+func TestConvertMessage_SaysWhenFormattingIsNotInEntities(t *testing.T) {
+	t.Parallel()
+
+	for name, test := range map[string]struct {
+		entity tg.MessageEntityClass
+		want   bool
+	}{
+		"bold":            {&tg.MessageEntityBold{Length: 1}, false},
+		"quote":           {&tg.MessageEntityBlockquote{Length: 1}, false},
+		"collapsed quote": {&tg.MessageEntityBlockquote{Length: 1, Collapsed: true}, true},
+		"unknown":         {&tg.MessageEntityUnknown{Length: 1}, true},
+		"card number":     {&tg.MessageEntityBankCard{Length: 1}, false},
+		"hashtag":         {&tg.MessageEntityHashtag{Length: 1}, false},
+	} {
+		msg := ConvertMessage(&tg.Message{Message: "a", Entities: []tg.MessageEntityClass{test.entity}})
+		if msg.HasOtherFormatting != test.want {
+			t.Errorf("%s: HasOtherFormatting = %v, want %v", name, msg.HasOtherFormatting, test.want)
+		}
+	}
+}

@@ -83,6 +83,8 @@ type MessageItem struct {
 
 	Checklist *telegram.Checklist     `json:"checklist,omitempty"`
 	Service   *telegram.ServiceAction `json:"service,omitempty"`
+
+	TextMarkdown string `json:"textMarkdown,omitempty" jsonschema:"With includeMarkdown: commonmark source; absent if it cannot be written"`
 }
 
 // ReplyToMessage carries minimal parent-message context used to help

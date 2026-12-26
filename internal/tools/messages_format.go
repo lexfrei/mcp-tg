@@ -1,5 +1,7 @@
 package tools
 
+import "github.com/lexfrei/mcp-tg/v2/internal/telegram"
+
 // Output shapes for the message-reading tools. "full" (the default when
 // the caller omits format) returns both the structured messages and the
 // human-readable output; "json" drops the output; "text" drops the
@@ -37,6 +39,20 @@ func outputForFormat(format, output string) string {
 	}
 
 	return output
+}
+
+// addTextMarkdown fills in TextMarkdown when the caller asked for it and the
+// messages will be returned. items are msgs in the same order.
+func addTextMarkdown(include *bool, format string, items []MessageItem, msgs []telegram.Message) {
+	if !deref(include) || format == formatText {
+		return
+	}
+
+	for idx := range msgs {
+		if !msgs[idx].HasOtherFormatting {
+			items[idx].TextMarkdown, _ = telegram.RenderMarkdown(msgs[idx].Text, msgs[idx].Entities)
+		}
+	}
 }
 
 // shouldResolveReplies reports whether reply-parent enrichment is worth

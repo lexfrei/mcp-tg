@@ -12,9 +12,10 @@ import (
 const unescaped = `(?:^|[^\\])(?:\\\\)*`
 
 // angleOpen and linkTitle match what may surround the address in a link
-// target.
+// target, and emojiURL the address of a custom emoji.
 const (
 	angleOpen = `(?:[ \t]*<)`
+	emojiURL  = `tg://emoji\?id=[^)\s]*`
 	linkTitle = `(?:[ \t]+(?:"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'))?[ \t]*`
 )
 
@@ -47,7 +48,10 @@ var markdownHints = sync.OnceValue(func() []*regexp.Regexp {
 		regexp.MustCompile(`(?m)(?:^|\s)\|\|\S(?:[^|\n]*\S)?\|\|`),                                                          // spoiler
 		regexp.MustCompile(`(?m)(?:^|\s)\[[^\]\n]+\]\((?:` + angleOpen + `(?:\\.|[^<>\\\n])+>|[^)\s]+)` + linkTitle + `\)`), // [text](url)
 		regexp.MustCompile(unescaped + `<https?://[^>\s]+>`),                                                                // <autolink>
-		regexp.MustCompile(`!\[[^\]\n]*\]\(` + angleOpen + `?tg://emoji\?id=[^)\s]*` + linkTitle + `\)`),                    // custom emoji
+		// Custom emoji. With the angle bracket left open it is a link, unless it
+		// has no text.
+		regexp.MustCompile(`!\[[^\]\n]*\]\((?:` + angleOpen + `tg://emoji\?id=(?:\\.|[^<>\\\n])*>|` + emojiURL + `)` + linkTitle + `\)`),
+		regexp.MustCompile(`!\[[^\]\n]+\]\(` + angleOpen + emojiURL + linkTitle + `\)`),
 	}
 })
 

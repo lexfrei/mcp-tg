@@ -580,8 +580,8 @@ func escapedInURL(text string, idx int, inURL bool) bool {
 
 // leavesTarget reports whether rest, which follows a possible end of a
 // link target, starts with something that belongs to the text after it.
-// Stopping at the next target also keeps a run of targets that do not end
-// from each being searched to the end of the text.
+// Stopping at the next target also keeps a run of targets whose parentheses
+// do not balance from each being searched to the end of the text.
 func leavesTarget(rest string) bool {
 	return strings.IndexByte(" \t\n", rest[0]) != -1 ||
 		strings.HasPrefix(rest, "](") || strings.HasPrefix(rest, string(preHolder))

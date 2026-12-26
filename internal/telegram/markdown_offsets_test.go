@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 	"unicode/utf16"
+	"unicode/utf8"
 )
 
 func TestParseMarkdown_EntityAroundAFencedBlockCoversAllOfIt(t *testing.T) {
@@ -502,8 +503,8 @@ func TestMaxMarkdownSource_LeavesRoomForMarkup(t *testing.T) {
 	}
 }
 
-// Each of these makes a parser that reads on from the same place more than
-// once take seconds or minutes at the cap.
+// Sources that are slow, or were with an earlier parser. One that reads on
+// from the same place more than once can take minutes on them.
 // The budget is far above what they take, to leave room for a loaded
 // machine and the race detector.
 func TestValidateMarkdown_HostileSourcesAtTheCap(t *testing.T) {
@@ -558,11 +559,16 @@ func TestValidateMarkdown_HostileSourcesAtTheCap(t *testing.T) {
 		"unpaired markers and angle brackets": unpaired + half + strings.Repeat("<", len(half)) + ")",
 		"nested markers and open targets":     nestedMarkers(repeated("\n)", "[", "](<")[len(unpaired)*4:]),
 		"nested markers and angle brackets":   nestedMarkers(half + strings.Repeat("<", len(half)-len(unpaired)) + ")"),
+		"brackets behind a cut target":        "[](" + half + strings.Repeat("<", len(half)) + "\n)",
+		"emoji behind a cut target":           "[](" + half + strings.Repeat("🙂", len(half)) + "\n)",
+		"emoji behind many cut targets":       strings.Repeat("[](", 2700) + strings.Repeat("🙂", 8200) + "\n)",
+		"quotes and targets between brackets": "* *" + half[:len(half)-10] + `<** "](<<** "](<` + strings.Repeat("<", len(half)) + "\n)",
 		"unpaired markers and open targets":   unpaired + repeated("\n)", "[", "](")[len(unpaired)*2:],
 	} {
 		t.Run(name, func(t *testing.T) {
-			if len(source) > MaxMarkdownSource {
-				t.Fatalf("%d bytes are over the cap and would not be parsed", len(source))
+			length := utf8.RuneCountInString(source)
+			if length > MaxMarkdownSource {
+				t.Fatalf("%d characters are over the cap and would not be parsed", length)
 			}
 
 			done := make(chan time.Duration, 1)
@@ -576,9 +582,9 @@ func TestValidateMarkdown_HostileSourcesAtTheCap(t *testing.T) {
 
 			select {
 			case elapsed := <-done:
-				t.Logf("%d bytes took %v", len(source), elapsed)
+				t.Logf("%d characters took %v", length, elapsed)
 			case <-time.After(budget):
-				t.Fatalf("%d bytes took more than %v", len(source), budget)
+				t.Fatalf("%d characters took more than %v", length, budget)
 			}
 		})
 	}

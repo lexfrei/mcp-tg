@@ -2188,18 +2188,9 @@ func TestDocsParseMode_MatchesTheContract(t *testing.T) {
 		t.Errorf("%s no longer carries the parse-mode migration note", docsMessagesPage)
 	}
 
-	// A break note must name its version. The site is not versioned — it
-	// always serves master — so "in this release" means whatever the
-	// reader loads it in. The README at least had `git show v1.0:README.md`
-	// as an escape; a page has none. The output-format note proves the
-	// decay: it said "this release" for six releases running.
-	if drift := regexp.MustCompile(`\*\*Breaking change[^*]*\*\*`).FindAllString(body, -1); drift != nil {
-		for _, note := range drift {
-			if !regexp.MustCompile(`v\d+\.\d+\.\d+`).MatchString(note) {
-				t.Errorf("%s carries %q, which names no version — on an unversioned site "+
-					"'this release' means whenever the page is read", docsMessagesPage, note)
-			}
-		}
+	for _, note := range versionlessNotes(body) {
+		t.Errorf("%s carries %q, which names no version — on an unversioned site "+
+			"'this release' means whenever the page is read", docsMessagesPage, note)
 	}
 
 	// The word-opening rule applies to doubled markers and links only —
@@ -2208,6 +2199,25 @@ func TestDocsParseMode_MatchesTheContract(t *testing.T) {
 	// as designed.
 	if !strings.Contains(body, "trigger wherever they appear") {
 		t.Errorf("%s no longer scopes the lint's word-opening rule correctly", docsMessagesPage)
+	}
+}
+
+// versionlessNotes returns the change notes of a page that name no version.
+// The site always serves master, so "in this release" means whatever the
+// reader loads it in.
+func versionlessNotes(body string) []string {
+	notes := regexp.MustCompile(`\*\*(?:Breaking change|Changed)[^*]*\*\*`).FindAllString(body, -1)
+
+	return slices.DeleteFunc(notes, regexp.MustCompile(`v\d+\.\d+\.\d+`).MatchString)
+}
+
+func TestVersionlessNotes(t *testing.T) {
+	const page = "**Breaking change in v1.2.0.** a\n**Breaking change in this release.** b\n" +
+		"**Changed in v2.1.0.** c\n**Changed in this release.** d\n"
+
+	want := []string{"**Breaking change in this release.**", "**Changed in this release.**"}
+	if got := versionlessNotes(page); !slices.Equal(got, want) {
+		t.Errorf("versionlessNotes = %q, want %q", got, want)
 	}
 }
 

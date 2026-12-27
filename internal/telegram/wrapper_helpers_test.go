@@ -2,6 +2,7 @@ package telegram
 
 import (
 	"fmt"
+	"slices"
 	"testing"
 
 	"github.com/gotd/td/tg"
@@ -477,8 +478,8 @@ func TestShortSentEntities_FallsBackToSubmitted(t *testing.T) {
 	}
 }
 
-// TestShortSentEntities_FallbackDoesNotVouchForCustomEmoji pins the one
-// kind left out of that fallback. Telegram drops a custom emoji it will
+// TestShortSentEntities_FallbackDoesNotVouchForCustomEmoji pins that
+// custom emoji are left out of that fallback. Telegram drops one it will
 // not apply instead of refusing the send, so a silent echo is no evidence
 // that the submitted ones landed.
 func TestShortSentEntities_FallbackDoesNotVouchForCustomEmoji(t *testing.T) {
@@ -855,6 +856,42 @@ func TestEchoOrSubmitted_UnreadableEchoDoesNotVouchForCustomEmoji(t *testing.T) 
 	repaired := echoOrSubmitted(nil, 42, submitted)
 	if len(repaired.Entities) != 1 || repaired.Entities[0].Type != EntityTypeBold {
 		t.Errorf("an unreadable echo must report the bold alone, got %+v", repaired.Entities)
+	}
+}
+
+func TestMessageFromUpdate_ShortEchoDoesNotVouchForAMailtoAutolink(t *testing.T) {
+	_, submitted := ParseMarkdown("**bold** <mailto:a@example.com> <https://example.com>")
+
+	msg := messageFromUpdate(&tg.UpdateShortSentMessage{ID: 1, Date: 100}, InputPeer{}, 0, submitted)
+
+	want := []string{EntityTypeBold, EntityTypeTextURL}
+	if got := entityTypes(msg.Entities); !slices.Equal(got, want) {
+		t.Errorf("entities = %v, want %v", got, want)
+	}
+}
+
+// Only a mailto: link with an address is left out of the fallback. Telegram was
+// seen to drop <mailto:a@example.com>; one with a query was not tried.
+func TestEchoOrSubmitted_LeavesOutOnlyMailtoAddresses(t *testing.T) {
+	for source, want := range map[string]int{
+		"<mailto:a@example.com>":               0,
+		"<mailto:a@example.com?subject=b>":     0,
+		"<a@b://example.com>":                  1,
+		"<mailto:a>":                           1,
+		"<mailto:a/b@example.com>":             1,
+		"<https://example.com/@name>":          1,
+		"<https://a@example.com/>":             1,
+		"<https://example.com/?to=mailto:a@b>": 1,
+		"[x](https://example.com/mailto:a@b)":  1,
+	} {
+		_, submitted := ParseMarkdown(source)
+		if len(submitted) != 1 {
+			t.Fatalf("%q parsed into %d entities, want 1", source, len(submitted))
+		}
+
+		if got := echoOrSubmitted(nil, 42, submitted); len(got.Entities) != want {
+			t.Errorf("%q: entities = %+v, want %d", source, got.Entities, want)
+		}
 	}
 }
 

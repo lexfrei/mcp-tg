@@ -129,8 +129,7 @@ func TestHeadlessServer_ServesMultipleClients(t *testing.T) {
 // middleware chain through the real mcp.Server over the in-memory transport.
 // With the session marked revoked, a Telegram-touching tool call must come back
 // as the explicit "no longer authorized" error rather than a raw 401, while the
-// allowlisted server-meta tool (tg_server_version) still answers so a client can
-// confirm the daemon is alive.
+// tools that never touch Telegram still answer.
 func TestHeadlessServer_RevokedSessionBlocksToolsOverMCP(t *testing.T) {
 	ctx := context.Background()
 
@@ -168,13 +167,15 @@ func TestHeadlessServer_RevokedSessionBlocksToolsOverMCP(t *testing.T) {
 		t.Fatalf("revoked tool call must return the explicit auth error, got: %v", callErr)
 	}
 
-	res, verErr := cs.CallTool(ctx, &mcp.CallToolParams{Name: tools.ServerVersionToolName})
-	if verErr != nil {
-		t.Fatalf("server-version tool must stay reachable when revoked, got: %v", verErr)
-	}
+	for _, name := range []string{"tg_server_version", "tg_formatting_help"} {
+		res, offlineErr := cs.CallTool(ctx, &mcp.CallToolParams{Name: name})
+		if offlineErr != nil {
+			t.Fatalf("%s must stay reachable when revoked, got: %v", name, offlineErr)
+		}
 
-	if res.IsError {
-		t.Fatal("server-version tool returned an error result while revoked")
+		if res.IsError {
+			t.Fatalf("%s returned an error result while revoked", name)
+		}
 	}
 
 	_ = cs.Close()

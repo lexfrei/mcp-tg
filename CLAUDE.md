@@ -2,7 +2,7 @@
 
 ## What is this
 
-MCP server for Telegram Client API (MTProto, not Bot API). Uses gotd/td for protocol, exposes 127 tools + resources + prompts via MCP.
+MCP server for Telegram Client API (MTProto, not Bot API). Uses gotd/td for protocol, exposes 128 tools + resources + prompts via MCP.
 
 ## Build & Test
 
@@ -102,6 +102,7 @@ internal/telegram/           Telegram abstraction layer
   markup_v2.go               The Bot API's MarkdownV2
   markup_link.go             Their link targets: what is accepted, and how the address is normalized
   markup_wrapper.go          Wrapper.formatText: ParseText plus the access hashes its mentions need
+  formatting.go              FormattingHelp — the embedded texts of tg_formatting_help (formatting/*.txt)
   markdown_lint.go           LooksLikeMarkdown — plain-mode lint: which of the parser's findings make a plain text a refusal
   invite_link.go             Invite links: the primary link read from the full chat, plus list, create and revoke
   send_as.go                 send_as identity: GetSendAs, SetDefaultSendAs, peer-cache seeding
@@ -117,7 +118,7 @@ internal/telegram/           Telegram abstraction layer
   subscriptions.go           SubscriptionBroker: routes new-message updates to watching resource URIs (ResourceUpdater sink) and wakes tg_messages_wait listeners
   peer_allowlist.go          PeerAllowlist: Client decorator enforcing TELEGRAM_ALLOWED_PEERS
   peer_allowlist_text.go     Its check of the users a text mentions by ID
-internal/tools/              MCP tool handlers (127 tools)
+internal/tools/              MCP tool handlers (128 tools)
   annotations.go             Tool annotation helpers (readOnly, idempotent, write, destructive)
   errors.go                  Error sentinels
   helpers.go                 Shared helpers (deref, FormatPeer, formatPeerRef, formatUserName, peerLabel)
@@ -161,7 +162,7 @@ internal/testutil/           NoopClient for registration tests
 
 ### Tool annotations
 
-- `readOnlyAnnotations()` — tools that only read data (52 tools)
+- `readOnlyAnnotations()` — tools that only read data (53 tools)
 - `idempotentAnnotations()` — tools that modify state but are safe to retry (39 tools)
 - `writeAnnotations()` — tools that create new entities, not idempotent (20 tools)
 - `destructiveAnnotations()` — tools that delete/remove things (16 tools)
@@ -229,7 +230,7 @@ What replaced it: `startStdio` connects the stdio transport FIRST, then runs the
 
 **The email steps** follow gotd's `auth.Session`. `codeSent` picks the step from the type of the sent code, resent ones included. `auth.sentCodeTypeSetUpEmailRequired` leads to `LoginStepEmail` (`account.sendVerifyEmailCode`) and `LoginStepEmailSetupCode` (`account.verifyEmail`, whose answer carries the login code sent next and goes back through `codeSent`); `auth.sentCodeTypeEmailCode` leads to `LoginStepEmailCode`, which signs in through `email_verification`. The two emailed codes are separate steps because one can follow the other: Telegram describes `account.emailVerifiedLogin` as a login code just sent to the verified address. One shared step would repeat the prompt word for word, share the attempt counter and take a repeated setup answer for the login code (`TestLogin_LoginCodeCanGoToTheEmailJustSetUp`). A setup code that expired or an address refused late goes back to the address; an expired emailed login code starts the login over instead of calling `auth.resendCode`, which gotd allows only for a code sent to the phone. No environment variable answers either step, and `TELEGRAM_AUTH_CODE` is kept for the login code. None of this has been run against a live account: the steps and error codes come from gotd and from Telegram's method pages, and `TestLogin_EmailStepRejections` and `TestToolCall_SetsUpTheLoginEmailOnTheWay` pin the flow against scripted answers only.
 
-**The gate** (`internal/tools/login_gate.go`) is applied by `tools.AddTool` around every handler except `ServerVersionToolName`. It lives in the tool handler, NOT in a middleware, because only a result returned from the tool dispatch can carry an input request: `handleMultiRoundTripResult` stamps `resultType` inside `Server.callTool`, deeper than every receiving middleware, and both the field and its setter are unexported. A middleware returning `InputRequests` would put them on the wire without `resultType`.
+**The gate** (`internal/tools/login_gate.go`) is applied by `tools.AddTool` around every handler except those of `OfflineTools()` (`tg_server_version`, `tg_formatting_help`), which never touch Telegram; the session guard lets the same list through after a revocation. It lives in the tool handler, NOT in a middleware, because only a result returned from the tool dispatch can carry an input request: `handleMultiRoundTripResult` stamps `resultType` inside `Server.callTool`, deeper than every receiving middleware, and both the field and its setter are unexported. A middleware returning `InputRequests` would put them on the wire without `resultType`.
 
 **Two ways of asking, chosen by `req.ProtocolVersion()`.** Below `2026-07-28`, `ServerSession.Elicit` inside the one call, looping until the login is done. From `2026-07-28`, one `InputRequests` entry per call with `RequestState` naming the step; the client answers and retries the whole `tools/call`. Both are needed: `assertServerInitiatedRequestAllowed` refuses `Elicit` on the new revision, and the SDK's `serverMultiRoundTripMiddleware` covers exactly ONE round for old clients, which is short of the three a Telegram login needs — a second `InputRequests` reaches a legacy client as `{"content":[], "inputRequests":{…}}`, a successful EMPTY result, silently truncating the login. `supportsMultiRoundTrip` mirrors the SDK's unexported test including its default (an absent version means the newest): guessing "legacy" for a new client turns the prompt into a hard error, while the reverse merely falls into the shim. Over HTTP only the second way exists: the handler is stateless, a pre-`2026-07-28` client there cannot be sent `Elicit`, and the gate answers `ErrCannotPrompt` (see "Transport modes").
 
@@ -439,6 +440,8 @@ The text tools (`messages_send`, `messages_edit`, `messages_send_file`, `media_s
 
 **List markers, underscores inside words and blanks to fill in are sure to be kept only in a text that cannot hold a spoiler** (`mayHoldSpoiler`: fewer than two `||` once the code blocks are out). `holdBullets` swaps the asterisk of a list marker for a noncharacter during the inline pass, and `noSpoiler` makes a run of underscores open nothing after a word and close nothing before one, and a run of four or more (`inBlank`) open nothing anywhere. `findPairClose` rides the same condition: its search for a closing marker steps over code spans, links (`skipLink`: the ones `tryLink` turns into an entity and the ones it marks for `ValidateMarkdown` to refuse; it writes the latter out unparsed, so that no marker in there starts a search of its own) and, for a single marker, over a doubled pair whose halves flank it, so ``*a `*` b*`` is one italic and `* 2*3 is **six**` keeps its bold. So does `codeSpanAt`, which ends a code span at the next run of as many backticks and leaves a run without one literal as a whole. All of these free a marker that used to pair, and in a text with a spoiler it can pair with one inside it and send the hidden text readable, so such a text gets the older reading whole. Do not relax the condition without counting the texts whose spoiler opens up. Pinned by `TestParseMarkdown_ATextThatMayHoldASpoilerKeepsItHidden`.
 
+**Code inside a `commonmark` spoiler is readable.** The parser accepts it and returns a spoiler with the code inside it. On a live account (2026-12-27) ``||probe `c` tail||`` was stored as a spoiler over `probe`, code over `c` and a spoiler over `tail`, each spoiler with its space. The Bot API's modes refuse that text (`markup.go`); the `commonmark` text of `tg_formatting_help` tells the caller to keep code out of a spoiler.
+
 **A code block inside a link target makes it no link**, for `[text](target)`, `<url>` and a custom emoji alike. `substituteCodeBlocks` matches bodies to placeholders by their order in the text, so a pass that drops a placeholder gives every later block the body of the one before it and loses the last one. Any new construct that takes text out of the message has to keep the placeholders it covers. Pinned by `TestParseMarkdown_CodeBlockInsideALinkTargetIsNoLink`.
 
 **Fenced and indented blocks share one list in placeholder order.** They are extracted in two passes, so `extractIndentedCodeBlocks` merges its blocks into the fenced ones as it walks the lines; appending them swapped the bodies of an indented block and a fenced one after it. A line that holds a fenced block is not indented code, because the placeholder would end up inside the body of another block. The rest of that line goes out as ordinary text. Pinned by `TestParseMarkdown_IndentedAndFencedBlocksKeepTheirBodies`.
@@ -472,6 +475,21 @@ On the single-message paths whose count is taken from the message (`SendMessage`
 `SendAlbum` is deliberately NOT repaired: there is no single ID to attach a repaired count to, and the album's anomaly already surfaces as `count: 0` ("Sent album with 0 file(s)"), which is visibly wrong rather than quietly plausible — pinned by `TestMediaSendAlbumHandler_UnreadableEchoReportsNothing`. The single-message repair has its own oddity for symmetry's sake — `entitiesParsed: N` beside `messageId: 0` — which is equally loud: a follow-up edit on id 0 fails outright rather than silently editing the wrong message.
 
 Known CommonMark gaps documented in `docs/guides/messages.md` ("Markdown — Known Limitations"): nested blockquotes (`> > x`), nested emphasis (`**a *b***`), hard line breaks via two trailing spaces or trailing `\`. Each has a commented-out test in `internal/telegram/markdown_audit_test.go`.
+
+#### `tg_formatting_help`
+
+The contract for formatted text, for a model that cannot read the docs site. The texts are `internal/telegram/formatting/*.txt`, one per mode and an overview, embedded and returned as they are. The result has no structured content on purpose: that is JSON, where every backslash of the escaping rules shows doubled.
+
+An indented line is an example: `source => text sent [entities]`, or `source => refused: part of the error`, with `⏎` for a line break. `TestFormattingHelp_ExamplesHold` runs each one through the validation and the parser of its mode. When a parser changes, change the text with it:
+
+- Every other sentence needs an entry in `internal/tools/testdata/formatting_rules.txt`, matched word for word, so a new or reworded one fails `TestFormattingHelp_AccountsForEverySentence` until somebody decides what backs it. An entry has cases in the notation of the examples, or names a test (`@ TestName`), or says why nothing runs it (`? reason`: advice, or a statement about Telegram's servers, the Bot API or another program). `TestFormattingHelp_RulesHold` runs the cases. Whether the cases cover all that the sentence says is still for a person to judge.
+- A marker in `getInlineMarkers`, the marker table of `openNext` or a tag name in `htmlTagKind` that the examples leave out fails `TestFormattingHelp_ShowsEveryMark`. A construct parsed outside those three (a fence, a quote, a link) is not found by it.
+- A new error text in the parsers fails `TestFormattingHelp_ShowsEveryRefusal` until an example shows it or `selfExplanatory` lists it.
+- `TestFormattingHelp_TableOfMarksHolds` checks the `commonmark` and `markdownv2` columns of the overview. The other two columns describe other programs: the apps' one follows `parse_markdown_v3` of TDLib and the sources of Telegram for Android, the last one the CommonMark specification.
+- `TestFormattingHelp_StaysShort` holds the texts to a size, because they are read whole.
+- `TestDocsFormattingHelp_AgreesWithTheGuide` compares the HTML tags, the reserved characters, the entity kinds and the known limitations with `docs/guides/messages.md`. Nothing compares the rest of the prose with the guide.
+
+The texts name no other tool (`TestFormattingHelp_NamesNoTool`), because no policy edits them.
 
 ### Send-as identity (posting as a channel)
 

@@ -2,6 +2,7 @@ package telegram
 
 import (
 	"encoding/json"
+	"reflect"
 	"testing"
 
 	"github.com/gotd/td/tg"
@@ -133,6 +134,15 @@ func TestConvertEntities_DateTime(t *testing.T) {
 		if len(got) != 1 || got[0] != (Entity{Type: "date_time", Offset: 1, Length: 2, UnixTime: when, DateTimeFormat: want}) {
 			t.Errorf("%+v converts to %+v, want a date_time with the format %q", date, got, want)
 		}
+	}
+}
+
+func TestConvertEntities_AnExpandableQuoteIsABlockquote(t *testing.T) {
+	expandable := ConvertEntities([]tg.MessageEntityClass{&tg.MessageEntityBlockquote{Length: 1, Collapsed: true}})
+	plain := ConvertEntities([]tg.MessageEntityClass{&tg.MessageEntityBlockquote{Length: 1}})
+
+	if len(plain) != 1 || !reflect.DeepEqual(expandable, plain) {
+		t.Errorf("an expandable quote is read as %+v, a plain one as %+v", expandable, plain)
 	}
 }
 

@@ -1,0 +1,78 @@
+parseMode "markdownv2": the Bot API's MarkdownV2. A malformed text is refused, with the line and the column of the mistake, and nothing is sent.
+The rules and examples here describe a mark in running text. Next to another mark or code, inside a link text or at the start of a line it can read differently: it is refused, or read by the rules of the Bot API.
+
+READING THE EXAMPLES
+source => text sent [entity "the text it covers" value], or [none] without formatting, or refused: and a part of the error. ⏎ is a line break. In a JSON string every backslash has to be doubled.
+
+MARKS
+  *b* => b [bold "b"]
+  _i_ => i [italic "i"]
+  __u__ => u [underline "u"]
+  ~s~ => s [strike "s"]
+  ||h|| => h [spoiler "h"]
+  `c` => c [code "c"]
+  ```⏎x = 1⏎``` => x = 1⏎ [pre "x = 1⏎"]
+  ```go⏎x := 1⏎``` => x := 1⏎ [pre "x := 1⏎" go]
+  [docs](https://example.com/a) => docs [text_url "docs" https://example.com/a]
+  [docs](example.com) => docs [text_url "docs" http://example.com/]
+  [Ann](tg://user?id=123456789) => Ann [mention_name "Ann" 123456789]
+  ![👍](tg://emoji?id=5368324170671202286) => 👍 [custom_emoji "👍" 5368324170671202286]
+  ![22:45](tg://time?unix=1647531900&format=wDT) => 22:45 [date_time "22:45" 1647531900 wDT]
+  >one⏎>two => one⏎two [blockquote "one⏎two"]
+  >one⏎>two|| => one⏎two [blockquote "one⏎two" expandable]
+The last one is an expandable quote; it reads back as a plain blockquote. Different styles nest to any depth.
+  *b _i ~s~_* => b i s [bold "b i s", italic "i s", strike "s"]
+The format of a date is r for a relative time, or, in this order, w for the weekday, d or D for a short or long date, t or T for a short or long time. Without one the text itself is shown.
+> is a mark only at the start of a line. There is no syntax for headings, lists and tables.
+
+ESCAPING
+In text put a backslash before each of _ * [ ] ( ) ~ ` > # + - = | { } . ! that is not a mark, and before a backslash. In code only ` and \ need one, in an address only ) and \.
+  1\.5 \- ok\! C:\\dir => 1.5 - ok! C:\dir [none]
+  1.5 => refused: "." is reserved here: write \. to send it
+  C:\dir => C:dir [none]
+  `a.b` => a.b [code "a.b"]
+  [a](https://example.com/x_(y\)) => a [text_url "a" https://example.com/x_(y)]
+__ in text is always underline. Where italic ends just before underline does, put ** between them.
+  ___a b_**__ => a b [italic "a b", underline "a b"]
+
+LOST WITHOUT AN ERROR
+** and ~~ are empty styles here, and a second > at the start of a line is dropped.
+  **b** and ~~s~~ => b and s [none]
+  >>a => a [blockquote "a"]
+A word right behind ``` is the language when a space or a line break follows it, and a quoted title becomes part of the address.
+  ```x := 1``` =>  := 1 [pre " := 1" x]
+  [a](https://example.com/x "t") => a [text_url "a" https://example.com/x%20"t"]
+|| at the very end of a quote only makes it expandable. To hide the text, open the spoiler before it.
+  >SECRET|| => SECRET [blockquote "SECRET" expandable]
+  >||SECRET|| => SECRET [spoiler "SECRET", blockquote "SECRET"]
+
+REFUSED
+The Bot API takes some of these and drops the formatting; this server refuses them.
+A mark that is never closed, or is closed in the wrong order:
+  *b => refused: is never closed
+Code or a date in a spoiler, which would show it to everyone. In other styles both are allowed and split the style.
+  ||a `c`|| => refused: would not hide it
+  ||![22:45](tg://time?unix=1)|| => refused: would not hide it
+  *a `c` b* => a c b [bold "a ", code "c", bold " b"]
+A spoiler around nothing or blanks, and an expandable quote without text:
+  ||||SECRET|||| => refused: an empty spoiler hides nothing
+  >|| => refused: the quote has no text
+Anything but bold, italic, underline, strikethrough and spoiler inside a link or a custom emoji, and any mark in a date:
+  [`c`](https://example.com) => refused: cannot stand inside a link or a custom emoji
+  [![👍](tg://emoji?id=5368324170671202286)](https://example.com) => refused: cannot stand inside a link or a custom emoji
+  ![*a*](tg://time?unix=1) => refused: no other markup can stand inside a date
+A link or a date without text:
+  [](https://example.com) => refused: has no text for its entity
+An address that is not http, https, tg, ton or tonsite, a website without a dot in its host (IPv6 needs none), and an address with an @ before the host and no ://. Write an e-mail address as text, without a link.
+  [a](docs/a) => refused: its host has no dot
+  [a](mailto:a@example.com) => refused: it would open the website
+  [a](tg://user?id=0) => refused: a mention needs tg://user?id=
+An image that is no custom emoji or date, an emoji ID or a date that is wrong, and a custom emoji on text such as letters, spaces or digits. Two emoji or a symbol like ★ can pass, but Telegram drops the custom emoji without an error.
+  ![a](https://example.com/a.png) => refused: needs a tg://emoji?id= or tg://time?unix= target
+  ![👍](tg://emoji?id=abc) => refused: is not a custom emoji id
+  ![a](tg://emoji?id=5368324170671202286) => refused: must stand on exactly one emoji
+  ![a](tg://time?unix=0) => refused: a date needs a positive unix time
+  ![a](tg://time?unix=1&format=Dw) => refused: is not a date format
+A mention of a user this account has no chat with: list the members of a group with that user first, or write the @username.
+
+Call this tool without mode for the length limit, what a checklist takes, and what entitiesParsed tells.

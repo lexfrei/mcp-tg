@@ -1,0 +1,476 @@
+overview: How to format text for the tools that take parseMode
+  ? names the subject
+overview: Call this tool with a mode for its marks, escaping rules and refusals
+  @ TestFormattingHelp_ShowsEveryMark
+overview: These rules are this server's own. Telegram's client API takes finished formatting and leaves markup to each client, so what you know of Markdown in another app or in a bot may not hold here
+  ? about Telegram: core.telegram.org/api/entities
+overview: plain: no formatting. Text that looks like markdown is refused unless allowRawMarkdown is true
+  @ TestMessagesSendHandler_AllowRawMarkdownOverridesLint
+overview: commonmark: Markdown as it is usually written, plus underline, spoiler and custom emoji
+  commonmark: **b** __u__ ||h|| ![👍](tg://emoji?id=5) => b u h 👍 [bold "b", underline "u", spoiler "h", custom_emoji "👍" 5]
+overview: Little needs escaping, and what it does not recognize goes out as written, without an error
+  commonmark: # 1.5 - ok! (x) {y} **a => # 1.5 - ok! (x) {y} **a [none]
+overview: Take it for short messages with simple formatting
+  ? advice
+overview: markdownv2: the Bot API's MarkdownV2. Take it for text written for a bot
+  ? advice; the syntax is the Bot API's page
+overview: Characters such as . - ! ( ) need a backslash in text, and a malformed text is refused
+  markdownv2: a. => refused: the character "." is reserved here: write \. to send it
+  markdownv2: a- => refused: the character "-" is reserved here: write \- to send it
+  markdownv2: a! => refused: the character "!" is reserved here: write \! to send it
+  markdownv2: a( => refused: the character "(" is reserved here: write \( to send it
+  markdownv2: a) => refused: the character ")" is reserved here: write \) to send it
+  markdownv2: \.\-\!\(\) => .-!() [none]
+  markdownv2: *a => refused: "*" is never closed: put \ before each character of it to send it
+overview: html: the Bot API's HTML. Take it for nested formatting and for text put together from parts
+  ? advice; the syntax is the Bot API's page
+overview: in text only < and & need care, and a malformed text is refused
+  html: _*[]()~`>#+-=|{}.!\" => _*[]()~`>#+-=|{}.!\" [none]
+  html: a < b => refused: "<" starts a tag: write &lt; to send it
+  html: &lt; &amp;lt; => < &lt; [none]
+overview: Only markdownv2 and html have expandable quotes, mentions of a user by ID and dates
+  markdownv2: >a|| => a [blockquote "a" expandable]
+  markdownv2: [a](tg://user?id=5) ![a](tg://time?unix=1) => a a [mention_name "a" 5, date_time "a" 1]
+  html: <blockquote expandable>a</blockquote> => a [blockquote "a" expandable]
+  html: <a href="tg://user?id=5">a</a> <tg-time unix="1">a</tg-time> => a a [mention_name "a" 5, date_time "a" 1]
+  commonmark: > a|| => a|| [blockquote "a||"]
+  commonmark: [a](tg://user?id=5) ![a](tg://time?unix=1) => a !a [text_url "a" tg://user?id=5, text_url "a" tg://time?unix=1]
+overview: mark     commonmark  markdownv2
+  @ TestFormattingHelp_TableOfMarksHolds
+overview: Telegram apps  CommonMark spec
+  ? the two columns describe other programs: TDLib, Telegram for Android, spec.commonmark.org
+overview: "lost": the marks disappear and x goes out unformatted, without an error
+  markdownv2: **x** ~~x~~ => x x [none]
+overview: In every mode but plain, the text with its markup may hold at most 16384 characters
+  @ TestFormattingHelp_StatesTheSourceCap
+overview: The tools for messages, captions and drafts take every kind of formatting
+  @ TestFormattingHelp_EveryKindReachesEveryRequest
+overview: The title and the tasks of a checklist take only bold, italic, underline, strike, spoiler, custom_emoji and date_time, and refuse the rest
+  @ TestFormattingHelp_ChecklistKindsHold
+overview: entitiesParsed in the result counts the formatting of the text sent, without the links, mentions and hashtags Telegram finds by itself
+  @ TestIsFormattingEntity_ExcludesServerAutoDetected
+overview: 0 after a commonmark text with markup means that the markup was not recognized: correct the text and edit the message
+  commonmark: **a => **a [none]
+overview: unless that markup was a custom emoji, a <mailto:...> autolink or a link to an address Telegram does not take. Telegram can drop these without an error
+  ? what Telegram's servers drop; seen on a live account, see the guide
+overview: Code or a date inside another style splits that style in two
+  markdownv2: *a `c` b* => a c b [bold "a ", code "c", bold " b"]
+  markdownv2: *a ![t](tg://time?unix=1) b* => a t b [bold "a ", date_time "t" 1, bold " b"]
+  html: <b>a <tg-time unix="1">t</tg-time> b</b> => a t b [bold "a ", date_time "t" 1, bold " b"]
+overview: and Telegram may join two equal styles that touch
+  ? what Telegram's servers do; seen on a live account, see the guide
+overview: Drafts report no count
+  @ TestDocsParseMode_DraftsReportNoEntityCount
+plain: parseMode "plain": the text goes out as it is, without formatting
+  a *b* \_ <i>c</i> => a *b* \_ <i>c</i> [none]
+plain: Telegram still turns bare links, @mentions and #hashtags into links by itself
+  ? what Telegram's servers do
+plain: Text that looks like markdown is refused. That check follows the commonmark parser, so the lists below show the common cases: the same mark can be sent in one place and refused in another. The refusal itself is what tells.
+  (**b**) => (**b**) [none]
+  a, **b** => refused: text looks like markdown; pass parseMode='commonmark' to format
+  a⏎⏎    **b** => a⏎⏎    **b** [none]
+  a⏎    **b** => refused: text looks like markdown; pass parseMode='commonmark' to format
+plain: source => text sent, where [none] means without formatting, or refused: and a part of the error
+  @ TestFormattingHelp_ExamplesHold
+plain: Text that looks like markdown, because its marks would show as characters
+  **a** => refused: text looks like markdown; pass parseMode='commonmark' to format
+plain: Send it with parseMode "commonmark" to format it, or with allowRawMarkdown true to send the marks as they are
+  @ TestMessagesSendHandler_AllowRawMarkdownOverridesLint
+plain: Marks that are common in ordinary text and code
+  2 * 3 * 4, a_b_c, x**2**3 => 2 * 3 * 4, a_b_c, x**2**3 [none]
+  a||b __b__c (~~b~~) f([a](b)) => a||b __b__c (~~b~~) f([a](b)) [none]
+plain: and HTML tags
+  <b>b</b> <a href="https://example.com">a</a> => <b>b</b> <a href="https://example.com">a</a> [none]
+plain: allowRawMarkdown works in this mode only: with any other parseMode the call is refused
+  @ TestValidateTextMarkup_Matrix
+commonmark: parseMode "commonmark": a subset of CommonMark plus underline, spoiler and custom emoji
+  __u__ ||h|| ![👍](tg://emoji?id=5) => u h 👍 [underline "u", spoiler "h", custom_emoji "👍" 5]
+commonmark: What it does not recognize goes out as written, without an error, so check entitiesParsed in the result
+  **a and [b]( and `c => **a and [b]( and `c [none]
+commonmark: The rules and examples here describe a mark in running text. Next to another mark or code, inside a link text or at the start of a line it can read differently. Only the marks REFUSED lists give an error.
+  **a** => a [bold "a"]
+  ***a*** => *a* [bold "*a"]
+  `a`*b* => ab [code "a", italic "b"]
+  `a*`b* => a*b* [code "a*"]
+  `a` b => a b [code "a"]
+  [`a` b](https://example.com) => `a` b [text_url "`a` b" https://example.com]
+  a > b => a > b [none]
+  > b => b [blockquote "b"]
+  ![👍](tg://emoji?id=5) => 👍 [custom_emoji "👍" 5]
+  [![👍](tg://emoji?id=5)](https://example.com) => refused: link to https://example.com: a custom emoji cannot be part of a
+commonmark: source => text sent [entity "the text it covers" value], or [none] without formatting, or refused: and a part of the error. ⏎ is a line break
+  @ TestFormattingHelp_ExamplesHold
+commonmark, markdownv2: In a JSON string every backslash has to be doubled
+  ? about JSON: RFC 8259
+commonmark: The last one is indented by four spaces, which makes code at the start of the text and after an empty line
+      a => a [pre "a"]
+  a⏎⏎    b => a⏎⏎b [pre "b"]
+  a⏎    b => a⏎    b [none]
+commonmark: There is no syntax for headings, lists and tables: their characters go out as written
+  # a⏎a⏎===⏎* b⏎1. c⏎| d | e | => # a⏎a⏎===⏎* b⏎1. c⏎| d | e | [none]
+commonmark: An image is a link behind an exclamation mark
+  ![a](https://example.com/a.png) => !a [text_url "a" https://example.com/a.png]
+commonmark: Expandable quotes, mentions by ID and dates need markdownv2 or html
+  > a|| => a|| [blockquote "a||"]
+  [a](tg://user?id=5) ![a](tg://time?unix=1) => a !a [text_url "a" tg://user?id=5, text_url "a" tg://time?unix=1]
+  markdownv2: >a|| => a [blockquote "a" expandable]
+  markdownv2: [a](tg://user?id=5) ![a](tg://time?unix=1) => a a [mention_name "a" 5, date_time "a" 1]
+  html: <blockquote expandable>a</blockquote> => a [blockquote "a" expandable]
+  html: <a href="tg://user?id=5">a</a> <tg-time unix="1">a</tg-time> => a a [mention_name "a" 5, date_time "a" 1]
+commonmark: In text a backslash sends the character behind it as it is and is dropped itself, so write \\ for one
+  ||C:\\|| => C:\ [spoiler "C:\"]
+  \> a \# b \- c => > a # b - c [none]
+  \*a\* \a \. \\ => *a* a . \ [none]
+commonmark: Three backticks or ~ in a row need a backslash each
+  \```x``` => x [pre "x"]
+  \`\`\`x\`\`\` => ```x``` [none]
+  \~~~x~~~ => x [pre "x"]
+  \~\~\~x\~\~\~ => ~~~x~~~ [none]
+commonmark: In code a backslash is an ordinary character, but one before the closing ` keeps the code open: use two backticks
+  `a\b` => a\b [code "a\b"]
+  `C:\` => `C:` [none]
+  ``C:\`` => C:\ [code "C:\"]
+commonmark: Do not escape in an address: the backslash can stay in it
+  [a](https://example.com/a\_b) => a [text_url "a" https://example.com/a\_b]
+commonmark: Write %28 and %29 for parentheses that do not balance, or put the address in angle brackets
+  [a](https://example.com/x_(y)) => a [text_url "a" https://example.com/x_(y)]
+  [a](https://example.com/x)y) => ay) [text_url "a" https://example.com/x]
+  [a](https://example.com/x%29y) => a [text_url "a" https://example.com/x%29y]
+  [a](<https://example.com/x)y>) => a [text_url "a" https://example.com/x)y]
+commonmark: A quoted title is dropped
+  [a](https://example.com "title") => a [text_url "a" https://example.com]
+commonmark: An address with an @ before its first / ? or #
+  [a](b@example.com?c) => refused: the link target "b@example.com?c" is not usable: a link of a text
+  [a](https://a@example.com/) => a [text_url "a" https://a@example.com/]
+  [a](example.com/@b) => a [text_url "a" example.com/@b]
+commonmark: and tg://emoji?id= with a wrong ID, on text like letters or digits, without ! or in a link text
+  [👍](tg://emoji?id=5) => refused: tg://emoji?id=5: a tg://emoji target needs the image form
+  [![👍](tg://emoji?id=5)](https://example.com) => refused: link to https://example.com: a custom emoji cannot be part of a
+  ![x](tg://emoji?id=5) => refused: tg://emoji?id=5: custom emoji placeholder must be exactly one
+  ![1](tg://emoji?id=5) => refused: tg://emoji?id=5: custom emoji placeholder must be exactly one
+  ![:)](tg://emoji?id=5) => refused: tg://emoji?id=5: custom emoji placeholder must be exactly one
+  ![👍!](tg://emoji?id=5) => refused: tg://emoji?id=5: custom emoji placeholder must be exactly one
+  ![👍 ](tg://emoji?id=5) => refused: tg://emoji?id=5: custom emoji placeholder must be exactly one
+  ![1️⃣](tg://emoji?id=5) ![#️⃣](tg://emoji?id=5) ![ℹ️](tg://emoji?id=5) => 1️⃣ #️⃣ ℹ️ [custom_emoji "1️⃣" 5, custom_emoji "#️⃣" 5, custom_emoji "ℹ️" 5]
+  ![👍](tg://emoji?id=0) => refused: tg://emoji?id=0: custom emoji id must be a positive decimal
+commonmark: Two emoji or a symbol like ★ can pass
+  ![👍👍](tg://emoji?id=5) => 👍👍 [custom_emoji "👍👍" 5]
+  ![★](tg://emoji?id=5) => ★ [custom_emoji "★" 5]
+  ![1️⃣1️⃣](tg://emoji?id=5) => refused: tg://emoji?id=5: custom emoji placeholder must be exactly one
+commonmark, markdownv2, html: but Telegram drops the custom emoji without an error
+  ? what Telegram's servers do: two emoji seen on a live account, see the guide; for a symbol the rule of core.telegram.org/api/custom-emoji
+commonmark: No other address is checked
+  [a](docs/a) => a [text_url "a" docs/a]
+  [a](ftp://example.com) => a [text_url "a" ftp://example.com]
+commonmark: Write an e-mail address or a @username as text: Telegram links it by itself
+  ? what Telegram's servers do
+commonmark: In angle brackets, <mailto:a@example.com>, it is sent
+  <mailto:a@example.com> => mailto:a@example.com [text_url "mailto:a@example.com" mailto:a@example.com]
+commonmark: but Telegram drops the link
+  ? what Telegram's servers do; seen on a live account, see the guide
+commonmark: and entitiesParsed leaves it out
+  @ TestEchoOrSubmitted_LeavesOutOnlyMailtoAddresses
+commonmark: Where marks of the same character meet, a style can be lost: write _italic_ at the edge of bold and *italic* at the edge of underline
+  **a *b*** => a *b* [bold "a *b"]
+  ***a** b* => *a b* [bold "*a"]
+  __a _b___ => a _b_ [underline "a _b"]
+  **a _b_** => a b [bold "a b", italic "b"]
+  **_a_ b** => a b [bold "a b", italic "a"]
+  _**a** b_ => a b [italic "a b", bold "a"]
+  __a *b*__ => a b [underline "a b", italic "b"]
+  __*a* b__ => a b [underline "a b", italic "a"]
+  *__a__ b* => a b [italic "a b", underline "a"]
+commonmark: A quote inside a quote keeps its mark
+  > > a => > a [blockquote "> a"]
+commonmark: A link text takes styles but no code
+  [v2**(b)** 2 * 3 * 4 ___ a ___](https://example.com) => v2**(b)** 2 * 3 * 4 ___ a ___ [text_url "v2**(b)** 2 * 3 * 4 ___ a ___" https://example.com]
+  v2**(b)** 2 * 3 * 4 => v2(b) 2  3  4 [bold "(b)", italic " 3 "]
+  [a__b__c](https://example.com) ||h|| => a__b__c h [text_url "a__b__c" https://example.com, spoiler "h"]
+  [*a* __b__ ~~c~~ ||d|| `e`](https://example.com) => a b c d `e` [text_url "a b c d `e`" https://example.com, italic "a", underline "b", strike "c", spoiler "d"]
+commonmark: _ and __ inside a word are no marks
+  a_b_c a__b__c a__b => a_b_c a__b__c a__b [none]
+commonmark: and _italic_ around such a word can be lost: write *italic*
+  _a_b c_ => _a_b c_ [none]
+  *a_b c* => a_b c [italic "a_b c"]
+commonmark: * and ** are marks there
+  a*b*c 1**b**c => abc 1bc [italic "b", bold "b"]
+commonmark: An unpaired * can pair with a later one, between spaces and on another line too. Escape it
+  2 * 3 * 4 => 2  3  4 [italic " 3 "]
+  5*x⏎6*x => 5x⏎6x [italic "x⏎6"]
+  2 \* 3 * 4 => 2 * 3 * 4 [none]
+commonmark: A blank to fill in can be read as marks: escape its underscores
+  a: ___ b: ___ => a: _ b: _ [underline "_ b: "]
+  _Name: ____ (print)_ => Name: ___ (print)_ [italic "Name: "]
+  a: \_\_\_ b: \_\_\_ => a: ___ b: ___ [none]
+  _Name: \_\_\_\_ (print)_ => Name: ____ (print) [italic "Name: ____ (print)"]
+commonmark: Marks in a bare address count: write <https://example.com/_a_>
+  https://example.com/_a_ => https://example.com/a [italic "a"]
+  <https://example.com/_a_> => https://example.com/_a_ [text_url "https://example.com/_a_" https://example.com/_a_]
+commonmark: A line break is a line break: two spaces at the end of a line add none
+  a⏎b => a⏎b [none]
+  a  ⏎b => a  ⏎b [none]
+commonmark: Keep code out of a spoiler: Telegram shows it to everyone
+  ? what Telegram's servers do; seen on a live account, see CLAUDE.md
+commonmark: Two || outside code blocks, those in inline code included, change how the whole text is read
+  ```⏎||a||⏎```⏎a__b__c => ||a||⏎a__b__c [pre "||a||"]
+  `||` a__b__c => || a__b__c [code "||"]
+  `||` `||` a__b__c => || || abc [code "||", code "||", underline "b"]
+commonmark: * list markers, __ inside words, _ inside words next to a letter other than a-z and blanks can become marks
+  * a⏎* b⏎||h|| =>  a⏎ b⏎h [italic " a⏎", spoiler "h"]
+  a__b__c ||h|| => abc h [underline "b", spoiler "h"]
+  имя_файла_тест ||h|| => имяфайлатест h [italic "файла", spoiler "h"]
+  _a_б ||h|| => aб h [italic "a", spoiler "h"]
+  file_name_test ||h|| => file_name_test h [spoiler "h"]
+  File_NAME_test ||h|| => File_NAME_test h [spoiler "h"]
+  name: _____ date: _____ ||h|| => name: ____ date: ____ h [italic " date: ", spoiler "h"]
+commonmark: Write lists with -, identifiers in code, and escape blanks
+  - a⏎- `b__c__d` `имя_файла_тест` \_\_\_\_ ||h|| => - a⏎- b__c__d имя_файла_тест ____ h [code "b__c__d", code "имя_файла_тест", spoiler "h"]
+commonmark: Bold inside *italic* breaks: write _a **b**_
+  *a **b*** ||h|| => a b** h [italic "a ", italic "b", spoiler "h"]
+  *a **b** c* ||h|| => a b c h [italic "a ", italic "b", italic " c", spoiler "h"]
+  _a **b**_ ||h|| => a b h [italic "a b", bold "b", spoiler "h"]
+commonmark: Underline inside _italic_ too: write *a __b__*
+  _a __b___ ||h|| => a b__ h [italic "a ", italic "b", spoiler "h"]
+  _a __b__ c_ ||h|| => a b c h [italic "a ", italic "b", italic " c", spoiler "h"]
+  *a __b__* ||h|| => a b h [italic "a b", underline "b", spoiler "h"]
+commonmark: An open mark can close inside inline code, and code between double backticks breaks
+  *a `b*c` ||h|| => a `bc` h [italic "a `b", spoiler "h"]
+  __a `b__c` ||h|| => a `bc` h [underline "a `b", spoiler "h"]
+  ``a ` b`` ||h|| => ``a  b` h [code " b", spoiler "h"]
+commonmark: A ) can end an address even in angle brackets, in a title or behind a backslash: write %29
+  [a](<https://example.com/x)y>) ||h|| => ay>) h [text_url "a" <https://example.com/x, spoiler "h"]
+  [a](https://example.com "x)y") ||h|| => ay") h [text_url "a" https://example.com "x, spoiler "h"]
+  [a](https://example.com/x\)y) ||h|| => ay) h [text_url "a" https://example.com/x\, spoiler "h"]
+  [a](https://example.com/x%29y) ||h|| => a h [text_url "a" https://example.com/x%29y, spoiler "h"]
+commonmark: A mark opened before a link can close inside it, and the link is lost
+  *b [**a**](https://example.com)* ||h|| => b [a](https://example.com) h [italic "b [", italic "a", italic "](https://example.com)", spoiler "h"]
+  *b [a](https://example.com/a*c) ||h|| => b [a](https://example.com/ac) h [italic "b [a](https://example.com/a", spoiler "h"]
+commonmark: A loose || can pair with the next one, an open mark with one inside the spoiler, and the hidden text is sent readable
+  a || b ||c|| => a  b c|| [spoiler " b "]
+  2 * 3 ||5 * 7|| => 2  3 ||5  7|| [italic " 3 ||5 "]
+  файл_а ||секрет_б|| => файла ||секретб|| [italic "а ||секрет"]
+  *a ||b *c* d|| e* => a ||b c d|| e [italic "a ||b ", italic " d|| e"]
+  a ~~ b ||x ~~ y|| => a  b ||x  y|| [strike " b ||x "]
+  a ` b ||c `d` e|| => a  b ||c d` e|| [code " b ||c "]
+commonmark: Escape them, || as \|\|
+  a \|\| b ||c|| => a || b c [spoiler "c"]
+  2 \* 3 ||5 * 7|| => 2 * 3 5 * 7 [spoiler "5 * 7"]
+commonmark, markdownv2, html: Call this tool without mode for the length limit, what a checklist takes, and what entitiesParsed tells
+  @ TestFormattingHelp_StatesTheSourceCap
+  @ TestFormattingHelp_ChecklistKindsHold
+  @ TestIsFormattingEntity_ExcludesServerAutoDetected
+markdownv2: parseMode "markdownv2": the Bot API's MarkdownV2
+  ? names the syntax: core.telegram.org/bots/api
+markdownv2: A malformed text is refused, with the line and the column of the mistake, and nothing is sent
+  a⏎b. => refused: line 2, column 2: the character "." is reserved here: write \. to send it
+markdownv2: The rules and examples here describe a mark in running text. Next to another mark or code, inside a link text or at the start of a line it can read differently: it is refused, or read by the rules of the Bot API.
+  _a_ => a [italic "a"]
+  __a___b_ => ab [underline "a", italic "b"]
+  _a___b__ => refused: "__" is never closed: put \ before each character of it to send
+  *a b* => a b [bold "a b"]
+  *a `c` b* => a c b [bold "a ", code "c", bold " b"]
+  [`c`](https://example.com) => refused: "`" cannot stand inside a link or a custom emoji
+  a>b => refused: the character ">" is reserved here: write \> to send it
+  **>b => b [blockquote "b"]
+markdownv2: source => text sent [entity "the text it covers" value], or [none] without formatting, or refused: and a part of the error. ⏎ is a line break
+  @ TestFormattingHelp_ExamplesHold
+markdownv2: The last one is an expandable quote
+  >a|| => a [blockquote "a" expandable]
+markdownv2, html: it reads back as a plain blockquote
+  @ TestConvertEntities_AnExpandableQuoteIsABlockquote
+markdownv2: Different styles nest to any depth
+  *_~__||a||__~_* => a [spoiler "a", underline "a", strike "a", italic "a", bold "a"]
+markdownv2: The format of a date is r for a relative time, or, in this order, w for the weekday, d or D for a short or long date, t or T for a short or long time
+  ![a](tg://time?unix=1&format=r) => a [date_time "a" 1 r]
+  ![a](tg://time?unix=1&format=wDT) => a [date_time "a" 1 wDT]
+  ![a](tg://time?unix=1&format=dt) => a [date_time "a" 1 dt]
+  ![a](tg://time?unix=1&format=tw) => refused: "tw" is not a date format: it is r or, in this order, w, d or D,
+  ![a](tg://time?unix=1&format=rw) => refused: "rw" is not a date format: it is r or, in this order, w, d or D,
+markdownv2, html: Without one the text itself is shown
+  ? what Telegram's apps show: core.telegram.org/bots/api
+markdownv2: > is a mark only at the start of a line
+  *a* > b => refused: the character ">" is reserved here: write \> to send it
+  >a => a [blockquote "a"]
+  a > b => refused: the character ">" is reserved here: write \> to send it
+  a \> b => a > b [none]
+markdownv2: There is no syntax for headings, lists and tables
+  # a => refused: the character "#" is reserved here: write \# to send it
+  - a => refused: the character "-" is reserved here: write \- to send it
+  1. a => refused: the character "." is reserved here: write \. to send it
+  | a => refused: the character "|" is reserved here: write \| to send it
+markdownv2: In text put a backslash before each of _ * [ ] ( ) ~ ` > # + - = | { } . ! that is not a mark, and before a backslash
+  \_\*\[\]\(\)\~\`\>\#\+\-\=\|\{\}\.\!\\ => _*[]()~`>#+-=|{}.!\ [none]
+  a= => refused: the character "=" is reserved here: write \= to send it
+  a} => refused: the character "}" is reserved here: write \} to send it
+  a+ => refused: the character "+" is reserved here: write \+ to send it
+  a] => refused: the character "]" is reserved here: write \] to send it
+markdownv2: In code only ` and \ need one, in an address only ) and \
+  `a\`b\\c_*[]()~>#+-=|{}.!` => a`b\c_*[]()~>#+-=|{}.! [code "a`b\c_*[]()~>#+-=|{}.!"]
+  [a](https://example.com/\)\\_*~.!-) => a [text_url "a" https://example.com/)\_*~.!-]
+markdownv2: __ in text is always underline
+  __a__ => a [underline "a"]
+  _a__ => refused: "__" is never closed: put \ before each character of it to send
+markdownv2: Where italic ends just before underline does, put ** between them
+  ___a b_**__ => a b [italic "a b", underline "a b"]
+  ___a b___ => refused: "_" is never closed: put \ before each character of it to send it
+markdownv2: and a second > at the start of a line is dropped
+  >>a => a [blockquote "a"]
+  >a⏎>>b => a⏎b [blockquote "a⏎b"]
+markdownv2: ** and ~~ are empty styles here
+  **a** ~~b~~ => a b [none]
+markdownv2: A word right behind ``` is the language when a space or a line break follows it
+  ```a b``` =>  b [pre " b" a]
+  ```a⏎b``` => b [pre "b" a]
+  ```make``` => make [pre "make"]
+markdownv2: and a quoted title becomes part of the address
+  [a](https://example.com/x "t") => a [text_url "a" https://example.com/x%20"t"]
+markdownv2: || at the very end of a quote only makes it expandable. To hide the text, open the spoiler before it
+  >a|| => a [blockquote "a" expandable]
+  >||a|| => a [spoiler "a", blockquote "a"]
+markdownv2, html: The Bot API takes some of these and drops the formatting
+  ? about the Bot API: TDLib's parser and fix_entities
+markdownv2, html: this server refuses them
+  @ TestFormattingHelp_ExamplesHold
+markdownv2: A mark that is never closed, or is closed in the wrong order
+  *a => refused: "*" is never closed: put \ before each character of it to send it
+  *a _b* c_ => refused: "_" is never closed: put \ before each character of it to send it
+markdownv2: Code or a date in a spoiler
+  ||a `b`|| => refused: "`" cannot stand inside a spoiler, which would not hide it: write
+  ||![a](tg://time?unix=1)|| => refused: "![" cannot stand inside a spoiler, which would not hide it:
+markdownv2, html: which would show it to everyone
+  ? what the Bot API and Telegram's servers do, see the guide
+markdownv2: In other styles both are allowed and split the style
+  *a `c` b* _a `c` b_ => a c b a c b [bold "a ", code "c", bold " b", italic "a ", code "c", italic " b"]
+  __a ![t](tg://time?unix=1) b__ ~a ![t](tg://time?unix=1) b~ => a t b a t b [underline "a ", date_time "t" 1, underline " b", strike "a ", date_time "t" 1, strike " b"]
+markdownv2: A spoiler around nothing or blanks, and an expandable quote without text
+  |||| => refused: an empty spoiler hides nothing: to hide the text next to it, put
+  || || => refused: an empty spoiler hides nothing: to hide the text next to it, put
+  >|| => refused: this "||" only makes the quote expandable, and the quote has no
+markdownv2: Anything but bold, italic, underline, strikethrough and spoiler inside a link or a custom emoji, and any mark in a date
+  [*a* _b_ __c__ ~d~ ||e||](https://example.com) => a b c d e [text_url "a b c d e" https://example.com/, bold "a", italic "b", underline "c", strike "d", spoiler "e"]
+  ![*👍*](tg://emoji?id=5) => 👍 [bold "👍", custom_emoji "👍" 5]
+  [`c`](https://example.com) => refused: "`" cannot stand inside a link or a custom emoji
+  ![`👍`](tg://emoji?id=5) => refused: "`" cannot stand inside a link or a custom emoji
+  [![👍](tg://emoji?id=5)](https://example.com) => refused: "![" cannot stand inside a link or a custom emoji
+  ![_a_](tg://time?unix=1) => refused: no other markup can stand inside a date
+markdownv2: A link or a date without text
+  [](https://example.com) => refused: "[" has no text for its entity
+  ![](tg://time?unix=1) => refused: "![" has no text for its entity
+markdownv2: An address that is not http, https, tg, ton or tonsite, a website without a dot in its host (IPv6 needs none), and an address with an @ before the host and no ://
+  [a](http://example.com) [a](https://example.com) [a](tg://resolve?domain=a) [a](ton://a) [a](tonsite://a.ton) => a a a a a [text_url "a" http://example.com/, text_url "a" https://example.com/, text_url "a" tg://resolve?domain=a, text_url "a" ton://a/, text_url "a" tonsite://a.ton/]
+  [a](ftp://example.com) => refused: the link target "ftp://example.com" is not usable: the scheme
+  [a](tel:123) => refused: the link target "tel:123" is not usable: its host has no dot
+  [a](https://localhost) => refused: the link target "https://localhost" is not usable: its host has
+  [a](https://[2001:db8::1]/) => a [text_url "a" https://[2001:db8::1]/]
+  [a](b@example.com) => refused: the link target "b@example.com" is not usable: it would open the
+  [a](https://b@example.com) => a [text_url "a" https://b@example.com/]
+markdownv2, html: Write an e-mail address as text, without a link
+  ? advice
+markdownv2: An image that is no custom emoji or date, an emoji ID or a date that is wrong, and a custom emoji on text such as letters, spaces or digits
+  ![a](https://example.com/a.png) => refused: "![" needs a tg://emoji?id= or tg://time?unix= target
+  ![👍](tg://emoji?id=x) => refused: "x" is not a custom emoji id: it must be a positive decimal
+  ![a](tg://time?unix=x) => refused: a date needs a positive unix time, not "x"
+  ![a](tg://emoji?id=5) => refused: a custom emoji must stand on exactly one emoji: Telegram drops it
+  ![👍 ](tg://emoji?id=5) => refused: a custom emoji must stand on exactly one emoji: Telegram drops it
+  ![1️⃣](tg://emoji?id=5) => 1️⃣ [custom_emoji "1️⃣" 5]
+  ![1](tg://emoji?id=5) => refused: a custom emoji must stand on exactly one emoji: Telegram drops it
+markdownv2: Two emoji or a symbol like ★ can pass
+  ![👍👍](tg://emoji?id=5) => 👍👍 [custom_emoji "👍👍" 5]
+  ![★](tg://emoji?id=5) => ★ [custom_emoji "★" 5]
+  ![1️⃣1️⃣](tg://emoji?id=5) => refused: a custom emoji must stand on exactly one emoji: Telegram drops it
+markdownv2, html: A mention of a user this account has no chat with
+  @ TestParseModes_RefuseAMentionOfAnUnknownUser
+markdownv2, html: list the members of a group with that user first, or write the @username
+  ? advice; the listing fills the peer cache, which a live account has to show
+html: parseMode "html": the Bot API's HTML
+  ? names the syntax: core.telegram.org/bots/api
+html: A malformed text is refused, with the line and the column of the mistake, and nothing is sent
+  a⏎<b>b => refused: line 2, column 1: "<b>" is never closed
+html: The rules and examples here describe a tag or a character in running text. Next to another tag, or inside a link, code or an attribute, it can read differently: it is refused, or read by the rules of the Bot API.
+  <code class="language-go">a</code> => a [code "a"]
+  <pre><code class="language-go">a</code></pre> => a [pre "a" go]
+  <a href="https://example.com"><code>a</code></a> => refused: "code" cannot stand inside a link or a custom emoji
+  <code><b>a</b></code> => refused: "b" cannot stand inside inline code or a code block
+  &#10;a => ⏎a [none]
+  <a href="https://example.com/&#32;a">a</a> => a [text_url "a" https://example.com/%20a]
+  a < b => refused: "<" starts a tag: write &lt; to send it
+  <a href="https://example.com/?<">a</a> => a [text_url "a" https://example.com/?<]
+html: source => text sent [entity "the text it covers" value], or [none] without formatting, or refused: and a part of the error. ⏎ is a line break
+  @ TestFormattingHelp_ExamplesHold
+html: The last one is an expandable quote
+  <blockquote expandable>a</blockquote> => a [blockquote "a" expandable]
+html: Styles nest to any depth
+  <b><i><u><s><tg-spoiler><b>a</b></tg-spoiler></s></u></i></b> => a [spoiler "a", strike "a", underline "a", italic "a", bold "a"]
+html: The format of a date is r for a relative time, or, in this order, w for the weekday, d or D for a short or long date, t or T for a short or long time
+  <tg-time unix="1" format="r">a</tg-time> => a [date_time "a" 1 r]
+  <tg-time unix="1" format="wdt">a</tg-time> => a [date_time "a" 1 wdt]
+  <tg-time unix="1" format="tw">a</tg-time> => refused: "tw" is not a date format: it is r or, in this order, w, d or D,
+html: Write < in text as &lt;, and & as &amp; where lt, gt, amp, quot or # follows it, in attributes too
+  &lt; &amp;lt; &amp;gt; &amp;amp; &amp;quot; &amp;#65; => < &lt; &gt; &amp; &quot; &#65; [none]
+  &lt; &gt; &amp; &quot; &#65; => < > & " A [none]
+  <a href="https://example.com/?a=1&amp;lt=2">a</a> => a [text_url "a" https://example.com/?a=1&lt=2]
+html: Only &lt; &gt; &amp; &quot; and numeric entities are decoded; any other & goes out as written
+  &lt; &gt; &amp; &quot; &#65; &#x41; => < > & " A A [none]
+  &nbsp; &copy; &apos; a & b => &nbsp; &copy; &apos; a & b [none]
+html: End every entity with its semicolon: a letter or a digit right behind can be read as part of it
+  &ltb &#605 => &ltb ɝ [none]
+  &lt;b &#60;5 => <b <5 [none]
+html: Markdown marks and backslashes are plain text here
+  **a** __b__ `c` ||d|| [e](f) \g => **a** __b__ `c` ||d|| [e](f) \g [none]
+html: In an attribute value write " as &quot;
+  <a href="https://example.com/?a=&quot;b&quot;">a</a> => a [text_url "a" https://example.com/?a="b"]
+  <a href="https://example.com/?a="b"">a</a> => refused: the tag has an attribute without a name
+html: Put quotes around every attribute value: without them it is read in lower case or refused
+  <tg-time unix=1 format=wDT>a</tg-time> => a [date_time "a" 1 wdt]
+  <a href=https://example.com>a</a> => refused: an attribute value with anything but letters, digits, periods and
+html: Any other tag
+  <h1>a</h1> => refused: unsupported tag "h1": write &lt; to send the character <
+  <ul><li>a</li></ul> => refused: unsupported tag "ul": write &lt; to send the character <
+html: The language goes on <code> as shown: on <pre> it is dropped without an error
+  <pre class="language-go">a</pre> => a [pre "a"]
+  <pre language="go">a</pre> => a [pre "a"]
+  <pre><code class="language-go">a</code></pre> => a [pre "a" go]
+html: Write a line break as a line break and a list as text with - or •
+  - a⏎• b => - a⏎• b [none]
+html: A tag that is not closed, or is closed in the wrong order
+  <b>a => refused: "<b>" is never closed
+  <b><i>a</b></i> => refused: expected "</i>", found "</b>"
+html: Code or a date in a spoiler
+  <tg-spoiler><code>a</code></tg-spoiler> => refused: "code" cannot stand inside a spoiler, which would not hide it:
+  <tg-spoiler><tg-time unix="1">a</tg-time></tg-spoiler> => refused: "tg-time" cannot stand inside a spoiler, which would not hide it:
+html: In other styles both are allowed and split the style
+  <i>a <code>c</code> b</i> <u>a <pre>c</pre> b</u> => a c b a c b [italic "a ", code "c", italic " b", underline "a ", pre "c", underline " b"]
+  <s>a <tg-time unix="1">t</tg-time> b</s> => a t b [strike "a ", date_time "t" 1, strike " b"]
+html: A spoiler around nothing or blanks
+  <tg-spoiler></tg-spoiler> => refused: an empty spoiler hides nothing: to hide the text next to it, put
+  <tg-spoiler> </tg-spoiler> => refused: an empty spoiler hides nothing: to hide the text next to it, put
+html: Anything but bold, italic, underline, strikethrough and spoiler inside a link or a custom emoji, a quote in a quote, and any tag in a date or in code
+  <a href="https://example.com"><b>a</b> <i>b</i> <u>c</u> <s>d</s> <tg-spoiler>e</tg-spoiler></a> => a b c d e [text_url "a b c d e" https://example.com/, bold "a", italic "b", underline "c", strike "d", spoiler "e"]
+  <tg-emoji emoji-id="5"><b>👍</b></tg-emoji> => 👍 [bold "👍", custom_emoji "👍" 5]
+  <a href="https://example.com"><code>a</code></a> => refused: "code" cannot stand inside a link or a custom emoji
+  <tg-emoji emoji-id="5"><code>👍</code></tg-emoji> => refused: "code" cannot stand inside a link or a custom emoji
+  <blockquote><blockquote>a</blockquote></blockquote> => refused: "blockquote" cannot stand inside a quote
+  <tg-time unix="1"><i>a</i></tg-time> => refused: "i" cannot stand inside a date
+  <code><i>a</i></code> => refused: "i" cannot stand inside inline code or a code block
+  <pre><i>a</i></pre> => refused: "i" cannot stand inside inline code or a code block
+html: A link or a date without text
+  <a href="https://example.com"></a> => refused: "a" has no text for its entity
+  <tg-time unix="1"></tg-time> => refused: "tg-time" has no text for its entity
+html: An address that is not http, https, tg, ton or tonsite, a website without a dot in its host (IPv6 needs none), and an address with an @ before the host and no ://
+  <a href="ton://a">a</a> <a href="tonsite://a.ton">a</a> <a href="tg://resolve?domain=a">a</a> => a a a [text_url "a" ton://a/, text_url "a" tonsite://a.ton/, text_url "a" tg://resolve?domain=a]
+  <a href="ftp://example.com">a</a> => refused: the link target "ftp://example.com" is not usable: the scheme
+  <a href="https://localhost">a</a> => refused: the link target "https://localhost" is not usable: its host has
+  <a href="https://[2001:db8::1]/">a</a> => a [text_url "a" https://[2001:db8::1]/]
+  <a href="b@example.com">a</a> => refused: the link target "b@example.com" is not usable: it would open the
+  <a href="https://b@example.com">a</a> => a [text_url "a" https://b@example.com/]
+html: An emoji ID or a date that is wrong, and a custom emoji on text such as letters, spaces or digits
+  <tg-emoji emoji-id="x">👍</tg-emoji> => refused: "x" is not a custom emoji id: it must be a positive decimal
+  <tg-time unix="x">a</tg-time> => refused: a date needs a positive unix time, not "x"
+  <tg-emoji emoji-id="5">a</tg-emoji> => refused: a custom emoji must stand on exactly one emoji: Telegram drops it
+  <tg-emoji emoji-id="5">👍 </tg-emoji> => refused: a custom emoji must stand on exactly one emoji: Telegram drops it
+  <tg-emoji emoji-id="5">1️⃣</tg-emoji> => 1️⃣ [custom_emoji "1️⃣" 5]
+  <tg-emoji emoji-id="5">1</tg-emoji> => refused: a custom emoji must stand on exactly one emoji: Telegram drops it
+html: Two emoji or a symbol like ★ can pass
+  <tg-emoji emoji-id="5">👍👍</tg-emoji> => 👍👍 [custom_emoji "👍👍" 5]
+  <tg-emoji emoji-id="5">★</tg-emoji> => ★ [custom_emoji "★" 5]
+  <tg-emoji emoji-id="5">1️⃣1️⃣</tg-emoji> => refused: a custom emoji must stand on exactly one emoji: Telegram drops it

@@ -2402,6 +2402,106 @@ func TestDocsBotAPIModes_AddressesAndEscapesHold(t *testing.T) {
 	}
 }
 
+// guideLimitations maps each known limitation of the guide to the words of
+// tg_formatting_help that state it.
+func guideLimitations() map[string]string {
+	return map[string]string{
+		"Nested blockquotes": "A quote inside a quote keeps its mark",
+		"Nested emphasis":    "Where marks of the same character meet, a style can be lost",
+		"Hard line breaks via two trailing spaces or `\\`":                  "two spaces at the end of a line add none",
+		"Asterisk lists and identifiers in a message with two or more `||`": "* list markers, __ inside words",
+		"Code between double backticks in a message with two or more `||`":  "code between double backticks breaks",
+		"Where a link target ends in a message with two or more `||`":       "A ) can end an address even in angle brackets",
+		"Inline code and autolinks inside a link text":                      "A link text takes styles but no code",
+		"Blanks to fill in":                        "A blank to fill in can be read as marks",
+		"A loose `||` before a spoiler":            "A loose || can pair with the next one",
+		"An unpaired `*` before another list item": "An unpaired * can pair with a later one",
+		"Underscores next to a letter or digit":    "_ and __ inside a word are no marks",
+	}
+}
+
+func distinctMatches(pattern, text string) []string {
+	matches := regexp.MustCompile(pattern).FindAllStringSubmatch(text, -1)
+	found := make([]string, 0, len(matches))
+
+	for _, match := range matches {
+		found = append(found, match[1])
+	}
+
+	slices.Sort(found)
+
+	return slices.Compact(found)
+}
+
+// The guide and the texts of tg_formatting_help are written for different
+// readers, so only the facts that can be extracted from both are compared.
+func TestDocsFormattingHelp_AgreesWithTheGuide(t *testing.T) {
+	help := map[string]string{}
+
+	for _, mode := range parseModeValues() {
+		text, err := telegram.FormattingHelp(mode)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		help[mode] = text
+	}
+
+	marks := func(mode string) string { return messagesHelpMarks(t, help[mode]) }
+
+	const tag = `<([a-z][a-z-]*)`
+
+	block := messagesPageRule(t, "(?s)#### HTML\n.*?```html\n(.*?)\n```")[1]
+	if guide, tool := distinctMatches(tag, block), distinctMatches(tag, marks("html")); !slices.Equal(guide, tool) {
+		t.Errorf("the guide shows the tags %v, tg_formatting_help %v", guide, tool)
+	}
+
+	reserved := messagesPageRule(t, "In text, each of ``([^ ]+)`` needs one")[1]
+	if listed := strings.Join(strings.Split(reserved, ""), " "); !strings.Contains(help["markdownv2"], "each of "+listed+" that") {
+		t.Errorf("tg_formatting_help does not list the reserved characters %s of the guide", listed)
+	}
+
+	for mode, pattern := range map[string]string{
+		"markdownv2": "(?s)#### MarkdownV2\n.*?````text\n(.*?)\n````", "html": "(?s)#### HTML\n.*?```html\n(.*?)\n```",
+	} {
+		_, entities, err := telegram.ParseText(messagesPageRule(t, pattern)[1], mode)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		var kinds []string
+		for _, entity := range telegram.ConvertEntities(entities) {
+			kinds = append(kinds, entity.Type)
+		}
+
+		slices.Sort(kinds)
+
+		if tool := distinctMatches(`[\[,] ?([a-z_]+) "`, marks(mode)); !slices.Equal(slices.Compact(kinds), tool) {
+			t.Errorf("%s: the guide shows the kinds %v, tg_formatting_help %v", mode, slices.Compact(kinds), tool)
+		}
+	}
+
+	section := messagesPageRule(t, "(?s)## Markdown — Known Limitations\n(.*)")[1]
+	limitations := guideLimitations()
+
+	for _, title := range distinctMatches(`(?m)^- \*\*(.+?)\*\*`, section) {
+		if stated, ok := limitations[title]; !ok || !strings.Contains(help["commonmark"], stated) {
+			t.Errorf("tg_formatting_help does not state the limitation %q of the guide", title)
+		}
+	}
+}
+
+func messagesHelpMarks(t *testing.T, text string) string {
+	t.Helper()
+
+	section := regexp.MustCompile(`(?s)\nMARKS\n(.*?)\n\n`).FindStringSubmatch(text)
+	if section == nil {
+		t.Fatal("a text of tg_formatting_help has no list of marks")
+	}
+
+	return section[1]
+}
+
 func TestDocsMarkdownSourceCap_MatchesTheCode(t *testing.T) {
 	want := fmt.Sprintf("may hold at most %d characters including its markup", telegram.MaxMarkdownSource)
 

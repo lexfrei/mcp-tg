@@ -1,0 +1,75 @@
+parseMode "html": the Bot API's HTML. A malformed text is refused, with the line and the column of the mistake, and nothing is sent.
+The rules and examples here describe a tag or a character in running text. Next to another tag, or inside a link, code or an attribute, it can read differently: it is refused, or read by the rules of the Bot API.
+
+READING THE EXAMPLES
+source => text sent [entity "the text it covers" value], or [none] without formatting, or refused: and a part of the error. ⏎ is a line break.
+
+MARKS
+  <b>b</b> <strong>b</strong> => b b [bold "b", bold "b"]
+  <i>i</i> <em>i</em> => i i [italic "i", italic "i"]
+  <u>u</u> <ins>u</ins> => u u [underline "u", underline "u"]
+  <s>s</s> <strike>s</strike> <del>s</del> => s s s [strike "s", strike "s", strike "s"]
+  <tg-spoiler>h</tg-spoiler> <span class="tg-spoiler">h</span> => h h [spoiler "h", spoiler "h"]
+  <code>c</code> => c [code "c"]
+  <pre>x = 1</pre> => x = 1 [pre "x = 1"]
+  <pre><code class="language-go">x := 1</code></pre> => x := 1 [pre "x := 1" go]
+  <a href="https://example.com/a">docs</a> => docs [text_url "docs" https://example.com/a]
+  <a href="example.com">docs</a> => docs [text_url "docs" http://example.com/]
+  <a href="tg://user?id=123456789">Ann</a> => Ann [mention_name "Ann" 123456789]
+  <tg-emoji emoji-id="5368324170671202286">👍</tg-emoji> => 👍 [custom_emoji "👍" 5368324170671202286]
+  <tg-time unix="1647531900" format="wDT">22:45</tg-time> => 22:45 [date_time "22:45" 1647531900 wDT]
+  <blockquote>one⏎two</blockquote> => one⏎two [blockquote "one⏎two"]
+  <blockquote expandable>one⏎two</blockquote> => one⏎two [blockquote "one⏎two" expandable]
+The last one is an expandable quote; it reads back as a plain blockquote. Styles nest to any depth.
+  <b>b <i>i <s>s</s></i></b> => b i s [bold "b i s", italic "i s", strike "s"]
+The format of a date is r for a relative time, or, in this order, w for the weekday, d or D for a short or long date, t or T for a short or long time. Without one the text itself is shown.
+
+ESCAPING
+Write < in text as &lt;, and & as &amp; where lt, gt, amp, quot or # follows it, in attributes too. Only &lt; &gt; &amp; &quot; and numeric entities are decoded; any other & goes out as written.
+  a &lt; b &amp;&amp; c &gt; d => a < b && c > d [none]
+  AT&T &nbsp; &#8212; => AT&T &nbsp; — [none]
+End every entity with its semicolon: a letter or a digit right behind can be read as part of it.
+  &ltb => &ltb [none]
+  &#605 => ɝ [none]
+  a < b => refused: starts a tag: write &lt; to send it
+  <a href="https://example.com/?a=1&amp;b=2">a</a> => a [text_url "a" https://example.com/?a=1&b=2]
+Markdown marks and backslashes are plain text here.
+  **b** C:\dir => **b** C:\dir [none]
+In an attribute value write " as &quot;. Put quotes around every attribute value: without them it is read in lower case or refused.
+
+REFUSED
+The Bot API takes some of these and drops the formatting; this server refuses them.
+Any other tag. The language goes on <code> as shown: on <pre> it is dropped without an error. Write a line break as a line break and a list as text with - or •.
+  a<br>b => refused: unsupported tag
+  <p>a</p> => refused: unsupported tag
+  <span class="x">a</span> => refused: the only span is
+A tag that is not closed, or is closed in the wrong order:
+  <b>b => refused: is never closed
+  <b><i>b</b></i> => refused: expected "</i>", found "</b>"
+  b</b> => refused: this end tag closes nothing
+Code or a date in a spoiler, which would show it to everyone. In other styles both are allowed and split the style.
+  <tg-spoiler>a <code>c</code></tg-spoiler> => refused: would not hide it
+  <tg-spoiler><tg-time unix="1">a</tg-time></tg-spoiler> => refused: would not hide it
+  <b>a <code>c</code> b</b> => a c b [bold "a ", code "c", bold " b"]
+A spoiler around nothing or blanks:
+  <tg-spoiler> </tg-spoiler> => refused: an empty spoiler hides nothing
+Anything but bold, italic, underline, strikethrough and spoiler inside a link or a custom emoji, a quote in a quote, and any tag in a date or in code:
+  <code><b>c</b></code> => refused: cannot stand inside inline code or a code block
+  <a href="https://example.com"><code>c</code></a> => refused: cannot stand inside a link or a custom emoji
+  <a href="https://example.com"><tg-emoji emoji-id="5368324170671202286">👍</tg-emoji></a> => refused: cannot stand inside a link or a custom emoji
+  <blockquote>a<blockquote>b</blockquote></blockquote> => refused: cannot stand inside a quote
+  <tg-time unix="1"><b>a</b></tg-time> => refused: cannot stand inside a date
+A link or a date without text:
+  <a href="https://example.com"></a> => refused: has no text for its entity
+An address that is not http, https, tg, ton or tonsite, a website without a dot in its host (IPv6 needs none), and an address with an @ before the host and no ://. Write an e-mail address as text, without a link.
+  <a href="docs/a">a</a> => refused: its host has no dot
+  <a href="mailto:a@example.com">a</a> => refused: it would open the website
+  <a href="tg://user?id=0">a</a> => refused: a mention needs tg://user?id=
+An emoji ID or a date that is wrong, and a custom emoji on text such as letters, spaces or digits. Two emoji or a symbol like ★ can pass, but Telegram drops the custom emoji without an error.
+  <tg-emoji emoji-id="abc">👍</tg-emoji> => refused: is not a custom emoji id
+  <tg-emoji emoji-id="5368324170671202286">a</tg-emoji> => refused: must stand on exactly one emoji
+  <tg-time unix="0">a</tg-time> => refused: a date needs a positive unix time
+  <tg-time unix="1" format="Dw">a</tg-time> => refused: is not a date format
+A mention of a user this account has no chat with: list the members of a group with that user first, or write the @username.
+
+Call this tool without mode for the length limit, what a checklist takes, and what entitiesParsed tells.

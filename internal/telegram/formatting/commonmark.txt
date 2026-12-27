@@ -1,0 +1,92 @@
+parseMode "commonmark": a subset of CommonMark plus underline, spoiler and custom emoji. What it does not recognize goes out as written, without an error, so check entitiesParsed in the result.
+The rules and examples here describe a mark in running text. Next to another mark or code, inside a link text or at the start of a line it can read differently. Only the marks REFUSED lists give an error.
+
+READING THE EXAMPLES
+source => text sent [entity "the text it covers" value], or [none] without formatting, or refused: and a part of the error. ⏎ is a line break. In a JSON string every backslash has to be doubled.
+
+MARKS
+  **b** => b [bold "b"]
+  *i* => i [italic "i"]
+  _i_ => i [italic "i"]
+  __u__ => u [underline "u"]
+  ~~s~~ => s [strike "s"]
+  ||h|| => h [spoiler "h"]
+  `c` => c [code "c"]
+  ``a ` b`` => a ` b [code "a ` b"]
+  ```go⏎x := 1⏎``` => x := 1 [pre "x := 1" go]
+  ~~~⏎x := 1⏎~~~ => x := 1 [pre "x := 1"]
+  [docs](https://example.com/a) => docs [text_url "docs" https://example.com/a]
+  <https://example.com/a> => https://example.com/a [text_url "https://example.com/a" https://example.com/a]
+  > one⏎> two => one⏎two [blockquote "one⏎two"]
+  ![👍](tg://emoji?id=5368324170671202286) => 👍 [custom_emoji "👍" 5368324170671202286]
+      x := 1 => x := 1 [pre "x := 1"]
+The last one is indented by four spaces, which makes code at the start of the text and after an empty line.
+
+NOT MARKS
+There is no syntax for headings, lists and tables: their characters go out as written. An image is a link behind an exclamation mark.
+  # Title⏎- item => # Title⏎- item [none]
+  ![a](https://example.com/a.png) => !a [text_url "a" https://example.com/a.png]
+Expandable quotes, mentions by ID and dates need markdownv2 or html.
+  [Ann](tg://user?id=123456789) => Ann [text_url "Ann" tg://user?id=123456789]
+
+ESCAPING
+In text a backslash sends the character behind it as it is and is dropped itself, so write \\ for one.
+  \*b\* and C:\\dir => *b* and C:\dir [none]
+  C:\dir => C:dir [none]
+  ||C:\\|| => C:\ [spoiler "C:\"]
+Three backticks or ~ in a row need a backslash each.
+  \`\`\`x\`\`\` => ```x``` [none]
+In code a backslash is an ordinary character, but one before the closing ` keeps the code open: use two backticks.
+  `C:\dir` => C:\dir [code "C:\dir"]
+  ``C:\`` => C:\ [code "C:\"]
+Do not escape in an address: the backslash can stay in it. Write %28 and %29 for parentheses that do not balance, or put the address in angle brackets. A quoted title is dropped.
+  [a](<https://example.com/x)y>) => a [text_url "a" https://example.com/x)y]
+
+REFUSED
+An address with an @ before its first / ? or #, and tg://emoji?id= with a wrong ID, on text like letters or digits, without ! or in a link text:
+  [mail](mailto:a@example.com) => refused: is not usable
+  [Ann](@ann) => refused: is not usable
+  ![x](tg://emoji?id=5368324170671202286) => refused: placeholder must be exactly one emoji
+  ![👍](tg://emoji?id=abc) => refused: custom emoji id must be a positive
+  [👍](tg://emoji?id=5368324170671202286) => refused: needs the image form
+  [![👍](tg://emoji?id=5368324170671202286) docs](https://example.com) => refused: cannot be part of a link text
+Two emoji or a symbol like ★ can pass, but Telegram drops the custom emoji without an error. No other address is checked.
+Write an e-mail address or a @username as text: Telegram links it by itself. In angle brackets, <mailto:a@example.com>, it is sent, but Telegram drops the link and entitiesParsed leaves it out.
+
+LIMITATIONS
+A link text takes styles but no code.
+  [**a** `b`](https://example.com) => a `b` [text_url "a `b`" https://example.com, bold "a"]
+Where marks of the same character meet, a style can be lost: write _italic_ at the edge of bold and *italic* at the edge of underline.
+  **a *b*** => a *b* [bold "a *b"]
+  ***a*** => *a* [bold "*a"]
+  _**a**_ => a [bold "a", italic "a"]
+A quote inside a quote keeps its mark.
+  > > a => > a [blockquote "> a"]
+_ and __ inside a word are no marks, and _italic_ around such a word can be lost: write *italic*. * and ** are marks there.
+  a_b_c and 日本**語** => a_b_c and 日本語 [bold "語"]
+  _a_b c_ and *a_b c* => _a_b c_ and a_b c [italic "a_b c"]
+An unpaired * can pair with a later one, between spaces and on another line too. Escape it.
+  2 * 3 * 4 => 2  3  4 [italic " 3 "]
+A blank to fill in can be read as marks: escape its underscores.
+  name: ___ date: ___ => name: _ date: _ [underline "_ date: "]
+Marks in a bare address count: write <https://example.com/_a_>.
+A line break is a line break: two spaces at the end of a line add none.
+Keep code out of a spoiler: Telegram shows it to everyone.
+
+TWO OR MORE || IN THE TEXT
+Two || outside code blocks, those in inline code included, change how the whole text is read:
+* list markers, __ inside words, _ inside words next to a letter other than a-z and blanks can become marks. Write lists with -, identifiers in code, and escape blanks.
+  * a⏎* b⏎||h|| =>  a⏎ b⏎h [italic " a⏎", spoiler "h"]
+  a__b__c ||h|| => abc h [underline "b", spoiler "h"]
+Bold inside *italic* breaks: write _a **b**_. Underline inside _italic_ too: write *a __b__*.
+  *a **b*** ||h|| => a b** h [italic "a ", italic "b", spoiler "h"]
+An open mark can close inside inline code, and code between double backticks breaks.
+  *.go `*_x` ||h|| => .go `_x` h [italic ".go `", spoiler "h"]
+  ``a ` b`` ||h|| => ``a  b` h [code " b", spoiler "h"]
+A ) can end an address even in angle brackets, in a title or behind a backslash: write %29. A mark opened before a link can close inside it, and the link is lost.
+  [a](<https://example.com/x)y>) ||h|| => ay>) h [text_url "a" <https://example.com/x, spoiler "h"]
+A loose || can pair with the next one, an open mark with one inside the spoiler, and the hidden text is sent readable. Escape them, || as \|\|.
+  a || b ||SECRET|| => a  b SECRET|| [spoiler " b "]
+  a \|\| b ||SECRET|| => a || b SECRET [spoiler "SECRET"]
+
+Call this tool without mode for the length limit, what a checklist takes, and what entitiesParsed tells.

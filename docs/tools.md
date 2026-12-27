@@ -2,7 +2,7 @@
 
 Every tool that takes a `peer` accepts the identifier formats described in [Peers](guides/peers.md). Tools that send or edit text, and `tg_drafts_set`, require `parseMode` — see [Messages](guides/messages.md).
 
-## Tools (127)
+## Tools (128)
 
 ### Messages (21)
 
@@ -179,9 +179,10 @@ A sticker is addressed by three numbers, not one: an id, an access hash and a fi
 - `tg_polls_vote` — Vote in a poll, or retract the vote
 - `tg_bots_get_info` — Get a bot's description and command menu
 
-### Server (1)
+### Server (2)
 
 - `tg_server_version` — Get build metadata (semver tag, git commit SHA, Go runtime version); reachable before authentication completes
+- `tg_formatting_help` — Get the rules for formatted text in one `parseMode`, or an overview of the four; needs no login either
 
 ## Annotations
 
@@ -189,7 +190,7 @@ Every tool carries MCP annotations so a client can reason about its effects befo
 
 | Bucket | Count | Meaning |
 | --- | --- | --- |
-| read-only | 52 | Only reads data |
+| read-only | 53 | Only reads data |
 | idempotent | 39 | Modifies state, safe to retry |
 | write | 20 | Creates new entities, not idempotent |
 | destructive | 16 | Deletes or removes things |

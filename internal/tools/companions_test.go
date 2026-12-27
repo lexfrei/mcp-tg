@@ -75,6 +75,7 @@ func TestToolErrors_NameTheCompanionOnlyWhenRegistered(t *testing.T) {
 		"tg_media_download":           {telegram.ErrViewTooLarge},
 		"tg_dialogs_list":             {telegram.ErrNoChatInReply, ErrFromUnresolved},
 		"tg_formatting_help": {
+			validateTextMarkup("plain", false, "a **b** c"),
 			validateTextMarkup("commonmark", false, "[a](mailto:a@example.com)"),
 			validateTextMarkup("markdownv2", false, "a."),
 			validateTextMarkup("html", false, "<b>a"),

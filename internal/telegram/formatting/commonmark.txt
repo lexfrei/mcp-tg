@@ -43,7 +43,7 @@ Do not escape in an address: the backslash can stay in it. Write %28 and %29 for
   [a](<https://example.com/x)y>) => a [text_url "a" https://example.com/x)y]
 
 REFUSED
-An address with an @ before its first / ? or #, and tg://emoji?id= with a wrong ID, on text like letters or digits, without ! or in a link text:
+An address with an @ before its first / ? or #, and tg://emoji? with a wrong ID, on text like letters or digits, without ! or in a link text:
   [mail](mailto:a@example.com) => refused: is not usable
   [Ann](@ann) => refused: is not usable
   ![x](tg://emoji?id=5368324170671202286) => refused: placeholder must be exactly one emoji

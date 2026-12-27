@@ -143,7 +143,7 @@ commonmark: An address with an @ before its first / ? or #
   [a](b@example.com?c) => refused: the link target "b@example.com?c" is not usable: a link of a text
   [a](https://a@example.com/) => a [text_url "a" https://a@example.com/]
   [a](example.com/@b) => a [text_url "a" example.com/@b]
-commonmark: and tg://emoji?id= with a wrong ID, on text like letters or digits, without ! or in a link text
+commonmark: and tg://emoji? with a wrong ID, on text like letters or digits, without ! or in a link text
   [👍](tg://emoji?id=5) => refused: tg://emoji?id=5: a tg://emoji target needs the image form
   [![👍](tg://emoji?id=5)](https://example.com) => refused: link to https://example.com: a custom emoji cannot be part of a
   ![x](tg://emoji?id=5) => refused: tg://emoji?id=5: custom emoji placeholder must be exactly one
@@ -153,6 +153,7 @@ commonmark: and tg://emoji?id= with a wrong ID, on text like letters or digits, 
   ![👍 ](tg://emoji?id=5) => refused: tg://emoji?id=5: custom emoji placeholder must be exactly one
   ![1️⃣](tg://emoji?id=5) ![#️⃣](tg://emoji?id=5) ![ℹ️](tg://emoji?id=5) => 1️⃣ #️⃣ ℹ️ [custom_emoji "1️⃣" 5, custom_emoji "#️⃣" 5, custom_emoji "ℹ️" 5]
   ![👍](tg://emoji?id=0) => refused: tg://emoji?id=0: custom emoji id must be a positive decimal
+  ![👍](tg://emoji?x=1) => refused: tg://emoji?x=1: a tg://emoji target needs the image form
 commonmark: Two emoji or a symbol like ★ can pass
   ![👍👍](tg://emoji?id=5) => 👍👍 [custom_emoji "👍👍" 5]
   ![★](tg://emoji?id=5) => ★ [custom_emoji "★" 5]

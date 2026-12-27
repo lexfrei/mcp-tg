@@ -474,7 +474,7 @@ On the single-message paths whose count is taken from the message (`SendMessage`
 
 `SendAlbum` is deliberately NOT repaired: there is no single ID to attach a repaired count to, and the album's anomaly already surfaces as `count: 0` ("Sent album with 0 file(s)"), which is visibly wrong rather than quietly plausible — pinned by `TestMediaSendAlbumHandler_UnreadableEchoReportsNothing`. The single-message repair has its own oddity for symmetry's sake — `entitiesParsed: N` beside `messageId: 0` — which is equally loud: a follow-up edit on id 0 fails outright rather than silently editing the wrong message.
 
-Known CommonMark gaps documented in `docs/guides/messages.md` ("Markdown — Known Limitations"): nested blockquotes (`> > x`), nested emphasis (`**a *b***`), hard line breaks via two trailing spaces or trailing `\`. Each has a commented-out test in `internal/telegram/markdown_audit_test.go`.
+Known CommonMark gaps documented in `docs/guides/messages.md` ("Markdown — Known Limitations"): nested blockquotes (`> > x`), nested emphasis (`**a *b***`), hard line breaks via two trailing spaces. Each has a commented-out test in `internal/telegram/markdown_audit_test.go`.
 
 #### `tg_formatting_help`
 

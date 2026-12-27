@@ -2406,9 +2406,9 @@ func TestDocsBotAPIModes_AddressesAndEscapesHold(t *testing.T) {
 // tg_formatting_help that state it.
 func guideLimitations() map[string]string {
 	return map[string]string{
-		"Nested blockquotes": "A quote inside a quote keeps its mark",
-		"Nested emphasis":    "Where marks of the same character meet, a style can be lost",
-		"Hard line breaks via two trailing spaces or `\\`":                  "two spaces at the end of a line add none",
+		"Nested blockquotes":                       "A quote inside a quote keeps its mark",
+		"Nested emphasis":                          "Where marks of the same character meet, a style can be lost",
+		"Hard line breaks via two trailing spaces": "two spaces at the end of a line add none",
 		"Asterisk lists and identifiers in a message with two or more `||`": "* list markers, __ inside words",
 		"Code between double backticks in a message with two or more `||`":  "code between double backticks breaks",
 		"Where a link target ends in a message with two or more `||`":       "A ) can end an address even in angle brackets",

@@ -18,7 +18,7 @@ func TestServerInstructions_FollowThePolicy(t *testing.T) {
 		{
 			name:    "no restrictions",
 			policy:  tools.ToolPolicy{},
-			present: []string{"t.me/+invite_hash", "tg_messages_search_global", "parseMode", "tg_inline_query"},
+			present: []string{"t.me/+invite_hash", "tg_messages_search_global", "parseMode", "tg_formatting_help", "tg_inline_query"},
 			absent:  []string{"safe to call freely"},
 		},
 		{
@@ -31,7 +31,7 @@ func TestServerInstructions_FollowThePolicy(t *testing.T) {
 			name:    "read-only",
 			policy:  tools.NewToolPolicy(true, nil, nil, false),
 			present: []string{"t.me/+invite_hash", "tg_messages_search_global", "tg_inline_query sends its query text to the bot"},
-			absent:  []string{"parseMode", "entitiesParsed"},
+			absent:  []string{"parseMode", "entitiesParsed", "tg_formatting_help"},
 		},
 		{
 			name:    "inline queries disabled",
@@ -44,6 +44,12 @@ func TestServerInstructions_FollowThePolicy(t *testing.T) {
 			policy:  tools.NewToolPolicy(false, []string{"tg_drafts_set"}, nil, false),
 			present: []string{"parseMode", "![\U0001F916](tg://emoji?id=<document id>)"},
 			absent:  []string{"entitiesParsed"},
+		},
+		{
+			name:    "formatting help disabled",
+			policy:  tools.NewToolPolicy(false, nil, []string{"tg_formatting_help"}, false),
+			present: []string{"parseMode"},
+			absent:  []string{"tg_formatting_help"},
 		},
 		{
 			name:    "tools list without a text tool",

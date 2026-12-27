@@ -39,13 +39,18 @@ func serverInstructions(policy *tools.ToolPolicy) string {
 		text.WriteString("Text tools require parseMode ('plain', 'commonmark', 'markdownv2' or 'html'). " +
 			"The last two are the Bot API's own and refuse malformed text, naming the place. In commonmark a custom emoji is " +
 			"![\U0001F916](tg://emoji?id=<document id>), with exactly one emoji between the brackets and never inside a link text. ")
+
+		if policy.Admits(tools.FormattingHelpTool()) {
+			text.WriteString("tg_formatting_help has the marks, the escaping and the refusals of each mode. ")
+		}
 	}
 
 	if slices.ContainsFunc(sentTextTools(), policy.Admits) {
 		text.WriteString("Text tools that send or edit a message report entitiesParsed, " +
 			"the formatting-entity count of the text sent (auto-detected links and hashtags excluded) — " +
 			"0 after a commonmark send whose text CONTAINED formatting means the markdown did not parse, " +
-			"unless that formatting was custom emoji or a <mailto:...> autolink: Telegram can drop either without an error. ")
+			"unless that formatting was custom emoji, a <mailto:...> autolink or a link to an address Telegram does not take: " +
+			"Telegram can drop these without an error. ")
 	}
 
 	text.WriteString("Read-only tools leave the account unchanged")

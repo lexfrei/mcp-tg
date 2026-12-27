@@ -192,7 +192,7 @@ func ChecklistsMarkTool() *mcp.Tool {
 	return &mcp.Tool{
 		Name: "tg_checklists_mark",
 		Description: "Mark tasks of a Telegram checklist as done or not done, by task ID, in your own checklist or one whose " +
-			"othersCanComplete is true; may need Telegram Premium",
+			"othersCanComplete is true; needs Telegram Premium",
 		Annotations: idempotentAnnotations(),
 	}
 }
@@ -254,7 +254,7 @@ func ChecklistsAddTasksTool() *mcp.Tool {
 	return &mcp.Tool{
 		Name: "tg_checklists_add_tasks",
 		Description: "Add tasks to the end of a Telegram checklist, your own or one whose othersCanAppend is true; " +
-			"may need Telegram Premium " +
+			"needs Telegram Premium " +
 			"(parseMode is required: 'plain', 'commonmark', 'markdownv2' or 'html')",
 		InputSchema: textInputSchema[ChecklistsAddTasksParams](),
 		Annotations: writeAnnotations(),

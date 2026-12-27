@@ -49,12 +49,7 @@ func parsesBackTo(source, text string, formatting []Entity) bool {
 		return false
 	}
 
-	// What ValidateMarkdown refuses is a kind that converts to no entity.
-	if slices.ContainsFunc(parsed, func(ent rawEntity) bool { return convertEntity(ent) == nil }) {
-		return false
-	}
-
-	return slices.Equal(formattingOf(ConvertEntities(toTelegramEntities(parsed))), formatting)
+	return checkEntities(parsed) == nil && slices.Equal(formattingOf(ConvertEntities(toTelegramEntities(parsed))), formatting)
 }
 
 // isAutoDetected reports whether Telegram finds the kind on its own, so that

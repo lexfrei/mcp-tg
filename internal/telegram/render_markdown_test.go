@@ -119,11 +119,13 @@ func TestRenderMarkdown_RefusesWhatTheDialectCannotExpress(t *testing.T) {
 		"emoji inside a link": {"🙂", []telegram.Entity{
 			{Type: link, Length: 2, URL: "https://example.com"}, {Type: emoji, Length: 2, CustomEmojiID: "5"},
 		}},
-		"emoji on a letter":   {"a", []telegram.Entity{{Type: emoji, Length: 1, CustomEmojiID: "5"}}},
-		"emoji with a bad ID": {"🙂", []telegram.Entity{{Type: emoji, Length: 2, CustomEmojiID: "x"}}},
-		"code next to code":   {"ab", []telegram.Entity{entity(code, 0, 1), entity(code, 1, 1)}},
-		"bold next to bold":   {"ab", []telegram.Entity{entity(bold, 0, 1), entity(bold, 1, 1)}},
-		"quote inside a line": {"abc", []telegram.Entity{entity(telegram.EntityTypeBlockquote, 1, 1)}},
+		"emoji on a letter":         {"a", []telegram.Entity{{Type: emoji, Length: 1, CustomEmojiID: "5"}}},
+		"emoji with a bad ID":       {"🙂", []telegram.Entity{{Type: emoji, Length: 2, CustomEmojiID: "x"}}},
+		"link to an e-mail address": {"a", []telegram.Entity{{Type: link, Length: 1, URL: "a@example.com"}}},
+		"link with mailto":          {"a", []telegram.Entity{{Type: link, Length: 1, URL: "mailto:a@example.com"}}},
+		"code next to code":         {"ab", []telegram.Entity{entity(code, 0, 1), entity(code, 1, 1)}},
+		"bold next to bold":         {"ab", []telegram.Entity{entity(bold, 0, 1), entity(bold, 1, 1)}},
+		"quote inside a line":       {"abc", []telegram.Entity{entity(telegram.EntityTypeBlockquote, 1, 1)}},
 		"quotes on consecutive lines": {"a\nb", []telegram.Entity{
 			entity(telegram.EntityTypeBlockquote, 0, 1), entity(telegram.EntityTypeBlockquote, 2, 1),
 		}},
@@ -160,7 +162,7 @@ func manyBold(count int) []telegram.Entity {
 func markdownPieces() []string {
 	return []string{
 		"**", "**", "__", "__", "~~", "||", "||", "*", "*", "_", "_", "`", "`", "``", "```", "```\n", "\n```\n", "~~~",
-		"[", "](https://example.com)", "](u_(v)*)", "![🙂](tg://emoji?id=5)", "<https://example.com/a_b>",
+		"[", "](https://example.com)", "](u_(v)*)", "](a@example.com)", "![🙂](tg://emoji?id=5)", "<https://example.com/a_b>",
 		"a", "b", "word", "имя", "1", " ", " ", " ", "\n", "\n", "\n\n", "\n> ", "\n- ", "\n* ", "\n1. ", "\n    ", "> ",
 		"\\", "🙂", "|", "!", "(", ")", "]", "<", ">", ".", "secret",
 	}

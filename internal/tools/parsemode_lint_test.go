@@ -153,6 +153,12 @@ func TestTextTools_CommonmarkRefusesBeforeAnyRequest(t *testing.T) {
 	}
 }
 
+func TestTextTools_CommonmarkRefusesALinkToAnEmailAddress(t *testing.T) {
+	assertTextToolsRefuse(t, "commonmark", "[x](a@example.com)", func(err error) bool {
+		return err != nil && strings.Contains(err.Error(), "write an e-mail address as text")
+	})
+}
+
 func TestTextTools_BotAPIModesRefuseBeforeAnyRequest(t *testing.T) {
 	overCap := strings.Repeat("a", telegram.MaxMarkdownSource+1)
 

@@ -93,10 +93,10 @@ var ErrMarkdownTooLong = errors.New(
 )
 
 // ValidateMarkdown reports markup ParseMarkdown recognises but cannot
-// turn into an entity. ParseMarkdown itself never fails — it sends such
-// a span as its placeholder text alone — so a caller that wants the
-// mistake named instead of a quietly unformatted message checks here
-// first. It also refuses a source too long to parse in reasonable time.
+// turn into an entity, and links to an e-mail address. ParseMarkdown itself
+// never fails, so a caller that wants the mistake named instead of a quietly
+// unformatted message checks here first. It also refuses a source too long to
+// parse in reasonable time.
 func ValidateMarkdown(text string) error {
 	err := checkSourceLength(text)
 	if err != nil {
@@ -105,8 +105,17 @@ func ValidateMarkdown(text string) error {
 
 	_, entities := parseMarkdown(text)
 
+	return checkEntities(entities)
+}
+
+// checkEntities returns the first mistake among what parseMarkdown found.
+func checkEntities(entities []rawEntity) error {
 	for _, ent := range entities {
 		switch ent.kind {
+		case EntityTypeTextURL:
+			if _, _, ok := cutLogin(ent.extra); ok {
+				return errors.Errorf("the link target %.100q is not usable: "+loginAdvice, ent.extra)
+			}
 		case kindCustomEmojiBadID:
 			return errors.Wrapf(ErrCustomEmojiID, "tg://emoji?id=%s", ent.extra)
 		case kindCustomEmojiBadAlt:

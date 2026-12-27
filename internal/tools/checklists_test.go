@@ -226,6 +226,11 @@ func TestChecklistTexts_AreChecked(t *testing.T) {
 			t.Errorf("%s: bad custom emoji: err = %v", name, err)
 		}
 
+		err = run(telegram.ParseModeCommonMark, "[x](a@example.com)", nil)
+		if err == nil || !strings.Contains(err.Error(), "write an e-mail address as text") {
+			t.Errorf("%s: link to an e-mail address: err = %v", name, err)
+		}
+
 		err = run("", "a", nil)
 		if !errors.Is(err, ErrParseModeRequired) {
 			t.Errorf("%s: no parseMode: err = %v", name, err)

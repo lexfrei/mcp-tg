@@ -343,6 +343,52 @@ func TestCustomEmojiInsideALinkWithParenthesesIsRefused(t *testing.T) {
 	}
 }
 
+// Telegram drops a link to an e-mail address without an error and sends its text alone.
+func TestValidateMarkdown_RefusesALinkThatWouldBeALogin(t *testing.T) {
+	for text, target := range map[string]string{
+		"[x](a@example.com)":                         "a@example.com",
+		"see [x](mailto:a@example.com?subject=b).":   "mailto:a@example.com?subject=b",
+		"[x]( <a@example.com> \"title\")":            "a@example.com",
+		"**[x](a@example.com)**":                     "a@example.com",
+		"> [*x*](a@example.com)":                     "a@example.com",
+		"![x](a@example.com)":                        "a@example.com",
+		"[y](https://example.com) [x](a@b.example/)": "a@b.example/",
+		"||x|| [x](a@example.com)":                   "a@example.com",
+		"[x](mailto:a@example.com,b@example.com)":    "mailto:a@example.com,b@example.com",
+		"[x](mailto:a@localhost)":                    "mailto:a@localhost",
+		"[x](@name)":                                 "@name",
+	} {
+		want := fmt.Sprintf("the link target %q is not usable: a link of a text opens a web or a tg address, "+
+			"so write an e-mail address as text", target)
+
+		err := ValidateMarkdown(text)
+		if err == nil || !strings.HasPrefix(err.Error(), want) {
+			t.Errorf("ValidateMarkdown(%q) = %v, want %q", text, err, want)
+		}
+	}
+}
+
+func TestValidateMarkdown_AcceptsAnyOtherAt(t *testing.T) {
+	for _, text := range []string{
+		"[x](https://a@example.com/)",
+		"[x](https://example.com/@name)",
+		"[x](example.com/@name)",
+		"[x](example.com?mail=a@example.com)",
+		"[x](/path)",
+		"[a@example.com](https://example.com)",
+		"a@example.com",
+		"<mailto:a@example.com>",
+		"`[x](a@example.com)`",
+		`\[x](a@example.com)`,
+		"[](a@example.com)",
+	} {
+		err := ValidateMarkdown(text)
+		if err != nil {
+			t.Errorf("ValidateMarkdown(%q) = %v, want nil", text, err)
+		}
+	}
+}
+
 func TestValidateMarkdown_IgnoresABadEmojiSpellingInCode(t *testing.T) {
 	err := ValidateMarkdown("use ![alt] as `![x](tg://emoji?id=N)` ok")
 	if err != nil {

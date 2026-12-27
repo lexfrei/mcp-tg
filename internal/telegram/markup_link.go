@@ -122,20 +122,13 @@ func isPositive(text string, highest int64) bool {
 // parse_url of TDLib, except that TDLib makes a login of what stands before an
 // "@", so an e-mail address or a mailto: link would open a website.
 func checkedLink(link string) (string, error) {
-	authority := link
-	if end := strings.IndexAny(link, "/?#"); end >= 0 {
-		authority = link[:end]
-	}
-
-	if sign := strings.LastIndexByte(authority, '@'); sign >= 0 {
+	if login, site, ok := cutLogin(link); ok {
 		_, err := parseSiteLink(link)
 		if err != nil {
 			return "", err
 		}
 
-		return "", errors.Errorf("it would open the website %.100q with %.100q as a login: a link of a text opens a web or a tg address, "+
-			"so write an e-mail address as text, which Telegram links on its own, or put https:// in front of a web address",
-			authority[sign+1:], authority[:sign])
+		return "", errors.Errorf("it would open the website %.100q with %.100q as a login: "+loginAdvice, site, login)
 	}
 
 	for _, scheme := range []string{schemeTG, "ton", schemeTonsite} {
@@ -150,6 +143,28 @@ func checkedLink(link string) (string, error) {
 	}
 
 	return parsed.scheme + "://" + parsed.address(), nil
+}
+
+const loginAdvice = "a link of a text opens a web or a tg address, " +
+	"so write an e-mail address as text, which Telegram links on its own, or put https:// in front of a web address"
+
+// cutLogin cuts a link around the last "@" before its first "/", "?" or "#",
+// and reports whether there is one. The "://" of a web address holds a "/", so
+// a login written on purpose is not found.
+//
+//nolint:gocritic // unnamedResult conflicts with nonamedreturns linter.
+func cutLogin(link string) (string, string, bool) {
+	authority := link
+	if end := strings.IndexAny(link, "/?#"); end >= 0 {
+		authority = link[:end]
+	}
+
+	sign := strings.LastIndexByte(authority, '@')
+	if sign < 0 {
+		return "", "", false
+	}
+
+	return authority[:sign], authority[sign+1:], true
 }
 
 func checkedAppLink(scheme, rest string) (string, error) {

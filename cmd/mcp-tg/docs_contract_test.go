@@ -2406,17 +2406,14 @@ func TestDocsBotAPIModes_AddressesAndEscapesHold(t *testing.T) {
 // tg_formatting_help that state it.
 func guideLimitations() map[string]string {
 	return map[string]string{
-		"Nested blockquotes":                       "A quote inside a quote keeps its mark",
-		"Nested emphasis":                          "Where marks of the same character meet, a style can be lost",
-		"Hard line breaks via two trailing spaces": "two spaces at the end of a line add none",
-		"Asterisk lists and identifiers in a message with two or more `||`": "* list markers, __ inside words",
-		"Code between double backticks in a message with two or more `||`":  "code between double backticks breaks",
-		"Where a link target ends in a message with two or more `||`":       "A ) can end an address even in angle brackets",
-		"Inline code and autolinks inside a link text":                      "A link text takes styles but no code",
-		"Blanks to fill in":                        "A blank to fill in can be read as marks",
-		"A loose `||` before a spoiler":            "A loose || can pair with the next one",
-		"An unpaired `*` before another list item": "An unpaired * can pair with a later one",
-		"Underscores next to a letter or digit":    "_ and __ inside a word are no marks",
+		"Nested blockquotes":                           "A quote inside a quote keeps its mark",
+		"Nested emphasis":                              "Where marks of the same character meet, a style can be lost",
+		"Hard line breaks via two trailing spaces":     "two spaces at the end of a line add none",
+		"Inline code and autolinks inside a link text": "A link text takes styles but no code",
+		"Blanks to fill in":                            "A blank to fill in can be read as marks",
+		"A loose `||` beside a spoiler":                "A loose || can pair with the wrong one",
+		"An unpaired `*` before another list item":     "An unpaired * can pair with a later one",
+		"Underscores next to a letter or digit":        "_ and __ inside a word are no marks",
 	}
 }
 

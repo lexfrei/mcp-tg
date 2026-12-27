@@ -44,43 +44,20 @@ func getInlineMarkers() []inlineMarker {
 }
 
 // extractInlineEntities parses inline Markdown markers from text.
-//
-// List markers, underscores inside words and blanks to fill in are sure to
-// stay as written only in a text that cannot hold a spoiler. In any other,
-// the marker they used to pair with could pair with one inside the spoiler
-// and leave its text readable.
 func extractInlineEntities(
 	text string, existing []rawEntity,
 ) (string, []rawEntity) {
-	entities := append([]rawEntity{}, existing...)
-
-	if mayHoldSpoiler(text) {
-		plain, ents := parseInline(text, newReading(false))
-
-		return plain, append(entities, ents...)
-	}
-
-	plain, ents := parseInline(holdBullets(text), newReading(true))
+	text = holdBullets(text)
+	plain, ents := parseInline(text, newReading(text, false))
 
 	for idx := range ents {
 		ents[idx].extra = releaseBullets(ents[idx].extra)
 	}
 
-	return releaseBullets(plain), append(entities, ents...)
-}
-
-// mayHoldSpoiler reports whether text has the two markers a spoiler takes.
-// It runs after the code blocks are out, so theirs do not count; those in a
-// code span do, because what ends as one depends on the other markers.
-func mayHoldSpoiler(text string) bool {
-	return strings.Count(text, markerSpoiler) > 1
+	return releaseBullets(plain), append(append([]rawEntity{}, existing...), ents...)
 }
 
 // parseInline processes text character by character for inline markers.
-// read.noSpoiler leaves the underscores inside words of any script and those of
-// a blank to fill in alone, looks for closing markers with findPairClose,
-// reads code spans with codeSpanAt, and lets endsTarget and escapedInURL
-// decide where a link target ends.
 func parseInline(text string, read *reading) (string, []rawEntity) {
 	var result strings.Builder
 
@@ -129,7 +106,7 @@ func trySpan(
 		return true, pos + len(`\x`)
 	}
 
-	if handled, newPos := tryAutolink(text, pos, result, entities); handled {
+	if handled, newPos := tryAutolink(text, pos, read, result, entities); handled {
 		return true, newPos
 	}
 
@@ -151,10 +128,10 @@ const kindAutolink = "autolink"
 //
 //nolint:gocritic // unnamedResult conflicts with nonamedreturns linter.
 func tryAutolink(
-	text string, pos int,
+	text string, pos int, read *reading,
 	result *strings.Builder, entities *[]rawEntity,
 ) (bool, int) {
-	inner := autolinkAt(text, pos)
+	inner := read.autolink(text, pos)
 	if inner == "" {
 		return false, pos
 	}
@@ -224,12 +201,18 @@ type bracketLink struct {
 // link text when that is what is read: the functions get tails of the text
 // parseInline was given, and tail is what stands behind that text.
 type reading struct {
-	noSpoiler bool
-	linkText  bool
-	tail      int
-	codeEnds  map[int]int
-	targets   map[int]foundTarget
-	links     map[int]foundLink
+	linkText bool
+	tail     int
+	codeEnds map[int]int
+	targets  map[int]foundTarget
+	links    map[int]foundLink
+
+	// spoilers has the length of each spoiler, markers included.
+	spoilers map[int]int
+
+	// literal has the positions of the code spans, links and autolinks that
+	// are none, because a spoiler ends in them.
+	literal map[int]bool
 
 	// The runs of the marker tried last and of the one that would close it.
 	// Every marker of a run asks for the bounds of the whole run.
@@ -246,51 +229,42 @@ type foundLink struct {
 	ok   bool
 }
 
-func newReading(noSpoiler bool) *reading {
-	return &reading{
-		noSpoiler: noSpoiler,
-		codeEnds:  map[int]int{},
-		targets:   map[int]foundTarget{},
-		links:     map[int]foundLink{},
+// newReading returns the reading for text, with its spoilers found.
+func newReading(text string, linkText bool) *reading {
+	read := &reading{
+		linkText: linkText,
+		codeEnds: map[int]int{},
+		targets:  map[int]foundTarget{},
+		links:    map[int]foundLink{},
+		spoilers: map[int]int{},
+		literal:  map[int]bool{},
 	}
+	read.findSpoilers(text)
+
+	return read
 }
 
 // parseLinkText is parseInline for the text of a link. Its first line does not
-// begin a line of the message, so only the later ones can be list items.
+// begin a line of the message, so only the later ones can be list items. Only
+// markers are markup there: the Bot API's nesting rules let a link contain no
+// code, custom emoji or other link.
 func parseLinkText(text string) (string, []rawEntity) {
 	first, rest, found := strings.Cut(text, "\n")
 	if found {
 		text = first + "\n" + holdBullets(rest)
 	}
 
-	plain, entities := parseInline(text, newLinkTextReading())
+	plain, entities := parseInline(text, newReading(text, true))
 
 	return releaseBullets(plain), entities
-}
-
-// newLinkTextReading returns the reading for the text of a link. That text
-// has its end already, so nothing in it can pair with a marker of a spoiler
-// outside, and it is read as in a message without one. Only markers are
-// markup there: the Bot API's nesting rules let a link contain no code, custom
-// emoji or other link.
-func newLinkTextReading() *reading {
-	read := newReading(true)
-	read.linkText = true
-
-	return read
 }
 
 // inside returns the reading for the text between two markers, which has rest
 // more bytes behind it. It shares what was found, because findPairClose steps
 // over code spans and links. The exception is a link with a code block in its
 // target, which skipLink leaves alone: the inner text may end inside it, so
-// whatever goes past that end is read afresh. findClose may end anywhere, and
-// then nothing is shared.
+// whatever goes past that end is read afresh.
 func (read *reading) inside(rest int) *reading {
-	if !read.noSpoiler {
-		return newReading(false)
-	}
-
 	inner := *read
 	inner.tail += rest
 	inner.opening, inner.closing = markerRun{}, markerRun{}
@@ -309,7 +283,20 @@ func (read *reading) codeEnd(text string, pos int) int {
 		read.codeEnds[key] = length
 	}
 
+	if read.literal[key] {
+		return pos + runLength(text[pos:])
+	}
+
 	return pos + length
+}
+
+// autolink is autolinkAt for one that no spoiler ends in.
+func (read *reading) autolink(text string, pos int) string {
+	if read.literal[read.tail+len(text)-pos] {
+		return ""
+	}
+
+	return autolinkAt(text, pos)
 }
 
 // linkTarget returns the target in the "(target)" at pos and the position
@@ -325,7 +312,7 @@ func (read *reading) linkTarget(text string, pos int) (string, int) {
 
 	found, known := read.targets[key]
 	if !known || pos+found.length > len(text) {
-		found.target, found.length = linkTarget(text[pos:], read.noSpoiler)
+		found.target, found.length = linkTarget(text[pos:])
 		read.targets[key] = found
 	}
 
@@ -349,7 +336,7 @@ func (read *reading) bracketLink(text string, open int) (bracketLink, bool) {
 	link := found.link
 	link.end += open
 
-	return link, found.ok
+	return link, found.ok && !read.literal[key]
 }
 
 // parseBracketLink reads the `[text](target)` that text begins with. The
@@ -419,10 +406,10 @@ func isCustomEmojiTarget(image bool, target string) bool {
 // target and the length of it all, or -1.
 //
 //nolint:gocritic // unnamedResult conflicts with nonamedreturns linter.
-func linkTarget(text string, noSpoiler bool) (string, int) {
+func linkTarget(text string) (string, int) {
 	rest := text[len("("):]
 
-	length := closingParen(rest, noSpoiler)
+	length := closingParen(rest)
 	if length == -1 {
 		return "", -1
 	}
@@ -527,16 +514,16 @@ func angleEnd(text string) int {
 // Where they do not, CommonMark sees no link; here the first ")" ends the
 // target, because `[a](https://example.com/x_(y)` has one obvious reading.
 // Escaped ones count too: skipping them would let `[a](C:\dir\), (b)`
-// run on into the prose. With noSpoiler, titledParen and escapedInURL may
-// decide otherwise, and a line break is allowed nowhere.
-func closingParen(text string, noSpoiler bool) int {
+// run on into the prose. titledParen and escapedInURL may decide otherwise,
+// and a line break is allowed nowhere.
+func closingParen(text string) int {
 	first, depth := -1, 0
 	inURL := false
 
 	for idx := range len(text) {
-		inURL = inURL || startsEscapes(text[idx:], noSpoiler)
+		inURL = inURL || strings.HasPrefix(text[idx:], "://")
 
-		if end, ends := endsTarget(text, idx, first, noSpoiler); ends {
+		if end, ends := endsTarget(text, idx, first); ends {
 			return end
 		}
 
@@ -560,16 +547,14 @@ func closingParen(text string, noSpoiler bool) int {
 // endsTarget reports whether the search for the closing parenthesis is over
 // at idx, and returns its position, or -1 when there is no target. first is
 // the possible end found so far, or -1.
-func endsTarget(text string, idx, first int, noSpoiler bool) (int, bool) {
-	if noSpoiler {
-		if end := titledParen(text, idx); end != -1 {
-			return end, true
-		}
+func endsTarget(text string, idx, first int) (int, bool) {
+	if end := titledParen(text, idx); end != -1 {
+		return end, true
+	}
 
-		// ValidateMarkdown has to see a custom emoji to refuse its id.
-		if text[idx] == '\n' && !strings.HasPrefix(text, customEmojiURL) {
-			return first, true
-		}
+	// ValidateMarkdown has to see a custom emoji to refuse its id.
+	if text[idx] == '\n' && !strings.HasPrefix(text, customEmojiURL) {
+		return first, true
 	}
 
 	return first, first != -1 && leavesTarget(text[idx:])
@@ -577,7 +562,8 @@ func endsTarget(text string, idx, first int, noSpoiler bool) (int, bool) {
 
 // titledParen returns the position of the parenthesis that closes the
 // target text begins with, when idx is where its angle brackets open or its
-// title begins, or -1. Either may hold any parenthesis.
+// title begins, or -1. Either may hold any parenthesis, but not two markers of
+// a spoiler: its text would end up in the target, where any reader finds it.
 func titledParen(text string, idx int) int {
 	end := titleEnd(text, idx)
 
@@ -594,22 +580,16 @@ func titledParen(text string, idx int) int {
 	}
 
 	closing := len(text) - len(strings.TrimLeft(text[end:], targetBlank))
-	if !strings.HasPrefix(text[closing:], ")") {
+	if !strings.HasPrefix(text[closing:], ")") || strings.Count(text[:closing], markerSpoiler) > 1 {
 		return -1
 	}
 
 	return closing
 }
 
-// startsEscapes reports whether rest begins with what makes the target a URL,
-// so that a parenthesis behind it may be escaped. In any other target the
-// backslash may be the end of a path, as in `[a](C:\dir\)`.
-func startsEscapes(rest string, noSpoiler bool) bool {
-	return noSpoiler && strings.HasPrefix(rest, "://")
-}
-
 // escapedInURL reports whether the ")" at idx is escaped in a target that
-// inURL says is a URL by then.
+// inURL says is a URL by then. In any other target the backslash may be the
+// end of a path, as in `[a](C:\dir\)`.
 func escapedInURL(text string, idx int, inURL bool) bool {
 	if !inURL {
 		return false
@@ -643,15 +623,9 @@ func skipVerbatim(text string, pos int, read *reading) int {
 	case '\\':
 		return min(pos+len(`\x`), len(text))
 	case markerCode[0]:
-		if read.noSpoiler {
-			return read.codeEnd(text, pos)
-		}
-
-		if length := findClose(text[pos+1:], markerCode); length >= 0 {
-			return pos + 1 + length + 1
-		}
+		return read.codeEnd(text, pos)
 	case '<':
-		if url := autolinkAt(text, pos); url != "" {
+		if url := read.autolink(text, pos); url != "" {
 			return pos + len("<") + len(url) + len(">")
 		}
 	}
@@ -702,8 +676,10 @@ func trimCodeSpan(inner string, run int) string {
 
 // writeCodeSpan writes the code span at pos, or the backticks that open
 // none, and returns the position after it.
-func writeCodeSpan(text string, pos int, result *strings.Builder, entities *[]rawEntity) int {
-	inner, end := codeSpanAt(text, pos)
+func writeCodeSpan(text string, pos int, read *reading, result *strings.Builder, entities *[]rawEntity) int {
+	end := read.codeEnd(text, pos)
+
+	inner, _ := codeSpanAt(text[:end], pos)
 	if inner == "" {
 		result.WriteString(text[pos:end])
 
@@ -758,13 +734,9 @@ func tryLink(
 
 		// skipLink steps over the link, so nothing in it may be parsed: each
 		// marker there would search the rest of the text for its other half.
-		if read.noSpoiler {
-			result.WriteString(text[pos:link.end])
+		result.WriteString(text[pos:link.end])
 
-			return true, link.end
-		}
-
-		return false, pos
+		return true, link.end
 	}
 
 	if link.text == "" {
@@ -926,20 +898,10 @@ func inWord(char rune) bool {
 	return unicode.In(char, unicode.L, unicode.N, unicode.Mn, unicode.Mc) && !unicode.Is(unicode.Variation_Selector, char)
 }
 
-// isAlphanumeric reports whether the byte is an ASCII letter or digit.
-func isAlphanumeric(b byte) bool {
-	return b < utf8.RuneSelf && inWord(rune(b))
-}
-
 // opensInWord reports whether the marker at pos is an underscore that
 // opens nothing because it follows a word (CommonMark §6.2; asterisks work
-// anywhere). With noSpoiler the whole run of underscores counts, in any
-// script; without it, a single underscore after an ASCII letter or digit.
-func opensInWord(text string, pos int, marker inlineMarker, noSpoiler bool) bool {
-	if !noSpoiler {
-		return marker.open == markerItalicUnderline && pos > 0 && isAlphanumeric(text[pos-1])
-	}
-
+// anywhere). The whole run of underscores counts.
+func opensInWord(text string, pos int, marker inlineMarker) bool {
 	char, _ := utf8.DecodeLastRuneInString(strings.TrimRight(text[:pos], markerItalicUnderline))
 
 	return marker.open[0] == markerItalicUnderline[0] && inWord(char)
@@ -947,14 +909,22 @@ func opensInWord(text string, pos int, marker inlineMarker, noSpoiler bool) bool
 
 // closesInWord is opensInWord for the marker that ends at end and closes
 // nothing because a word follows.
-func closesInWord(text string, end int, marker inlineMarker, noSpoiler bool) bool {
-	if !noSpoiler {
-		return marker.open == markerItalicUnderline && end < len(text) && isAlphanumeric(text[end])
-	}
-
+func closesInWord(text string, end int, marker inlineMarker) bool {
 	char, _ := utf8.DecodeRuneInString(strings.TrimLeft(text[end:], markerItalicUnderline))
 
 	return marker.open[0] == markerItalicUnderline[0] && inWord(char)
+}
+
+// closesPairInWord is closesInWord for a pair with length bytes between its
+// markers. The two halves of "__" enclose nothing, so there is no word to keep.
+// Before an ASCII letter or digit the first half is still refused: that lets
+// the second one open the italic of "__a_".
+func closesPairInWord(text string, end, length int, marker inlineMarker) bool {
+	if length > 0 {
+		return closesInWord(text, end, marker)
+	}
+
+	return marker.open == markerItalicUnderline && end < len(text) && text[end] < utf8.RuneSelf && inWord(rune(text[end]))
 }
 
 // blank is the shortest run of underscores read as a blank to fill in and
@@ -974,16 +944,22 @@ func tryMarker(
 	text string, pos int, read *reading,
 	result *strings.Builder, entities *[]rawEntity,
 ) (bool, int) {
-	if read.noSpoiler && text[pos] == markerCode[0] {
-		return true, writeCodeSpan(text, pos, result, entities)
+	if text[pos] == markerCode[0] {
+		return true, writeCodeSpan(text, pos, read, result, entities)
+	}
+
+	if end := read.spoilerEnd(text, pos); end > pos {
+		writeSpoiler(text, pos, end, read, result, entities)
+
+		return true, end
 	}
 
 	for _, marker := range getInlineMarkers() {
-		if !strings.HasPrefix(text[pos:], marker.open) {
+		if marker.kind == EntityTypeSpoiler || !strings.HasPrefix(text[pos:], marker.open) {
 			continue
 		}
 
-		if (read.noSpoiler && inBlank(text, pos)) || opensInWord(text, pos, marker, read.noSpoiler) {
+		if inBlank(text, pos) || opensInWord(text, pos, marker) {
 			continue
 		}
 
@@ -1003,21 +979,14 @@ func matchMarker(
 ) int {
 	after := text[pos+len(marker.open):]
 
-	closeIdx := findClose(after, marker.close)
-	if read.noSpoiler {
-		closeIdx = findPairClose(after, marker.close, read)
-	}
-
+	closeIdx := findPairClose(after, marker.close, read)
 	if closeIdx == -1 {
 		return pos
 	}
 
 	endPos := pos + len(marker.open) + closeIdx + len(marker.close)
 
-	// The two halves of "__" enclose nothing, so there is no word to keep.
-	// Before an ASCII letter or digit the first half is still refused: that lets
-	// the second one open the italic of "__a_".
-	if closesInWord(text, endPos, marker, read.noSpoiler && closeIdx > 0) || !read.pairs(text, pos, endPos, marker) {
+	if closesPairInWord(text, endPos, closeIdx, marker) || !read.pairs(text, pos, endPos, marker) {
 		return pos
 	}
 
@@ -1032,7 +1001,7 @@ func matchMarker(
 	inner := after[:closeIdx]
 	start := utf16Len(result.String())
 
-	writeMarkerContent(inner, marker, start, read.inside(len(after)-closeIdx), result, entities)
+	writeMarkerContent(inner, start, read.inside(len(after)-closeIdx), result, entities)
 
 	length := utf16Len(result.String()) - start
 	*entities = append(*entities, rawEntity{
@@ -1059,17 +1028,11 @@ func isDoubledCharMarker(marker inlineMarker) bool {
 	return len(marker.open) == 2 && marker.open[0] == marker.open[1]
 }
 
-// writeMarkerContent writes inner content, parsing nested markers if needed.
+// writeMarkerContent writes what stands between two markers.
 func writeMarkerContent(
-	inner string, marker inlineMarker, start int, read *reading,
+	inner string, start int, read *reading,
 	result *strings.Builder, entities *[]rawEntity,
 ) {
-	if marker.kind == EntityTypeCode {
-		result.WriteString(inner)
-
-		return
-	}
-
 	innerPlain, innerEnts := parseInline(inner, read)
 
 	shiftEntities(innerEnts, start)
@@ -1099,14 +1062,14 @@ func findClose(text, marker string) int {
 }
 
 // findPairClose is findClose for a marker other than a backtick. It steps
-// over code spans, links and, for a single marker, over doubled pairs, so
-// that a closing marker is not taken from inside one of them.
+// over code spans, links, spoilers and, for a single marker, over doubled
+// pairs, so that a closing marker is not taken from inside one of them.
 func findPairClose(text, marker string, read *reading) int {
 	pos := 0
 	for pos < len(text) {
 		next := skipVerbatim(text, pos, read)
 		if next == pos {
-			next = skipLink(text, pos, read)
+			next = max(skipLink(text, pos, read), read.spoilerEnd(text, pos))
 		}
 
 		if next == pos && len(marker) == 1 {

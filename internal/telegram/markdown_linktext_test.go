@@ -97,17 +97,6 @@ func TestParseMarkdown_CharactersThatStayInALinkText(t *testing.T) {
 	checkMarkerCases(t, cases)
 }
 
-// Beside a spoiler the brackets of the link are found with inline code ending
-// at the next backtick, and its text is then read by the other rule.
-func TestParseMarkdown_ALinkTextYieldsNoOtherLink(t *testing.T) {
-	checkMarkerCases(t, []markerCase{
-		{
-			"link behind uneven backticks", "||x|| [a `[*b*](c)`` *d*](https://example.com)", "x a `[b](c)`` d",
-			[]string{"spoiler[x]", "url[a `[b](c)`` d]https://example.com", "italic[b]", "italic[d]"},
-		},
-	})
-}
-
 func TestParseMarkdown_AMarkerBeforeAQuoteSignInALinkTextKeepsIt(t *testing.T) {
 	checkMarkerCases(t, []markerCase{
 		{"first line", "[**> a**](https://example.com)", "> a", []string{"bold[> a]", "url[> a]https://example.com"}},
@@ -118,21 +107,19 @@ func TestParseMarkdown_AMarkerBeforeAQuoteSignInALinkTextKeepsIt(t *testing.T) {
 	})
 }
 
-// Stepping over the link instead could pair the marker with one inside a
-// spoiler and send the hidden text readable.
-func TestParseMarkdown_AMarkerBeforeALinkCanCloseInItsText(t *testing.T) {
+func TestParseMarkdown_AMarkerBeforeALinkDoesNotCloseInItsText(t *testing.T) {
 	const url = "]https://example.com"
 
 	checkMarkerCases(t, []markerCase{
 		{
 			"beside a spoiler", "*see [**docs**](https://example.com)* and ||x||",
-			"see [docs](https://example.com) and x",
-			[]string{"italic[see []", "italic[docs]", "italic[](https://example.com)]", "spoiler[x]"},
+			"see docs and x",
+			[]string{"italic[see docs]", "bold[docs]", "url[docs" + url, "spoiler[x]"},
 		},
 		{
 			"behind a list marker, beside a spoiler", "* a [*b*](https://example.com)\n* ||x||",
-			" a [b](https://example.com)\n x",
-			[]string{"italic[ a []", "italic[](https://example.com)\n]", "spoiler[x]"},
+			"* a b\n* x",
+			[]string{"italic[b]", "url[b" + url, "spoiler[x]"},
 		},
 		{
 			"no markup in the link text", "*see [docs](https://example.com)* and ||x||", "see docs and x",

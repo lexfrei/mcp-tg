@@ -132,11 +132,12 @@ commonmark: In code a backslash is an ordinary character, but one before the clo
   ``C:\`` => C:\ [code "C:\"]
 commonmark: Do not escape in an address: the backslash can stay in it
   [a](https://example.com/a\_b) => a [text_url "a" https://example.com/a\_b]
-commonmark: Write %28 and %29 for parentheses that do not balance, or put the address in angle brackets
+commonmark: Write %28 and %29 for parentheses that do not balance, or put it in angle brackets if it has no ||
   [a](https://example.com/x_(y)) => a [text_url "a" https://example.com/x_(y)]
   [a](https://example.com/x)y) => ay) [text_url "a" https://example.com/x]
   [a](https://example.com/x%29y) => a [text_url "a" https://example.com/x%29y]
   [a](<https://example.com/x)y>) => a [text_url "a" https://example.com/x)y]
+  [a](<b) ||h||>) => a h>) [text_url "a" <b, spoiler "h"]
 commonmark: A quoted title is dropped
   [a](https://example.com "title") => a [text_url "a" https://example.com]
 commonmark: An address with an @ before its first / ? or #
@@ -212,50 +213,53 @@ commonmark: A line break is a line break: two spaces at the end of a line add no
   a  ⏎b => a  ⏎b [none]
 commonmark: Keep code out of a spoiler: Telegram shows it to everyone
   ? what Telegram's servers do; seen on a live account, see CLAUDE.md
-commonmark: Two || outside code blocks, those in inline code included, change how the whole text is read
-  ```⏎||a||⏎```⏎a__b__c => ||a||⏎a__b__c [pre "||a||"]
-  `||` a__b__c => || a__b__c [code "||"]
-  `||` `||` a__b__c => || || abc [code "||", code "||", underline "b"]
-commonmark: * list markers, __ inside words, _ inside words next to a letter other than a-z and blanks can become marks
-  * a⏎* b⏎||h|| =>  a⏎ b⏎h [italic " a⏎", spoiler "h"]
-  a__b__c ||h|| => abc h [underline "b", spoiler "h"]
-  имя_файла_тест ||h|| => имяфайлатест h [italic "файла", spoiler "h"]
-  _a_б ||h|| => aб h [italic "a", spoiler "h"]
-  file_name_test ||h|| => file_name_test h [spoiler "h"]
-  File_NAME_test ||h|| => File_NAME_test h [spoiler "h"]
-  name: _____ date: _____ ||h|| => name: ____ date: ____ h [italic " date: ", spoiler "h"]
-commonmark: Write lists with -, identifiers in code, and escape blanks
-  - a⏎- `b__c__d` `имя_файла_тест` \_\_\_\_ ||h|| => - a⏎- b__c__d имя_файла_тест ____ h [code "b__c__d", code "имя_файла_тест", spoiler "h"]
-commonmark: Bold inside *italic* breaks: write _a **b**_
-  *a **b*** ||h|| => a b** h [italic "a ", italic "b", spoiler "h"]
-  *a **b** c* ||h|| => a b c h [italic "a ", italic "b", italic " c", spoiler "h"]
-  _a **b**_ ||h|| => a b h [italic "a b", bold "b", spoiler "h"]
-commonmark: Underline inside _italic_ too: write *a __b__*
-  _a __b___ ||h|| => a b__ h [italic "a ", italic "b", spoiler "h"]
-  _a __b__ c_ ||h|| => a b c h [italic "a ", italic "b", italic " c", spoiler "h"]
-  *a __b__* ||h|| => a b h [italic "a b", underline "b", spoiler "h"]
-commonmark: An open mark can close inside inline code, and code between double backticks breaks
-  *a `b*c` ||h|| => a `bc` h [italic "a `b", spoiler "h"]
-  __a `b__c` ||h|| => a `bc` h [underline "a `b", spoiler "h"]
-  ``a ` b`` ||h|| => ``a  b` h [code " b", spoiler "h"]
-commonmark: A ) can end an address even in angle brackets, in a title or behind a backslash: write %29
-  [a](<https://example.com/x)y>) ||h|| => ay>) h [text_url "a" <https://example.com/x, spoiler "h"]
-  [a](https://example.com "x)y") ||h|| => ay") h [text_url "a" https://example.com "x, spoiler "h"]
-  [a](https://example.com/x\)y) ||h|| => ay) h [text_url "a" https://example.com/x\, spoiler "h"]
-  [a](https://example.com/x%29y) ||h|| => a h [text_url "a" https://example.com/x%29y, spoiler "h"]
-commonmark: A mark opened before a link can close inside it, and the link is lost
-  *b [**a**](https://example.com)* ||h|| => b [a](https://example.com) h [italic "b [", italic "a", italic "](https://example.com)", spoiler "h"]
-  *b [a](https://example.com/a*c) ||h|| => b [a](https://example.com/ac) h [italic "b [a](https://example.com/a", spoiler "h"]
-commonmark: A loose || can pair with the next one, an open mark with one inside the spoiler, and the hidden text is sent readable
-  a || b ||c|| => a  b c|| [spoiler " b "]
-  2 * 3 ||5 * 7|| => 2  3 ||5  7|| [italic " 3 ||5 "]
-  файл_а ||секрет_б|| => файла ||секретб|| [italic "а ||секрет"]
-  *a ||b *c* d|| e* => a ||b c d|| e [italic "a ||b ", italic " d|| e"]
-  a ~~ b ||x ~~ y|| => a  b ||x  y|| [strike " b ||x "]
-  a ` b ||c `d` e|| => a  b ||c d` e|| [code " b ||c "]
-commonmark: Escape them, || as \|\|
+commonmark: Spoilers are paired first
+  * a⏎* b⏎||h|| => * a⏎* b⏎h [spoiler "h"]
+  a__b__c имя_файла_тест ||h|| => a__b__c имя_файла_тест h [spoiler "h"]
+  name: _____ date: _____ ||h|| => name: _____ date: _____ h [spoiler "h"]
+  *a `b*c`* ||h|| => a b*c h [italic "a b*c", code "b*c", spoiler "h"]
+  *b [**a**](https://example.com)* ||h|| => b a h [italic "b a", bold "a", text_url "a" https://example.com, spoiler "h"]
+commonmark: A * _ ~ mark that opens on one side of a spoiler's edge and closes on the other stays as written
+  файл_а ||секрет_б|| => файл_а секрет_б [spoiler "секрет_б"]
+  _a ||b_ c|| => _a b_ c [spoiler "b_ c"]
+  **a ||b** c|| => **a b** c [spoiler "b** c"]
+  __a ||b__ c|| => __a b__ c [spoiler "b__ c"]
+  a ~~ b ||x ~~ y|| => a ~~ b x ~~ y [spoiler "x ~~ y"]
+  ||a *b|| c* => a *b c* [spoiler "a *b"]
+commonmark: while one around the whole spoiler or all inside it works
+  *a ||b|| c* ||a *b* c|| => a b c a b c [italic "a b c", spoiler "b", spoiler "a b c", italic "b"]
+  *a ||b *c* d|| e* => a b c d e [italic "a b c d e", spoiler "b c d", italic "c"]
+  [a ||b|| c](https://example.com) => a b c [text_url "a b c" https://example.com, spoiler "b"]
+commonmark: Inline code around a whole spoiler shows it as code
+  `a ||b|| c` => a ||b|| c [code "a ||b|| c"]
+commonmark: Inline code or a link that opens before a spoiler and closes inside it opens it up
+  a `` b ||c `` d|| => a b ||c d|| [code "b ||c"]
+  [a ||b](https://example.com) c|| => a ||b c|| [text_url "a ||b" https://example.com]
+  [a](https://example.com/||b) c|| => a c|| [text_url "a" https://example.com/||b]
+  <https://example.com/||b> c|| => https://example.com/||b c|| [text_url "https://example.com/||b" https://example.com/||b]
+  ||it`s b|| it`s => it`s b it`s [spoiler "it`s b"]
+commonmark: and so does a code block that begins or ends inside one
+  ||a ```b|| c``` => ||a b|| c [pre "b|| c"]
+  ```a ||b``` c|| => a ||b c|| [pre "a ||b"]
+commonmark: Two loose || pair as a spoiler too, and other marks beside them are read anew
+  **a || b** and **c || d** => a  b and c  d [bold "a  b and c  d", spoiler " b and c ", bold " and "]
+  *a || b* or c || d => *a  b* or c  d [spoiler " b* or c "]
+commonmark: Escape every || that hides nothing as \|\|
+  **a \|\| b** and **c \|\| d** => a || b and c || d [bold "a || b", bold "c || d"]
+  **a `||` b** and **c `||` d** => a || b and c || d [bold "a || b", code "||", bold "c || d", code "||"]
   a \|\| b ||c|| => a || b c [spoiler "c"]
-  2 \* 3 ||5 * 7|| => 2 * 3 5 * 7 [spoiler "5 * 7"]
+  `a || b` ||c|| => a || b c [code "a || b", spoiler "c"]
+commonmark: Backticks alone do only if no other || stands before them: never in a spoiler
+  run `a || b` || exit => run a || b || exit [code "a || b"]
+  ||use `x||y` b||c => use `xy` b||c [spoiler "use `x"]
+  ||use x\|\|y b||c => use x||y bc [spoiler "use x||y b"]
+  a || use `b || c` => a  use `b  c` [spoiler " use `b "]
+  a \|\| use `b || c` => a || use b || c [code "b || c"]
+commonmark: A loose || can pair with the wrong one, and text meant to be hidden is sent readable
+  a || b || SECRET || c => a  b  SECRET || c [spoiler " b "]
+  a || b ||c|| d || e => a  b c d  e [spoiler " b ", spoiler " d "]
+  a || b ||c|| => a || b c [spoiler "c"]
+  **a || b** || c || d => a || b  c  d [bold "a || b", spoiler " c "]
 commonmark, markdownv2, html: Call this tool without mode for the length limit, what a checklist takes, and what entitiesParsed tells
   @ TestFormattingHelp_StatesTheSourceCap
   @ TestFormattingHelp_ChecklistKindsHold

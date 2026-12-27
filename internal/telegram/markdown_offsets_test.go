@@ -623,6 +623,9 @@ func TestValidateMarkdown_HostileSourcesAtTheCap(t *testing.T) {
 		"emoji behind a cut target":           "[](" + half + strings.Repeat("🙂", len(half)) + "\n)",
 		"emoji behind many cut targets":       strings.Repeat("[](", 2700) + strings.Repeat("🙂", 8200) + "\n)",
 		"quotes and targets between brackets": "* *" + half[:len(half)-10] + `<** "](<<** "](<` + strings.Repeat("<", len(half)) + "\n)",
+		"spoiler behind a cut target":         "[](" + half + strings.Repeat("<", len(half)-len("||x||")) + "\n)||x||",
+		"spoiler around open targets":         "||" + repeated("\n)||", "[", "](")[len(`[[`):],
+		"spoiler markers in inline code":      repeated("", "`||`"),
 		"unpaired markers and open targets":   unpaired + repeated("\n)", "[", "](")[len(unpaired)*2:],
 	} {
 		passed := t.Run(name, func(t *testing.T) {

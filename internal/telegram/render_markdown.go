@@ -117,10 +117,9 @@ type italicSpan struct {
 }
 
 type markdownWriter struct {
-	units     []uint16
-	quotes    []Entity
-	spans     []Entity
-	noSpoiler bool
+	units  []uint16
+	quotes []Entity
+	spans  []Entity
 
 	out       []byte
 	open      []openSpan
@@ -166,30 +165,17 @@ func renderMarkdown(text string, formatting []Entity) (string, bool) {
 // takeEntities splits the formatting into quotes, which are prefixes of lines,
 // and spans, which have to nest. It reports false for what has no syntax.
 func (writer *markdownWriter) takeEntities(formatting []Entity) bool {
-	bars := 0
-
 	for _, ent := range formatting {
 		if ent.Offset < 0 || ent.Length <= 0 || ent.Offset+ent.Length > len(writer.units) || nestingRank(ent.Type) == -1 {
 			return false
 		}
 
-		switch ent.Type {
-		case EntityTypeBlockquote:
+		if ent.Type == EntityTypeBlockquote {
 			writer.quotes = append(writer.quotes, ent)
-
-			continue
-		case EntityTypeSpoiler:
-			bars += 2
-		case EntityTypeCode:
-			bars += strings.Count(writer.textOf(ent.Offset, ent.Offset+ent.Length), markerSpoiler)
-		case EntityTypeTextURL:
-			bars += strings.Count(ent.URL, markerSpoiler)
+		} else {
+			writer.spans = append(writer.spans, ent)
 		}
-
-		writer.spans = append(writer.spans, ent)
 	}
-
-	writer.noSpoiler = bars < 2
 
 	return true
 }
@@ -287,7 +273,8 @@ func (writer *markdownWriter) closeSpans(pos int) {
 			writer.out = append(writer.out, pendingItalic)
 		case EntityTypeTextURL:
 			// openSpans has checked that the target can be written.
-			target, _ := linkTargetSource(span.URL, writer.noSpoiler)
+			target, _ := linkTargetSource(span.URL)
+
 			writer.write("]")
 			writer.verbatim[len(writer.out)] = len(writer.out) + len(target)
 			writer.write(target)
@@ -344,7 +331,7 @@ func (writer *markdownWriter) openSpan(ent *Entity) bool {
 		writer.italics = append(writer.italics, italicSpan{open: len(writer.out)})
 		writer.out = append(writer.out, pendingItalic)
 	case EntityTypeTextURL:
-		if _, ok := linkTargetSource(ent.URL, writer.noSpoiler); !ok {
+		if _, ok := linkTargetSource(ent.URL); !ok {
 			return false
 		}
 
@@ -378,7 +365,7 @@ func (writer *markdownWriter) writeWhole(ent *Entity) bool {
 	case EntityTypePre:
 		writer.writePre(ent, text)
 	case EntityTypeCode:
-		source, ok := codeSpanSource(text, writer.noSpoiler)
+		source, ok := codeSpanSource(text)
 		if !ok {
 			return false
 		}
@@ -456,12 +443,8 @@ func (writer *markdownWriter) fenceFor(ent *Entity, body string) string {
 
 // codeSpanSource writes code between backticks, or reports false when no
 // number of them can hold it. Three would be a fence.
-func codeSpanSource(code string, noSpoiler bool) (string, bool) {
+func codeSpanSource(code string) (string, bool) {
 	const double = markerCode + markerCode
-
-	if !noSpoiler {
-		return markerCode + code + markerCode, findClose(code+markerCode, markerCode) == len(code)
-	}
 
 	for _, source := range []string{
 		markerCode + code + markerCode,
@@ -478,7 +461,7 @@ func codeSpanSource(code string, noSpoiler bool) (string, bool) {
 
 // linkTargetSource writes "(url)" so that the parser reads the same URL back
 // whatever follows, or reports false when it cannot.
-func linkTargetSource(url string, noSpoiler bool) (string, bool) {
+func linkTargetSource(url string) (string, bool) {
 	const behind = "x)"
 
 	for _, source := range []string{
@@ -486,7 +469,7 @@ func linkTargetSource(url string, noSpoiler bool) (string, bool) {
 		"(<" + strings.NewReplacer("<", `\<`, ">", `\>`).Replace(url) + ">)",
 		"(" + strings.NewReplacer("(", `\(`, ")", `\)`).Replace(url) + ")",
 	} {
-		if target, length := linkTarget(source+behind, noSpoiler); target == url && length == len(source) {
+		if target, length := linkTarget(source + behind); target == url && length == len(source) {
 			return source, true
 		}
 	}
@@ -535,8 +518,8 @@ func (writer *markdownWriter) italicFits(italic italicSpan, char byte) bool {
 	}
 
 	for pos := max(0, italic.open-1); pos < min(italic.close+2, len(writer.out)); pos++ {
-		// Without a spoiler the parser steps over these.
-		if end, ok := writer.verbatim[pos]; ok && writer.noSpoiler {
+		// The parser steps over these.
+		if end, ok := writer.verbatim[pos]; ok {
 			pos = end - 1
 
 			continue

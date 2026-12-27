@@ -53,6 +53,8 @@ func TestRenderMarkdown(t *testing.T) {
 		"code":                       {`a*b`, []telegram.Entity{entity(code, 0, 3)}, "`a*b`"},
 		"code with a backtick":       {"`a", []telegram.Entity{entity(code, 0, 2)}, "`` `a ``"},
 		"code ending in a backslash": {`a\`, []telegram.Entity{entity(code, 0, 2)}, "``a\\``"},
+		"code beside a spoiler":      {"a`b c", []telegram.Entity{entity(code, 0, 3), entity(spoiler, 4, 1)}, "``a`b`` ||c||"},
+		"bars in code in a spoiler":  {"a||b", []telegram.Entity{entity(spoiler, 0, 4), entity(code, 0, 4)}, "||`a||b`||"},
 		"block":                      {"a\nb", []telegram.Entity{{Type: pre, Length: 3, Language: "go"}}, "```go\na\nb\n```"},
 		"block with a fence":         {"```", []telegram.Entity{entity(pre, 0, 3)}, "````\n```\n````"},
 		"block behind a list marker": {"-  x", []telegram.Entity{entity(pre, 2, 2)}, "\\- ```\n x\n```"},
@@ -63,6 +65,9 @@ func TestRenderMarkdown(t *testing.T) {
 		},
 		"link with a lone parenthesis": {
 			"a", []telegram.Entity{link(0, 1, "https://example.com/x)")}, "[a](<https://example.com/x)>)",
+		},
+		"link with a lone parenthesis beside a spoiler": {
+			"a c", []telegram.Entity{link(0, 1, "https://example.com/x)"), entity(spoiler, 2, 1)}, "[a](<https://example.com/x)>) ||c||",
 		},
 		"bold link": {"a", []telegram.Entity{link(0, 1, "tg://user?id=1"), entity(bold, 0, 1)}, "**[a](tg://user?id=1)**"},
 		"underscore in the target of a bold italic link": {
@@ -129,12 +134,7 @@ func TestRenderMarkdown_RefusesWhatTheDialectCannotExpress(t *testing.T) {
 		"quotes on consecutive lines": {"a\nb", []telegram.Entity{
 			entity(telegram.EntityTypeBlockquote, 0, 1), entity(telegram.EntityTypeBlockquote, 2, 1),
 		}},
-		"underline from inside a word":       {"abc", []telegram.Entity{entity(telegram.EntityTypeUnderline, 1, 2)}},
-		"backtick in code beside a spoiler":  {"a`b c", []telegram.Entity{entity(code, 0, 3), entity(telegram.EntityTypeSpoiler, 4, 1)}},
-		"backslash in code beside a spoiler": {`a\ c`, []telegram.Entity{entity(code, 0, 2), entity(telegram.EntityTypeSpoiler, 3, 1)}},
-		"parenthesis in a target beside a spoiler": {"a c", []telegram.Entity{
-			{Type: link, Length: 1, URL: "https://example.com/x)"}, entity(telegram.EntityTypeSpoiler, 2, 1),
-		}},
+		"underline from inside a word":   {"abc", []telegram.Entity{entity(telegram.EntityTypeUnderline, 1, 2)}},
 		"beyond the text":                {"a", []telegram.Entity{entity(bold, 0, 2)}},
 		"half of a surrogate pair":       {"🙂", []telegram.Entity{entity(bold, 0, 1)}},
 		"too many entities":              {strings.Repeat("a ", 201), manyBold(201)},

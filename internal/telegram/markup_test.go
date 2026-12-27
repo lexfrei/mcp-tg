@@ -169,6 +169,22 @@ func TestParseText_RefusesALoginWithoutAScheme(t *testing.T) {
 	}
 }
 
+// An address no website has opens none, so the error names what is wrong with it.
+func TestCheckedLink_NamesALoginOnlyInAWorkingAddress(t *testing.T) {
+	for link, want := range map[string]string{
+		"a@b://example.com":     "its port number is wrong",
+		"a@example.com:0":       "its port number is wrong",
+		"mailto:a@":             "it has no host",
+		"a@localhost":           "its host has no dot",
+		"a@example.com:80/path": `the website "example.com:80" with "a" as a login`,
+	} {
+		_, err := checkedLink(link)
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("checkedLink(%q): %v, want an error with %q", link, err, want)
+		}
+	}
+}
+
 func TestParseText_LinksAreCheckedLikeTheBotAPI(t *testing.T) {
 	accepted := map[string]string{
 		"example.com":                           "http://example.com/",

@@ -2459,6 +2459,25 @@ func TestDocsCustomEmoji_LinkExampleIsRefused(t *testing.T) {
 	}
 }
 
+func TestDocsLinks_LoginExamplesMatchTheValidator(t *testing.T) {
+	rule := messagesPageRule(t, "is refused before the request, as in .*, so `([^`]+)` and `([^`]+)` are refused.*"+
+		"in front: `([^`]+)` is not refused.*without a text, `([^`]+)`, is not refused either")
+
+	for _, refused := range rule[1:3] {
+		err := telegram.ValidateMarkdown(refused)
+		if err == nil {
+			t.Errorf("%s says %s is refused, ValidateMarkdown accepts it", docsMessagesPage, refused)
+		}
+	}
+
+	for _, accepted := range rule[3:] {
+		err := telegram.ValidateMarkdown(accepted)
+		if err != nil {
+			t.Errorf("%s says %s is not refused, ValidateMarkdown = %v", docsMessagesPage, accepted, err)
+		}
+	}
+}
+
 func TestDocsParseMode_NamesTheTextTools(t *testing.T) {
 	want := parseModeTools()
 	slices.Sort(want)

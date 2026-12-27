@@ -127,10 +127,15 @@ func checkedLink(link string) (string, error) {
 		authority = link[:end]
 	}
 
-	if at := strings.LastIndexByte(authority, '@'); at >= 0 {
+	if sign := strings.LastIndexByte(authority, '@'); sign >= 0 {
+		_, err := parseSiteLink(link)
+		if err != nil {
+			return "", err
+		}
+
 		return "", errors.Errorf("it would open the website %.100q with %.100q as a login: a link of a text opens a web or a tg address, "+
 			"so write an e-mail address as text, which Telegram links on its own, or put https:// in front of a web address",
-			authority[at+1:], authority[:at])
+			authority[sign+1:], authority[:sign])
 	}
 
 	for _, scheme := range []string{schemeTG, "ton", schemeTonsite} {
@@ -139,13 +144,9 @@ func checkedLink(link string) (string, error) {
 		}
 	}
 
-	parsed, err := parseWebLink(link)
+	parsed, err := parseSiteLink(link)
 	if err != nil {
 		return "", err
-	}
-
-	if !parsed.ipv6 && !strings.Contains(parsed.host, ".") {
-		return "", errors.New("its host has no dot")
 	}
 
 	return parsed.scheme + "://" + parsed.address(), nil
@@ -204,6 +205,20 @@ func (link *webLink) address() string {
 	}
 
 	return address + link.path
+}
+
+// parseSiteLink takes only a host that can be a website's.
+func parseSiteLink(link string) (*webLink, error) {
+	parsed, err := parseWebLink(link)
+	if err != nil {
+		return nil, err
+	}
+
+	if !parsed.ipv6 && !strings.Contains(parsed.host, ".") {
+		return nil, errors.New("its host has no dot")
+	}
+
+	return parsed, nil
 }
 
 func parseWebLink(link string) (*webLink, error) {

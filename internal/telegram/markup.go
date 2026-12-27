@@ -346,7 +346,7 @@ func (m *markup) add(kind, extra string, start int) {
 	}
 }
 
-// result returns the text and its entities, the outer ones first.
+// result returns the text and its entities, sorted by start, the longer ones first.
 func (m *markup) result() (string, []rawEntity) {
 	slices.SortStableFunc(m.entities, func(a, b rawEntity) int {
 		return cmp.Or(cmp.Compare(a.start, b.start), cmp.Compare(b.length, a.length))

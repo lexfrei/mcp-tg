@@ -166,8 +166,8 @@ A sticker is addressed by three numbers, not one: an id, an access hash and a fi
 ### Checklists (4)
 
 - `tg_checklists_create` — Send a checklist (Telegram Premium)
-- `tg_checklists_mark` — Mark tasks as done or not done
-- `tg_checklists_add_tasks` — Add tasks to a checklist
+- `tg_checklists_mark` — Mark tasks as done or not done (Telegram Premium)
+- `tg_checklists_add_tasks` — Add tasks to a checklist (Telegram Premium)
 - `tg_checklists_edit` — Reword the title or tasks, remove tasks, change what others may do
 
 ### Bots & Polls (6)

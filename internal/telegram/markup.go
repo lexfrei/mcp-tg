@@ -27,10 +27,10 @@ func (e *MarkupError) Error() string {
 	return fmt.Sprintf("line %d, column %d: %s", e.Line, e.Column, e.Problem)
 }
 
-// ParseText turns a text written in the given parse mode into the text to
-// send and its entities, without the blanks at its end. Only html and markdownv2 can fail; the mistakes of a
-// commonmark text are named by ValidateMarkdown. An unknown mode is plain, which
-// leaves the text as it is.
+// ParseText turns a text written in the given parse mode into the text to send
+// and its entities, without the blanks at its end. Only html and markdownv2 can
+// fail; the mistakes of a commonmark text are named by ValidateMarkdown. An
+// unknown mode is plain, which leaves the text as it is.
 //
 // A mention by user ID comes out as an InputMessageEntityMentionName without
 // an access hash, which the parser cannot know.
@@ -78,10 +78,11 @@ func trimEnd(text string, entities []rawEntity) (string, []rawEntity) {
 	return text, entities
 }
 
-// isTrimmed follows TDLib's fix_formatted_text, which turns control characters
-// into spaces, removes U+2028 to U+202E and then trims spaces and line feeds. A
-// no-break space stays. TDLib also removes U+030A, U+0333 and U+033F, which are
-// no blanks but a part of the letter before them.
+// isTrimmed follows TDLib's fix_formatted_text, which removes carriage returns
+// and U+2028 to U+202E, turns the control characters below U+0020 into spaces
+// except for the line feed, and then trims spaces and line feeds. A no-break
+// space stays. TDLib also removes U+030A, U+0333 and U+033F, which are no
+// blanks but a part of the letter before them.
 func isTrimmed(char rune) bool {
 	return char <= ' ' || char >= '\u2028' && char <= '\u202e'
 }

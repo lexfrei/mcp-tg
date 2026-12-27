@@ -119,7 +119,7 @@ func TestParseText_PlainIsLeftAlone(t *testing.T) {
 	}
 }
 
-func TestParseText_CommonMarkIsParseMarkdown(t *testing.T) {
+func TestParseText_CommonMarkReadsLikeParseMarkdown(t *testing.T) {
 	const source = "**a** [b](https://example.com) <b>c</b>"
 
 	wantPlain, wantEntities := ParseMarkdown(source)

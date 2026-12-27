@@ -73,7 +73,8 @@ func definitionHints() []definitionHint {
 }
 
 // addDefinitionHints writes the mentions into tool before it is registered.
-// Every sendAs property gets the identity listing. A hint from the table
+// Every sendAs property gets the identity listing and every parseMode one the
+// formatting rules. A hint from the table
 // panics on a property the tool lacks, like inputSchemaWithEnum.
 func addDefinitionHints[In any](registry *Registry, tool *mcp.Tool) {
 	schema, ok := tool.InputSchema.(*jsonschema.Schema)
@@ -86,7 +87,10 @@ func addDefinitionHints[In any](registry *Registry, tool *mcp.Tool) {
 		}
 	}
 
-	hints := []definitionHint{{nil, "sendAs", ChatsGetSendAsTool, ". %s lists the identities"}}
+	hints := []definitionHint{
+		{nil, "sendAs", ChatsGetSendAsTool, ". %s lists the identities"},
+		{nil, "parseMode", FormattingHelpTool, ". %s has the rules of each mode"},
+	}
 
 	for _, hint := range definitionHints() {
 		if hint.tool().Name == tool.Name {
@@ -107,7 +111,7 @@ func addDefinitionHints[In any](registry *Registry, tool *mcp.Tool) {
 		case property != nil:
 			property.Description += registry.Mention(hint.companion, hint.format)
 			tool.InputSchema = schema
-		case hint.tool != nil: // only the sendAs hint names no tool
+		case hint.tool != nil: // the hints for any tool name none
 			panic("addDefinitionHints: " + tool.Name + " has no property " + hint.property)
 		}
 	}
@@ -140,6 +144,7 @@ func errorHints() []errorHint {
 		{ErrChannelWithUsers, GroupsMembersAddTool, "%s adds them"},
 		{ErrSendAsUnresolved, ChatsGetSendAsTool, listsThem},
 		{errSendAsRejected, ChatsGetSendAsTool, listsThem},
+		{errMarkupRefused, FormattingHelpTool, "%s has the rules of each mode"},
 	}
 }
 

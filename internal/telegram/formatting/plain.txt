@@ -1,0 +1,28 @@
+parseMode "plain": the text goes out as it is, without formatting. Telegram still turns bare links, @mentions and #hashtags into links by itself.
+Text that looks like markdown is refused. That check follows the commonmark parser, so the lists below show the common cases: the same mark can be sent in one place and refused in another. The refusal itself is what tells.
+
+READING THE EXAMPLES
+source => text sent, where [none] means without formatting, or refused: and a part of the error.
+
+REFUSED
+Text that looks like markdown, because its marks would show as characters. Send it with parseMode "commonmark" to format it, or with allowRawMarkdown true to send the marks as they are.
+  a **b** c => refused: text looks like markdown
+  __init__ => refused: text looks like markdown
+  ~~b~~ => refused: text looks like markdown
+  ||b|| => refused: text looks like markdown
+  run `make` => refused: text looks like markdown
+  ``` => refused: text looks like markdown
+  [docs](https://example.com) => refused: text looks like markdown
+  <https://example.com> => refused: text looks like markdown
+  ![👍](tg://emoji?id=5368324170671202286) => refused: text looks like markdown
+
+NOT REFUSED
+Marks that are common in ordinary text and code, and HTML tags.
+  *b* and _i_ => *b* and _i_ [none]
+  > quote => > quote [none]
+  (**b**) => (**b**) [none]
+  if (a||b) 2**3**2 => if (a||b) 2**3**2 [none]
+  C:\dir and 1\.5 => C:\dir and 1\.5 [none]
+  <b>b</b> => <b>b</b> [none]
+
+allowRawMarkdown works in this mode only: with any other parseMode the call is refused.

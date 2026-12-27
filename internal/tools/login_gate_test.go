@@ -434,15 +434,16 @@ func TestAnswerFor_TrimsEverythingButThePassword(t *testing.T) {
 	}
 }
 
-// The version-meta tool answers "is the daemon alive, and which build" and
-// touches no account, so a pending login must not turn an operator's version
-// check into a phone prompt. Every other tool is gated.
-func TestAddTool_GatesEveryToolButTheVersionOne(t *testing.T) {
+// The version-meta tool answers "is the daemon alive, and which build" and the
+// formatting one returns a fixed text. Neither touches an account, so a pending
+// login must not turn a call into a phone prompt. Every other tool is gated.
+func TestAddTool_GatesEveryToolButTheOfflineOnes(t *testing.T) {
 	cases := map[string]struct {
 		tool     string
 		wantsRun bool
 	}{
 		"version tool runs":      {tool: ServerVersionToolName, wantsRun: true},
+		"formatting tool runs":   {tool: FormattingHelpToolName, wantsRun: true},
 		"telegram tool is gated": {tool: "tg_dialogs_list", wantsRun: false},
 	}
 

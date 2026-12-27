@@ -376,7 +376,7 @@ func receivingMiddlewares(
 		events.NewProtocolGuard(),
 		mcpmw.NewBoolCoercer(boolFields),
 		mcpmw.NewAuthGuard(authDone, awaitStartup),
-		mcpmw.NewSessionGuard(health, []string{tools.ServerVersionToolName}),
+		mcpmw.NewSessionGuard(health, tools.OfflineTools()),
 	}
 }
 
@@ -703,6 +703,7 @@ func registerTools(
 ) {
 	tools.AddTool(server, registry, gate, tools.ServerVersionTool(),
 		tools.NewServerVersionHandler(version, revision, runtime.Version()))
+	tools.AddTool(server, registry, gate, tools.FormattingHelpTool(), tools.NewFormattingHelpHandler())
 	tools.AddTool(server, registry, gate, tools.ProfileGetTool(), tools.NewProfileGetHandler(client))
 	tools.AddTool(server, registry, gate, tools.DialogsListTool(), tools.NewDialogsListHandler(client))
 	tools.AddTool(server, registry, gate, tools.DialogsSearchTool(), tools.NewDialogsSearchHandler(client))

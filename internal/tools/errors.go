@@ -215,6 +215,9 @@ var ErrPlainLooksLikeMarkdown = errors.New(
 		"or set allowRawMarkdown=true to send the characters literally",
 )
 
+// errMarkupRefused marks every refusal of a text by the parser of its mode.
+var errMarkupRefused = errors.New("the markup is refused")
+
 // ErrAllowRawMarkdownWithoutPlain is returned when allowRawMarkdown is
 // set outside plain mode, where it does nothing — a silently dropped
 // flag is harder to debug than a refusal.

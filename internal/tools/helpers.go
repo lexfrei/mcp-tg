@@ -198,12 +198,12 @@ func validateTextMarkup(mode string, allowRaw bool, text string) error {
 		}
 
 		if telegram.IsCommonMarkParseMode(mode) {
-			return errors.Wrap(telegram.ValidateMarkdown(text), "commonmark")
+			return refusedMarkup(telegram.ValidateMarkdown(text), mode)
 		}
 
 		_, _, err := telegram.ParseText(text, mode)
 
-		return errors.Wrap(err, mode)
+		return refusedMarkup(err, mode)
 	}
 
 	if allowRaw || text == "" {
@@ -215,6 +215,11 @@ func validateTextMarkup(mode string, allowRaw bool, text string) error {
 	}
 
 	return nil
+}
+
+//nolint:wrapcheck // Mark adds the category to the wrapped error.
+func refusedMarkup(err error, mode string) error {
+	return errors.Mark(errors.Wrap(err, mode), errMarkupRefused)
 }
 
 // normalizeParseMode lowercases the input so callers can pass

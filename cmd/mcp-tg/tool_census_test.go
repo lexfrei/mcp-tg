@@ -23,8 +23,8 @@ import (
 //
 // When a tool is added, update these numbers AND the two documents.
 const (
-	wantToolsTotal       = 127
-	wantReadOnlyTools    = 52
+	wantToolsTotal       = 128
+	wantReadOnlyTools    = 53
 	wantIdempotentTools  = 39
 	wantWriteTools       = 20
 	wantDestructiveTools = 16

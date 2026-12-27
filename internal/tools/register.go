@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"reflect"
+	"slices"
 	"strings"
 
 	"github.com/google/jsonschema-go/jsonschema"
@@ -114,11 +115,17 @@ func AddTool[In, Out any](
 		handler = hinted(registry, handler)
 	}
 
-	if gate != nil && tool.Name != ServerVersionToolName {
+	if gate != nil && !slices.Contains(OfflineTools(), tool.Name) {
 		handler = gated(gate, handler)
 	}
 
 	mcp.AddTool(server, tool, handler)
+}
+
+// OfflineTools returns the names of the tools that never touch Telegram: they
+// work without a login and with a revoked session.
+func OfflineTools() []string {
+	return []string{ServerVersionToolName, FormattingHelpToolName}
 }
 
 // gated runs the login gate ahead of the handler. The zero Out is safe: the

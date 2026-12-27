@@ -1,0 +1,28 @@
+How to format text for the tools that take parseMode. Call this tool with a mode for its marks, escaping rules and refusals.
+
+These rules are this server's own. Telegram's client API takes finished formatting and leaves markup to each client, so what you know of Markdown in another app or in a bot may not hold here.
+
+WHICH MODE
+plain: no formatting. Text that looks like markdown is refused unless allowRawMarkdown is true.
+commonmark: Markdown as it is usually written, plus underline, spoiler and custom emoji. Little needs escaping, and what it does not recognize goes out as written, without an error. Take it for short messages with simple formatting.
+markdownv2: the Bot API's MarkdownV2. Take it for text written for a bot. Characters such as . - ! ( ) need a backslash in text, and a malformed text is refused.
+html: the Bot API's HTML. Take it for nested formatting and for text put together from parts: in text only < and & need care, and a malformed text is refused.
+Only markdownv2 and html have expandable quotes, mentions of a user by ID and dates.
+
+THE SAME MARKS READ DIFFERENTLY
+mark     commonmark  markdownv2  Telegram apps  CommonMark spec
+*x*      italic      bold        as written     italic
+_x_      italic      italic      as written     italic
+**x**    bold        lost        bold           bold
+__x__    underline   underline   italic         bold
+~x~      as written  strike      as written     as written
+~~x~~    strike      lost        strike         as written
+||x||    spoiler     spoiler     spoiler        as written
+"lost": the marks disappear and x goes out unformatted, without an error.
+
+LIMITS
+In every mode but plain, the text with its markup may hold at most 16384 characters.
+The tools for messages, captions and drafts take every kind of formatting. The title and the tasks of a checklist take only bold, italic, underline, strike, spoiler, custom_emoji and date_time, and refuse the rest.
+
+AFTER SENDING
+entitiesParsed in the result counts the formatting of the text sent, without the links, mentions and hashtags Telegram finds by itself. 0 after a commonmark text with markup means that the markup was not recognized: correct the text and edit the message, unless that markup was a custom emoji, a <mailto:...> autolink or a link to an address Telegram does not take. Telegram can drop these without an error. Code or a date inside another style splits that style in two, and Telegram may join two equal styles that touch. Drafts report no count.

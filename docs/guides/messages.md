@@ -308,7 +308,7 @@ The two paths differ in what they can honestly report back. Telegram's `updateDe
 
 **Changed in v2.1.0.** `tg_drafts_set` now requires `parseMode` too, under the same rules; before, it had no such parameter and stored its text as plain. Migration: pass `parseMode: "plain"` to keep storing plain text, with `allowRawMarkdown: true` if the text looks like markdown, or `parseMode: "commonmark"` to have the markup parsed.
 
-**Changed in v2.1.0.** `parseMode` also takes `'markdownv2'` and `'html'`, the [Bot API's own modes](#markdownv2-and-html). Calls that pass `'plain'` or `'commonmark'` need no change.
+**Changed in v2.1.0.** `parseMode` also takes `'markdownv2'` and `'html'`, the [Bot API's own modes](#markdownv2-and-html). The two new modes change nothing for calls that pass `'plain'` or `'commonmark'`.
 
 **Changed in v2.1.0.** A `commonmark` text with a link to an e-mail address, or to a web address with a login and no `https://`, is refused; before, a link to an e-mail address was lost, and the text sent without an error. Migration: write an e-mail address as text and put `https://` in front of a web address, as described under [Links](#links).
 

@@ -93,10 +93,10 @@ var ErrMarkdownTooLong = errors.New(
 )
 
 // ValidateMarkdown reports markup ParseMarkdown recognises but cannot
-// turn into an entity, and links to an e-mail address. ParseMarkdown itself
-// never fails, so a caller that wants the mistake named instead of a quietly
-// unformatted message checks here first. It also refuses a source too long to
-// parse in reasonable time.
+// turn into an entity, and links with an "@" before the first "/", "?" or "#"
+// of their target. ParseMarkdown itself never fails, so a caller that wants the
+// mistake named instead of a quietly unformatted message checks here first. It
+// also refuses a source too long to parse in reasonable time.
 func ValidateMarkdown(text string) error {
 	err := checkSourceLength(text)
 	if err != nil {

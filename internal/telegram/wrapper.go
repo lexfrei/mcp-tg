@@ -1830,6 +1830,10 @@ func (w *Wrapper) SetDraft(ctx context.Context, peer InputPeer, text, parseMode 
 		return ErrEmptyDraft
 	}
 
+	if validErr := validateMessageLength(ctx, req.Message, w.MessageLengthMax); validErr != nil {
+		return validErr
+	}
+
 	err = w.checkInChat(ctx, peer, replyTo)
 	if err != nil {
 		return err

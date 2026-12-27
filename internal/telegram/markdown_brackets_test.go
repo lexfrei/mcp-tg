@@ -230,6 +230,8 @@ func TestParseMarkdown_LinkTargetInAngleBracketsOrWithATitle(t *testing.T) {
 		{"spaces around the title", "https://example.com \t \"title\" ", url, ""},
 		{"angle brackets and a title", `<https://example.com/a b> "title"`, url + "/a b", ""},
 		{"parentheses in the title", `https://example.com "a (b) c"`, url, ""},
+		{"one spoiler marker inside them", "<https://example.com/a)||b>", url + "/a)||b", ""},
+		{"one spoiler marker in the title", `https://example.com "a) || b"`, url, ""},
 		{"one parenthesis in the title", `https://example.com "a) b"`, url, " c)"},
 		{"escaped quote in the title", `https://example.com "a \" b"`, url, ""},
 		{"title behind parentheses", `https://example.com/x_(y) "title"`, url + "/x_(y)", ""},
@@ -259,16 +261,14 @@ func TestParseMarkdown_LinkTargetInAngleBracketsOrWithATitle(t *testing.T) {
 	}
 }
 
-// The markup of a text that may hold a spoiler takes the same characters
-// as before, so only what the link points to changes there.
 func TestParseMarkdown_LinkTargetBesideASpoiler(t *testing.T) {
 	checkMarkerCases(t, []markerCase{
 		{"angle brackets", "[a](<https://example.com>) ||x||", "a x", []string{"url[a]https://example.com", "spoiler[x]"}},
 		{"title", `[a](https://example.com "b") ||x||`, "a x", []string{"url[a]https://example.com", "spoiler[x]"}},
 		{"hidden text in the target", "[a](<b) ||x||>)", "a x>)", []string{"url[a]<b", "spoiler[x]"}},
 		{"parenthesis in the title", `[a](b "c) ||x||")`, `a x")`, []string{`url[a]b "c`, "spoiler[x]"}},
-		{"escaped parenthesis", `[a](https://example.com/x\)) ||x||`, "a) x", []string{`url[a]https://example.com/x\`, "spoiler[x]"}},
-		{"line break", "[a](b\nc) ||x||", "a x", []string{"url[a]b\nc", "spoiler[x]"}},
+		{"escaped parenthesis", `[a](https://example.com/x\)) ||x||`, "a x", []string{"url[a]https://example.com/x)", "spoiler[x]"}},
+		{"line break", "[a](b\nc) ||x||", "[a](b\nc) x", []string{"spoiler[x]"}},
 	})
 }
 
@@ -393,27 +393,6 @@ func TestValidateMarkdown_IgnoresABadEmojiSpellingInCode(t *testing.T) {
 	err := ValidateMarkdown("use ![alt] as `![x](tg://emoji?id=N)` ok")
 	if err != nil {
 		t.Errorf("ValidateMarkdown = %v, want nil", err)
-	}
-}
-
-// The underscore closes inside the brackets there, so the message holds no link
-// that the emoji could be part of.
-func TestCustomEmojiInBracketsThatAreNoLinkIsSent(t *testing.T) {
-	input := "||x|| _[" + emojiMarkup(robot, "5") + "_](https://example.com)"
-
-	err := ValidateMarkdown(input)
-	if err != nil {
-		t.Errorf("ValidateMarkdown = %v, want nil", err)
-	}
-
-	plain, entities := ParseMarkdown(input)
-	if want := "x [" + robot + "](https://example.com)"; plain != want {
-		t.Errorf("plain = %q, want %q", plain, want)
-	}
-
-	want := []string{"spoiler[x]", "italic[[" + robot + "]", "emoji[" + robot + "]5"}
-	if got := describeEntities(t, plain, entities); !slices.Equal(got, want) {
-		t.Errorf("entities = %q, want %q", got, want)
 	}
 }
 

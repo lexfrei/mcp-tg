@@ -129,9 +129,8 @@ func TestParseMarkdown_BulletPlaceholderInTheSourceIsDropped(t *testing.T) {
 	}
 }
 
-// Two spoiler markers anywhere outside a code block bring back the reading
-// in which bullets and identifiers may lose their markers, because the one
-// that keeps them can leave the text of a spoiler readable.
+// A loose "||" before the spoiler or a marker that could close in it must not
+// open up the hidden text.
 func TestParseMarkdown_ATextThatMayHoldASpoilerKeepsItHidden(t *testing.T) {
 	for _, input := range []string{
 		"* a || b\n* ||SECRET||",
@@ -162,7 +161,7 @@ func TestParseMarkdown_WhichBarsCountAsSpoilerMarkers(t *testing.T) {
 		{"three bars", "* a ||| b\n* c", "* a ||| b\n* c", nil},
 		{"in a fenced block", "* a\n* b\n```\nx || y || z\n```", "* a\n* b\nx || y || z", []string{"pre[x || y || z]"}},
 		{"in an indented block", "* a\n* b\n\n    x || y || z", "* a\n* b\n\nx || y || z", []string{"pre[x || y || z]"}},
-		{"in a code span", "* a `x || y || z`\n* b", " a x || y || z\n b", []string{"italic[ a x || y || z\n]", "code[x || y || z]"}},
+		{"in a code span", "* a `x || y || z`\n* b", "* a x || y || z\n* b", []string{"code[x || y || z]"}},
 		{"in a code span, no bullets", "a `x || y || z` b", "a x || y || z b", []string{"code[x || y || z]"}},
 	})
 }

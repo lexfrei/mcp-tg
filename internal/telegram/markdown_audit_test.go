@@ -271,52 +271,27 @@ func TestAudit_BackslashHardBreakStable(t *testing.T) {
 
 // Known limitations that are sent in a form of their own. They pin what goes
 // out, not what should.
-func TestAudit_ListsAndSpoilersKnownLimitation(t *testing.T) {
+func TestAudit_LooseBarsKnownLimitation(t *testing.T) {
 	checkMarkerCases(t, []markerCase{
+		{"loose bars between two spaced ones", "a || b || SECRET || c", "a  b  SECRET || c", []string{"spoiler[ b ]"}},
+		{"loose ones around a spoiler", "a || b ||SECRET|| c || d", "a  b SECRET c  d", []string{"spoiler[ b ]", "spoiler[ c ]"}},
+		{"code in a spoiler before a word", "||use `x||y` b||c", "use `xy` b||c", []string{"spoiler[use `x]"}},
+		{"inline code behind a loose one", "a || use `b || c`", "a  use `b  c`", []string{"spoiler[ use `b ]"}},
 		{
-			"asterisk list with a spoiler", "* a\n* b\n* ||secret||",
-			" a\n b\n* secret",
-			[]string{"italic[ a\n]", "spoiler[secret]"},
+			"bold around loose ones", "**a || b** and **c || d**", "a  b and c  d",
+			[]string{"bold[a  b and c  d]", "spoiler[ b and c ]", "bold[ and ]"},
 		},
-		{
-			"asterisk list with loose bars", "* a || b\n* || secret ||",
-			" a || b\n  secret ",
-			[]string{"italic[ a || b\n]", "spoiler[ secret ]"},
-		},
-		{
-			"dash list with loose bars", "- a || b\n- || secret ||",
-			"- a  b\n-  secret ||",
-			[]string{"spoiler[ b\n- ]"},
-		},
-		{"two backticks with a spoiler", "``a ` b`` ||x||", "``a  b` x", []string{"code[ b]", "spoiler[x]"}},
-		{"identifier with a spoiler", "a__b__c ||secret||", "abc secret", []string{"underline[b]", "spoiler[secret]"}},
 	})
 }
 
 func TestAudit_AsteriskPairsAcrossItemsKnownLimitation(t *testing.T) {
 	checkMarkerCases(t, []markerCase{
 		{"into a later item", "* 5*x one\n* 5*x two", "* 5x one\n* 5x two", []string{"italic[x one\n* 5]"}},
-		{
-			"into a link, with a spoiler", "- see *.go in [x*](u) ||x||", "- see .go in [x](u) x",
-			[]string{"italic[.go in [x]", "spoiler[x]"},
-		},
-		{
-			"into a code span, with a spoiler", "- see *.go, not `*_test.go` ||x||", "- see .go, not `_test.go` x",
-			[]string{"italic[.go, not `]", "spoiler[x]"},
-		},
-		{
-			"into bold, with a spoiler", "- 2*3 is **six** ||x||", "- 23 is six* x",
-			[]string{"italic[3 is ]", "italic[six]", "spoiler[x]"},
-		},
 	})
 }
 
 func TestAudit_BlanksToFillInKnownLimitation(t *testing.T) {
 	checkMarkerCases(t, []markerCase{
-		{
-			"beside a spoiler", "name: _____ date: _____ ||x||", "name: ____ date: ____ x",
-			[]string{"italic[ date: ]", "spoiler[x]"},
-		},
 		{"three underscores", "name: ___ date: ___", "name: _ date: _", []string{"underline[_ date: ]"}},
 		{"unpaired underscore before", "_name: _____", "name: ____", []string{"italic[name: ]"}},
 	})

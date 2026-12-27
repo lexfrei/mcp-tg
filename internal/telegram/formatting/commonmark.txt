@@ -39,11 +39,11 @@ Three backticks or ~ in a row need a backslash each.
 In code a backslash is an ordinary character, but one before the closing ` keeps the code open: use two backticks.
   `C:\dir` => C:\dir [code "C:\dir"]
   ``C:\`` => C:\ [code "C:\"]
-Do not escape in an address: the backslash can stay in it. Write %28 and %29 for parentheses that do not balance, or put the address in angle brackets. A quoted title is dropped.
+Do not escape in an address: the backslash can stay in it. Write %28 and %29 for parentheses that do not balance, or put it in angle brackets if it has no ||. A quoted title is dropped.
   [a](<https://example.com/x)y>) => a [text_url "a" https://example.com/x)y]
 
 REFUSED
-An address with an @ before its first / ? or #, and tg://emoji?id= with a wrong ID, on text like letters or digits, without ! or in a link text:
+An address with an @ before its first / ? or #, and tg://emoji? with a wrong ID, on text like letters or digits, without ! or in a link text:
   [mail](mailto:a@example.com) => refused: is not usable
   [Ann](@ann) => refused: is not usable
   ![x](tg://emoji?id=5368324170671202286) => refused: placeholder must be exactly one emoji
@@ -73,20 +73,19 @@ Marks in a bare address count: write <https://example.com/_a_>.
 A line break is a line break: two spaces at the end of a line add none.
 Keep code out of a spoiler: Telegram shows it to everyone.
 
-TWO OR MORE || IN THE TEXT
-Two || outside code blocks, those in inline code included, change how the whole text is read:
-* list markers, __ inside words, _ inside words next to a letter other than a-z and blanks can become marks. Write lists with -, identifiers in code, and escape blanks.
-  * a⏎* b⏎||h|| =>  a⏎ b⏎h [italic " a⏎", spoiler "h"]
-  a__b__c ||h|| => abc h [underline "b", spoiler "h"]
-Bold inside *italic* breaks: write _a **b**_. Underline inside _italic_ too: write *a __b__*.
-  *a **b*** ||h|| => a b** h [italic "a ", italic "b", spoiler "h"]
-An open mark can close inside inline code, and code between double backticks breaks.
-  *.go `*_x` ||h|| => .go `_x` h [italic ".go `", spoiler "h"]
-  ``a ` b`` ||h|| => ``a  b` h [code " b", spoiler "h"]
-A ) can end an address even in angle brackets, in a title or behind a backslash: write %29. A mark opened before a link can close inside it, and the link is lost.
-  [a](<https://example.com/x)y>) ||h|| => ay>) h [text_url "a" <https://example.com/x, spoiler "h"]
-A loose || can pair with the next one, an open mark with one inside the spoiler, and the hidden text is sent readable. Escape them, || as \|\|.
-  a || b ||SECRET|| => a  b SECRET|| [spoiler " b "]
-  a \|\| b ||SECRET|| => a || b SECRET [spoiler "SECRET"]
+SPOILERS AND OTHER MARKS
+Spoilers are paired first. A * _ ~ mark that opens on one side of a spoiler's edge and closes on the other stays as written, while one around the whole spoiler or all inside it works.
+  2 * 3 ||5 * 7|| => 2 * 3 5 * 7 [spoiler "5 * 7"]
+  *a ||b* c|| => *a b* c [spoiler "b* c"]
+  *a ||b _c_|| d* => a b c d [italic "a b c d", spoiler "b c", italic "c"]
+Inline code around a whole spoiler shows it as code. Inline code or a link that opens before a spoiler and closes inside it opens it up, and so does a code block that begins or ends inside one.
+  a ` b ||c ` d|| => a  b ||c  d|| [code " b ||c "]
+  ||a ```b|| c``` => ||a b|| c [pre "b|| c"]
+Two loose || pair as a spoiler too, and other marks beside them are read anew. Escape every || that hides nothing as \|\|. Backticks alone do only if no other || stands before them: never in a spoiler.
+  **a || b** and **c || d** => a  b and c  d [bold "a  b and c  d", spoiler " b and c ", bold " and "]
+  **a \|\| b** and **c `||` d** => a || b and c || d [bold "a || b", bold "c || d", code "||"]
+  a || use `b || c` => a  use `b  c` [spoiler " use `b "]
+A loose || can pair with the wrong one, and text meant to be hidden is sent readable.
+  a || b || SECRET || c => a  b  SECRET || c [spoiler " b "]
 
 Call this tool without mode for the length limit, what a checklist takes, and what entitiesParsed tells.

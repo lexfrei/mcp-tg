@@ -44,7 +44,7 @@ func TestParseHTML(t *testing.T) {
 		},
 
 		"named entities":               {"&lt;b&gt; &amp;amp; &quot;", `<b> &amp; "`, nil},
-		"numeric entities":             {"&#65;&#x42;&#X1f600;&#10;", "AB\U0001F600\n", nil},
+		"numeric entities":             {"&#65;&#10;&#x42;&#X1f600;", "A\nB\U0001F600", nil},
 		"entities without a semicolon": {"&lt.&#65 &ltx", "<.A &ltx", nil},
 		"unknown entities": {
 			"&nbsp;&copy; AT&T & co &#0; &#12345678; &#x110000;", "&nbsp;&copy; AT&T & co &#0; &#12345678; &#x110000;", nil,

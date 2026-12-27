@@ -28,8 +28,9 @@ func (e *MarkupError) Error() string {
 }
 
 // ParseText turns a text written in the given parse mode into the text to
-// send and its entities. Only html and markdownv2 can fail; the mistakes of a
-// commonmark text are named by ValidateMarkdown. An unknown mode is plain.
+// send and its entities, without the blanks at its end. Only html and markdownv2 can fail; the mistakes of a
+// commonmark text are named by ValidateMarkdown. An unknown mode is plain, which
+// leaves the text as it is.
 //
 // A mention by user ID comes out as an InputMessageEntityMentionName without
 // an access hash, which the parser cannot know.
@@ -38,9 +39,9 @@ func ParseText(text, mode string) (string, []tg.MessageEntityClass, error) {
 
 	switch {
 	case IsCommonMarkParseMode(mode):
-		plain, entities := ParseMarkdown(text)
+		plain, entities := trimEnd(parseMarkdown(text))
 
-		return plain, entities, nil
+		return plain, toTelegramEntities(entities), nil
 	case mode == ParseModeMarkdownV2:
 		parse = parseMarkdownV2
 	case mode != ParseModeHTML:
@@ -57,7 +58,32 @@ func ParseText(text, mode string) (string, []tg.MessageEntityClass, error) {
 		return "", nil, err
 	}
 
+	plain, entities = trimEnd(plain, entities)
+
 	return plain, toTelegramEntities(entities), nil
+}
+
+// trimEnd takes the blanks off the end of the text and shortens the entities to
+// what is left; toTelegramEntities drops the ones left with nothing. Telegram
+// trims the end too, and it drops a whole entity that reaches into what it
+// trimmed. The start is left alone: the entities there were seen to survive.
+func trimEnd(text string, entities []rawEntity) (string, []rawEntity) {
+	text = strings.TrimRightFunc(text, isTrimmed)
+	end := utf16Len(text)
+
+	for idx := range entities {
+		entities[idx].length = min(entities[idx].length, end-entities[idx].start)
+	}
+
+	return text, entities
+}
+
+// isTrimmed follows TDLib's fix_formatted_text, which turns control characters
+// into spaces, removes U+2028 to U+202E and then trims spaces and line feeds. A
+// no-break space stays. TDLib also removes U+030A, U+0333 and U+033F, which are
+// no blanks but a part of the letter before them.
+func isTrimmed(char rune) bool {
+	return char <= ' ' || char >= '\u2028' && char <= '\u202e'
 }
 
 const carriageReturn = '\r'

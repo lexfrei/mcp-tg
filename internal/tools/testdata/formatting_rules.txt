@@ -140,6 +140,12 @@ commonmark: Write %28 and %29 for parentheses that do not balance, or put it in 
   [a](<b) ||h||>) => a h>) [text_url "a" <b, spoiler "h"]
 commonmark: A quoted title is dropped
   [a](https://example.com "title") => a [text_url "a" https://example.com]
+commonmark: Code in a spoiler, which would show it
+  ||a `c`|| => refused: the code "c" cannot stand inside a spoiler, which would not hide it: write the one
+  **a ||b `c`|| d** => refused: the code "c" cannot stand inside a spoiler
+  ||a⏎```⏎c⏎```⏎b|| => refused: the code "c" cannot stand inside a spoiler
+  a || run `c` || b => refused: the code "c" cannot stand inside a spoiler, which would not hide it: write the one without the other, and a || that hides nothing as \|\|
+  `a ||b|| c` ||d|| `e` => a ||b|| c d e [code "a ||b|| c", spoiler "d", code "e"]
 commonmark: An address with an @ before its first / ? or #
   [a](b@example.com?c) => refused: the link target "b@example.com?c" is not usable: a link of a text
   [a](https://a@example.com/) => a [text_url "a" https://a@example.com/]
@@ -208,11 +214,9 @@ commonmark: A blank to fill in can be read as marks: escape its underscores
 commonmark: Marks in a bare address count: write <https://example.com/_a_>
   https://example.com/_a_ => https://example.com/a [italic "a"]
   <https://example.com/_a_> => https://example.com/_a_ [text_url "https://example.com/_a_" https://example.com/_a_]
-commonmark: A line break is a line break: two spaces at the end of a line add none
+commonmark: Two spaces at the end of a line add no line break
   a⏎b => a⏎b [none]
   a  ⏎b => a  ⏎b [none]
-commonmark: Keep code out of a spoiler: Telegram shows it to everyone
-  ? what Telegram's servers do; seen on a live account, see CLAUDE.md
 commonmark: Spoilers are paired first
   * a⏎* b⏎||h|| => * a⏎* b⏎h [spoiler "h"]
   a__b__c имя_файла_тест ||h|| => a__b__c имя_файла_тест h [spoiler "h"]

@@ -2408,7 +2408,7 @@ func guideLimitations() map[string]string {
 	return map[string]string{
 		"Nested blockquotes":                           "A quote inside a quote keeps its mark",
 		"Nested emphasis":                              "Where marks of the same character meet, a style can be lost",
-		"Hard line breaks via two trailing spaces":     "two spaces at the end of a line add none",
+		"Hard line breaks via two trailing spaces":     "Two spaces at the end of a line add no line break",
 		"Inline code and autolinks inside a link text": "A link text takes styles but no code",
 		"Blanks to fill in":                            "A blank to fill in can be read as marks",
 		"A loose `||` beside a spoiler":                "A loose || can pair with the wrong one",

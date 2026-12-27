@@ -3,6 +3,7 @@ package telegram
 import (
 	"bytes"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"unicode/utf16"
@@ -93,24 +94,23 @@ var ErrMarkdownTooLong = errors.New(
 )
 
 // ValidateMarkdown reports markup ParseMarkdown recognises but cannot
-// turn into an entity, and [text](url) links with an "@" before the first "/",
-// "?" or "#" of their target; an autolink is not checked for one. ParseMarkdown
-// itself never fails, so a caller that wants the mistake named instead of a
-// quietly unformatted message checks here first. It also refuses a source too
-// long to parse in reasonable time.
+// turn into an entity, code inside a spoiler, which Telegram would show, and
+// [text](url) links with an "@" before the first "/", "?" or "#" of their
+// target; an autolink is not checked for one. ParseMarkdown itself never fails,
+// so a caller that wants the mistake named instead of a quietly unformatted
+// message checks here first. It also refuses a source too long to parse in
+// reasonable time.
 func ValidateMarkdown(text string) error {
 	err := checkSourceLength(text)
 	if err != nil {
 		return err
 	}
 
-	_, entities := parseMarkdown(text)
-
-	return checkEntities(entities)
+	return checkEntities(parseMarkdown(text))
 }
 
-// checkEntities returns the first mistake among what parseMarkdown found.
-func checkEntities(entities []rawEntity) error {
+// checkEntities returns a mistake among what parseMarkdown found, or nil.
+func checkEntities(plain string, entities []rawEntity) error {
 	for _, ent := range entities {
 		switch ent.kind {
 		case EntityTypeTextURL:
@@ -126,6 +126,26 @@ func checkEntities(entities []rawEntity) error {
 		case kindCustomEmojiNotImage:
 			return errors.Wrap(ErrCustomEmojiNotImage, ent.extra)
 		}
+	}
+
+	return checkSpoilers(plain, entities)
+}
+
+// checkSpoilers refuses code inside a spoiler. The spoiler can also be one that
+// two || meant as text have made, hence the advice to escape them.
+func checkSpoilers(plain string, entities []rawEntity) error {
+	for _, code := range entities {
+		end := code.start + code.length
+
+		if !isCode(code.kind) || code.length == 0 || !slices.ContainsFunc(entities, func(ent rawEntity) bool {
+			return ent.kind == EntityTypeSpoiler && ent.start < end && code.start < ent.start+ent.length
+		}) {
+			continue
+		}
+
+		shown := string(utf16.Decode(utf16.Encode([]rune(plain))[code.start:end]))
+
+		return errors.Errorf("the code %.100q "+spoilerShowsIt+`, and a || that hides nothing as \|\|`, shown)
 	}
 
 	return nil

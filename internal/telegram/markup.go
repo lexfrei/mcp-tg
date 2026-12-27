@@ -27,10 +27,10 @@ func (e *MarkupError) Error() string {
 	return fmt.Sprintf("line %d, column %d: %s", e.Line, e.Column, e.Problem)
 }
 
-// ParseText turns a text written in the given parse mode into the text to
-// send and its entities, without the blanks at its end. Only html and markdownv2 can fail; the mistakes of a
-// commonmark text are named by ValidateMarkdown. An unknown mode is plain, which
-// leaves the text as it is.
+// ParseText turns a text written in the given parse mode into the text to send
+// and its entities, without the blanks at its end. Only html and markdownv2 can
+// fail; the mistakes of a commonmark text are named by ValidateMarkdown. An
+// unknown mode is plain, which leaves the text as it is.
 //
 // A mention by user ID comes out as an InputMessageEntityMentionName without
 // an access hash, which the parser cannot know.
@@ -78,10 +78,11 @@ func trimEnd(text string, entities []rawEntity) (string, []rawEntity) {
 	return text, entities
 }
 
-// isTrimmed follows TDLib's fix_formatted_text, which turns control characters
-// into spaces, removes U+2028 to U+202E and then trims spaces and line feeds. A
-// no-break space stays. TDLib also removes U+030A, U+0333 and U+033F, which are
-// no blanks but a part of the letter before them.
+// isTrimmed follows TDLib's fix_formatted_text, which removes carriage returns
+// and U+2028 to U+202E, turns the control characters below U+0020 into spaces
+// except for the line feed, and then trims spaces and line feeds. A no-break
+// space stays. TDLib also removes U+030A, U+0333 and U+033F, which are no
+// blanks but a part of the letter before them.
 func isTrimmed(char rune) bool {
 	return char <= ' ' || char >= '\u2028' && char <= '\u202e'
 }
@@ -341,13 +342,15 @@ func (m *markup) popCode(closed *openMarkup) error {
 	return nil
 }
 
+// spoilerShowsIt says why code, and a date, cannot stand inside a spoiler.
+const spoilerShowsIt = "cannot stand inside a spoiler, which would not hide it: write the one without the other"
+
 // splitStyles ends the open styles where the closed construct starts and begins
 // them again here, so that they surround it instead of covering it. TDLib does
 // that to a spoiler too, which sends what it should hide in the open.
 func (m *markup) splitStyles(closed *openMarkup) error {
 	if m.depth[EntityTypeSpoiler] > 0 {
-		return m.fail(closed.source, "%q cannot stand inside a spoiler, which would not hide it: "+
-			"write the one without the other", closed.token)
+		return m.fail(closed.source, "%q "+spoilerShowsIt, closed.token)
 	}
 
 	for _, kind := range styleKinds() {

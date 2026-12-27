@@ -231,6 +231,11 @@ func TestChecklistTexts_AreChecked(t *testing.T) {
 			t.Errorf("%s: link to an e-mail address: err = %v", name, err)
 		}
 
+		err = run(telegram.ParseModeCommonMark, "||a `c`||", nil)
+		if err == nil || !strings.Contains(err.Error(), "would not hide it") {
+			t.Errorf("%s: code in a spoiler: err = %v", name, err)
+		}
+
 		err = run("", "a", nil)
 		if !errors.Is(err, ErrParseModeRequired) {
 			t.Errorf("%s: no parseMode: err = %v", name, err)

@@ -196,9 +196,9 @@ Telegram's search has no filter for checklists. `tg_messages_list` with `type: "
 | `tg_checklists_add_tasks` | Adds tasks to the end and returns them with their IDs |
 | `tg_checklists_edit` | Sets a new `title`, rewords the tasks in `tasks`, removes those in `removeTasks`, and changes `othersCanAppend` and `othersCanComplete`. What the call leaves out stays as it is, except formatting a checklist does not take, which is dropped |
 
-Telegram lets only Premium users create checklists, and its page says "in any chat". TDLib, Telegram's own client library, is stricter: it documents Premium as required to add and mark tasks too, does not mark or extend a forwarded checklist, and does not send a checklist to a channel. What Telegram itself allows there has not been checked against a live account. Without `othersCanAppend` only the creator can add tasks, and without `othersCanComplete` only the creator can mark them; Telegram refuses anybody else. By one user's account, Telegram's app does not let a checklist allow others to add tasks without also allowing them to mark tasks. The tools here accept `othersCanAppend: true` with `othersCanComplete: false`; what Telegram does with that combination has not been observed.
+Telegram lets only Premium users create checklists, and its page says "in any chat". TDLib, Telegram's own client library, is stricter: it documents Premium as required to add and mark tasks too, does not mark or extend a forwarded checklist, and does not send a checklist to a channel. What Telegram itself allows there has not been checked against a live account. Without `othersCanAppend` only the creator can add tasks, and without `othersCanComplete` only the creator can mark them; Telegram refuses anybody else. By one user's account, Telegram's app does not let a checklist allow others to add tasks without also allowing them to mark tasks. The tools here accept `othersCanAppend: true` with `othersCanComplete: false`, and on a live account on 2026-12-27 a checklist created that way read back with exactly that pair. What another account can then do was not tried.
 
-`tg_checklists_edit` reads the checklist, changes it and sends it back whole, because Telegram has no smaller edit. The server makes its own additions and edits one after another, but a change another client makes to the title, the tasks or the settings between the read and the write is undone. Telegram documents that removing tasks keeps the completions of the others; its page does not say whether rewording a task keeps its own, while TDLib's documentation says that an edit keeps completions. Only its author can edit a checklist. TDLib puts no time limit on that, unlike on most other messages; whether Telegram has one has not been checked against a live account.
+`tg_checklists_edit` reads the checklist, changes it and sends it back whole, because Telegram has no smaller edit. The server makes its own additions and edits one after another, but a change another client makes to the title, the tasks or the settings between the read and the write is undone. Telegram documents that removing tasks keeps the completions of the others; its page does not say whether rewording a task keeps its own, while TDLib's documentation says that an edit keeps completions. On a live account on 2026-12-27, a task that was done stayed done when it was reworded with formatting. Only its author can edit a checklist. TDLib puts no time limit on that, unlike on most other messages; whether Telegram has one has not been checked against a live account.
 
 `tg_checklists_mark` leaves out tasks that are already in the state asked for, so repeating a call changes nothing. A task ID the checklist does not have refuses the whole call before anything is written, in `tg_checklists_edit` as well. When a repeated `tg_checklists_edit` reports that a task in `removeTasks` does not exist, the first call may have removed it.
 
@@ -341,15 +341,25 @@ The Bot API runs on TDLib, and what its documentation leaves open follows the TD
 - A link to `tg://user?id=123456789` mentions that user, by ID and without a username. Telegram needs the user's access hash for it, which this server looks up as it does for a [numeric peer](peers.md). A user this account has no dialog with cannot be mentioned until a tool such as `tg_groups_members_list` or `tg_chats_get_admins` has listed them since the server started; until then the text is refused with an error that names the ID. A link to `tg://user` without a valid ID is refused too. With `TELEGRAM_ALLOWED_PEERS` set, a mention of a user who is not on the list is refused. In a checklist a mention is refused like any other link.
 - The emoji of a custom emoji is held to the [placeholder rules](#custom-emoji) of `commonmark`, except that it cannot be left empty.
 - A link, a custom emoji or a date around no text is refused. So is a spoiler around no text or around blanks alone, which are spaces of any width, the no-break space included, tabs and line breaks, but not zero-width characters: it hides nothing, and is mostly a sign of marks written twice around a text that should be hidden. Any other formatting around no text disappears, except an expandable quote in `markdownv2`, which is [refused](#markdownv2).
-- Carriage returns are removed from the text after the markup is read, so in `markdownv2` one can keep two markers apart, like the empty bold does. In a link's address, and in a text that stands for one, a carriage return counts as a part of it.
+- Carriage returns are removed from the text after the markup is read, so in `markdownv2` one can keep two markers apart, like the empty bold does. In a link's address, and in a text that stands for one, a carriage return counts as a part of it, except that blanks at the end of a path are dropped.
 
 A date carries a unix time, and its format tells the reader's client how to show it: either `r`, for a relative time, or up to three letters in this order: `w` for the day of the week, `d` or `D` for a short or a long date, `t` or `T` for a short or a long time. Without a format the text itself is shown. The unix time has to be positive. On reading, a date is an entity of the type `date_time` with `unixTime` and `dateTimeFormat`, and a mention by ID one of the type `mention_name` with `userId`. An expandable quote reads back as a plain `blockquote`.
 
-What the parsers produce is checked against the published documentation and the TDLib source. Not observed on a live account: whether Telegram keeps a date, an expandable quote and a mention by ID in a message, a caption, a draft and, for a date, a checklist sent by a user account, and what it does with a mention in a chat the user is not in. Compare `entitiesParsed` with what was written, or read the message back.
+Telegram documents limits on dates that this server does not check: the text of a date may be at most 31 UTF-16 code units long with a format and 127 without one, and its time at most 1098 days ahead. What happens to a date beyond them was not observed.
+
+What the parsers produce is checked against the published documentation and the TDLib source. The following was also seen on a live account on 2026-12-27, in messages sent to Saved Messages and read back:
+
+- `*b* _i_ __u__ ~s~ ||h||` in `markdownv2` was stored with all five kinds of formatting, and `<b>a <code>c</code> d</b>` in `html` as bold, code and bold, with `entitiesParsed` 3.
+- A date in `html` kept its time and its format, and a `markdownv2` mention by ID of the account itself kept the ID.
+- An expandable quote of two lines in `markdownv2` was stored as one quote.
+- Telegram joined two italics with nothing between them: `_a_`, a carriage return and `_b_` in `markdownv2` became one italic over `ab`, with `entitiesParsed` 1. So `entitiesParsed` can also be lower than the number of spans written.
+- In `html`, `&lt;b&gt; &amp;` arrived as `<b> &`, and `&amp;` in the address of a link as `&`.
+
+A draft set in `html` kept its italic, and a checklist task reworded in `html` its bold. Not observed: a date, an expandable quote or a mention by ID in a caption or a draft, a date in a checklist, a mention of another user, and what Telegram does with a mention in a chat the user is not in. Compare `entitiesParsed` with what was written, or read the message back.
 
 #### MarkdownV2
 
-All of its syntax, which is also a message that can be sent:
+All of its syntax, in one message that parses as it stands. Before sending it, put the ID of a user this account knows in the mention:
 
 ````text
 *bold*, _italic_, __underline__, ~strikethrough~, ||spoiler||
@@ -382,7 +392,7 @@ code block in Python
 
 #### HTML
 
-All of its tags, which is also a message that can be sent:
+All of its tags, in one message that parses as it stands. Before sending it, put the ID of a user this account knows in the mention:
 
 ```html
 <b>bold</b>, <strong>bold</strong>
@@ -487,9 +497,11 @@ The server parses every `textMarkdown` before returning it and compares the resu
 - Formatting that `commonmark` has no syntax for: a mention of a user by ID (`mention_name`), a date (`date_time`), a collapsed quote, and any kind that `entities` does not show.
 - Formatting entities that overlap without one containing the other, unless one of them is a quote.
 - A quote that does not cover whole lines, and two quotes on consecutive lines.
-- Formatting other than a quote inside inline code or a code block.
+- Formatting inside inline code or a code block, except a quote over whole lines of inline code.
 - Formatting that the parser could read in another way next to the characters or the markup around it. Examples are bold right after bold, an underline that begins in the middle of a word, inline code inside the text of a link, and, in a message with a spoiler, inline code that holds a backtick. Not every message like these is affected.
 - A message with more than 200 formatting entities or with more than 10 inside each other, not counting a quote, and one whose source would be longer than the parser accepts. The first two limits keep the time a read takes in check.
+
+On a live account on 2026-12-27, a message with bold, italic, underline, strikethrough, a spoiler, inline code, a link and a quote was read with `includeMarkdown`, and its `textMarkdown`, sent back as `commonmark`, gave the same text with the same eight entities. A message with a date and one with a collapsed quote came back without the field.
 
 `textMarkdown` covers `text` and nothing else. The title and the tasks of a [checklist](#checklists), the words of a [service message](#service-messages), a poll and the text in `replyToMessage` do not have it. It costs no request to Telegram, only the time to write and parse each message. The text `output` is the same with and without it, and with `format: "text"` the parameter does nothing, because that shape has no `messages`. [Events](events.md) and the [chat messages resource](resources.md#resources) never carry it, because a caller has no parameter there to ask for it.
 

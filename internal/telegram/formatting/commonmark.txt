@@ -43,6 +43,8 @@ Do not escape in an address: the backslash can stay in it. Write %28 and %29 for
   [a](<https://example.com/x)y>) => a [text_url "a" https://example.com/x)y]
 
 REFUSED
+Code in a spoiler, which would show it:
+  ||a `c`|| => refused: would not hide it
 An address with an @ before its first / ? or #, and tg://emoji? with a wrong ID, on text like letters or digits, without ! or in a link text:
   [mail](mailto:a@example.com) => refused: is not usable
   [Ann](@ann) => refused: is not usable
@@ -70,8 +72,7 @@ An unpaired * can pair with a later one, between spaces and on another line too.
 A blank to fill in can be read as marks: escape its underscores.
   name: ___ date: ___ => name: _ date: _ [underline "_ date: "]
 Marks in a bare address count: write <https://example.com/_a_>.
-A line break is a line break: two spaces at the end of a line add none.
-Keep code out of a spoiler: Telegram shows it to everyone.
+Two spaces at the end of a line add no line break.
 
 SPOILERS AND OTHER MARKS
 Spoilers are paired first. A * _ ~ mark that opens on one side of a spoiler's edge and closes on the other stays as written, while one around the whole spoiler or all inside it works.

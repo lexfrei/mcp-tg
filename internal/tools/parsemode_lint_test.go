@@ -114,6 +114,8 @@ func TestValidateTextMarkup_Matrix(t *testing.T) {
 		{"plain markdown rejected", telegram.ParseModePlain, false, "a **b** c", ErrPlainLooksLikeMarkdown},
 		{"plain prose passes", telegram.ParseModePlain, false, "a plain sentence", nil},
 		{"plain empty passes", telegram.ParseModePlain, false, "", nil},
+		{"plain code in a spoiler rejected", telegram.ParseModePlain, false, "||a `c`||", ErrPlainLooksLikeMarkdown},
+		{"plain code in a spoiler with override passes", telegram.ParseModePlain, true, "||a `c`||", nil},
 		{"plain override passes", telegram.ParseModePlain, true, "a **b** c", nil},
 		{"commonmark markdown passes", telegram.ParseModeCommonMark, false, "a **b** c", nil},
 		{
@@ -156,6 +158,12 @@ func TestTextTools_CommonmarkRefusesBeforeAnyRequest(t *testing.T) {
 func TestTextTools_CommonmarkRefusesALinkToAnEmailAddress(t *testing.T) {
 	assertTextToolsRefuse(t, "commonmark", "[x](a@example.com)", func(err error) bool {
 		return err != nil && strings.Contains(err.Error(), "write an e-mail address as text")
+	})
+}
+
+func TestTextTools_CommonmarkRefusesCodeInASpoiler(t *testing.T) {
+	assertTextToolsRefuse(t, "commonmark", "||a `c`||", func(err error) bool {
+		return errors.Is(err, errMarkupRefused) && strings.Contains(err.Error(), "would not hide it")
 	})
 }
 

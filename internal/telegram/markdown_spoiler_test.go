@@ -1,6 +1,7 @@
 package telegram
 
 import (
+	"fmt"
 	"math/rand/v2"
 	"slices"
 	"strings"
@@ -217,5 +218,54 @@ func checkSecretsHidden(t *testing.T, text string) {
 	})
 	if inCode || hidden != strings.Count(text, "SECRET") {
 		t.Fatalf("%q shows a hidden text: %q", text, described)
+	}
+}
+
+// Telegram stores a spoiler split around the code in it, so that everyone reads
+// the code.
+func TestValidateMarkdown_RefusesCodeInASpoiler(t *testing.T) {
+	for source, code := range map[string]string{
+		"||probe `c` tail||":        "c",
+		"||`c`||":                   "c",
+		"||use `x || y` S||":        "x || y",
+		"||`c` a||":                 "c",
+		"**a ||b `c`|| d**":         "c",
+		"||*a `c` b*||":             "c",
+		"`x` ||a|| ||b `c`||":       "c",
+		"> ||a `c`||":               "c",
+		"run || with `x` then || b": "x",
+		"||a\n```go\nc\n```\nb||":   "c",
+		"||a\n~~~\nc\n~~~\nb||":     "c",
+		"||a\n\n    c\n\nb||":       "c",
+		"\\|\\| `x` ||a `c`||":      "c",
+		"|| S || `x`||`y`":          "x",
+		"||a `` ` `` b||":           "`",
+	} {
+		want := fmt.Sprintf("the code %q cannot stand inside a spoiler, which would not hide it", code)
+
+		err := ValidateMarkdown(source)
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("ValidateMarkdown(%q) = %v, want a refusal that names %q", source, err, code)
+		}
+	}
+}
+
+func TestValidateMarkdown_AcceptsCodeOutsideASpoiler(t *testing.T) {
+	for _, source := range []string{
+		"`a ||b|| c`",
+		"```\na ||b|| c\n```",
+		"`c`||a||`d`",
+		"||a|| `c` ||b||",
+		"||a||\n```\nc\n```\n||b||",
+		"||a \\`c\\`||",
+		"\\|\\| `c` \\|\\|",
+		"**a `c`** ||b||",
+		"[||a `b`||](https://example.com)",
+		"||a||\n\n    c",
+	} {
+		err := ValidateMarkdown(source)
+		if err != nil {
+			t.Errorf("ValidateMarkdown(%q) = %v, want nil", source, err)
+		}
 	}
 }

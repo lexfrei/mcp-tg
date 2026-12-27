@@ -342,13 +342,15 @@ func (m *markup) popCode(closed *openMarkup) error {
 	return nil
 }
 
+// spoilerShowsIt says why code, and a date, cannot stand inside a spoiler.
+const spoilerShowsIt = "cannot stand inside a spoiler, which would not hide it: write the one without the other"
+
 // splitStyles ends the open styles where the closed construct starts and begins
 // them again here, so that they surround it instead of covering it. TDLib does
 // that to a spoiler too, which sends what it should hide in the open.
 func (m *markup) splitStyles(closed *openMarkup) error {
 	if m.depth[EntityTypeSpoiler] > 0 {
-		return m.fail(closed.source, "%q cannot stand inside a spoiler, which would not hide it: "+
-			"write the one without the other", closed.token)
+		return m.fail(closed.source, "%q "+spoilerShowsIt, closed.token)
 	}
 
 	for _, kind := range styleKinds() {

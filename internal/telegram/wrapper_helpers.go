@@ -943,15 +943,15 @@ func randIDSet(randIDs ...int64) map[int64]struct{} {
 // a caller following the documented self-correction recipe, who would
 // then re-edit correct text forever while every request in fact landed.
 // The submitted set is the honest answer for the same reason
-// shortSentEntities uses it, and with the same exception: Telegram
+// shortSentEntities uses it, and with the same exceptions: Telegram
 // rejects malformed entities outright rather than dropping them, but it
-// does drop a custom emoji — see withoutCustomEmoji.
+// does drop some valid ones — see withoutSilentDrops.
 func echoOrSubmitted(msg *Message, id int, submitted []tg.MessageEntityClass) *Message {
 	if msg != nil {
 		return msg
 	}
 
-	return &Message{ID: id, Entities: ConvertEntities(withoutCustomEmoji(submitted))}
+	return &Message{ID: id, Entities: ConvertEntities(withoutSilentDrops(submitted))}
 }
 
 // shortSentEntities resolves the entity set of an updateShortSentMessage
@@ -968,8 +968,8 @@ func echoOrSubmitted(msg *Message, id int, submitted []tg.MessageEntityClass) *M
 // safe because Telegram rejects malformed entities outright
 // (ENTITY_BOUND_INVALID and friends) instead of dropping them silently,
 // so a request that returned successfully applied every entity it
-// carried. Custom emoji are the exception and are left out of the
-// fallback — see withoutCustomEmoji.
+// carried. The exceptions are left out of the fallback — see
+// withoutSilentDrops.
 //
 // The fallback is deliberately scoped to THIS shape. On the full-updates
 // path the server sends back its own message, and a zero there is a real
@@ -980,22 +980,36 @@ func shortSentEntities(upd *tg.UpdateShortSentMessage, submitted []tg.MessageEnt
 		return echoed
 	}
 
-	return ConvertEntities(withoutCustomEmoji(submitted))
+	return ConvertEntities(withoutSilentDrops(submitted))
 }
 
-// withoutCustomEmoji drops the one entity kind a fallback to the submitted
-// set cannot vouch for. Telegram does not reject a custom emoji it will not apply:
-// on a live account one whose placeholder was not a single emoji came
-// back as bare text from a send that succeeded. So an echo that carries
-// no entities, or cannot be read, says nothing about the custom emoji the
-// request submitted, and neither does the refusal of an unchanged edit;
-// counting them would report as applied what the server may have removed.
-func withoutCustomEmoji(entities []tg.MessageEntityClass) []tg.MessageEntityClass {
+// withoutSilentDrops leaves out the entities a fallback to the submitted set
+// cannot vouch for, because Telegram can drop them from a request that
+// succeeds. Seen on a live account: a custom emoji it will not apply came back
+// as bare text, and so did a link to an e-mail address. An echo that carries no
+// entities, or cannot be read, says nothing about these, and neither does the
+// refusal of an unchanged edit; counting them would report as applied what the
+// server may have removed.
+func withoutSilentDrops(entities []tg.MessageEntityClass) []tg.MessageEntityClass {
 	return slices.DeleteFunc(slices.Clone(entities), func(ent tg.MessageEntityClass) bool {
-		_, isCustomEmoji := ent.(*tg.MessageEntityCustomEmoji)
-
-		return isCustomEmoji
+		switch ent := ent.(type) {
+		case *tg.MessageEntityCustomEmoji:
+			return true
+		case *tg.MessageEntityTextURL:
+			return isMailtoAddress(ent.URL)
+		default:
+			return false
+		}
 	})
+}
+
+// isMailtoAddress reports whether link is a mailto: link with an "@" before its
+// first "/", "?" or "#". ValidateMarkdown refuses such a target in a
+// [text](url) link and lets it through in an autolink.
+func isMailtoAddress(link string) bool {
+	_, _, hasAddress := cutLogin(link)
+
+	return hasAddress && strings.HasPrefix(link, "mailto:")
 }
 
 func messagesFromUpdates(result tg.UpdatesClass, peer InputPeer, randIDs ...int64) []Message {

@@ -459,14 +459,14 @@ func everyText(int) bool { return true }
 func submittedChecklist(todo *tg.TodoList, completions []tg.TodoCompletion, isSet func(id int) bool) *Checklist {
 	list := *todo
 	if isSet(titleText) {
-		list.Title.Entities = withoutCustomEmoji(list.Title.Entities)
+		list.Title.Entities = withoutSilentDrops(list.Title.Entities)
 	}
 
 	list.List = slices.Clone(list.List)
 
 	for idx := range list.List {
 		if isSet(list.List[idx].ID) {
-			list.List[idx].Title.Entities = withoutCustomEmoji(list.List[idx].Title.Entities)
+			list.List[idx].Title.Entities = withoutSilentDrops(list.List[idx].Title.Entities)
 		}
 	}
 

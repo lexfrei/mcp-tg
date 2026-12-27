@@ -2,6 +2,7 @@ package telegram
 
 import (
 	"context"
+	"slices"
 	"testing"
 
 	"github.com/gotd/td/bin"
@@ -45,6 +46,44 @@ func TestEditMessage_NotModifiedReportsTheSubmittedEntities(t *testing.T) {
 	if len(msg.Entities) != 1 || msg.Entities[0].Type != EntityTypeBold {
 		t.Errorf("entities = %+v, want the submitted bold span alone", msg.Entities)
 	}
+}
+
+// Telegram drops the link of a <mailto:...> autolink from a request that
+// succeeds, so neither an edit it calls unchanged nor a reply that names no
+// message shows that the link is there. A web autolink stays counted.
+func TestEditMessage_WithoutAnEchoDoesNotVouchForAMailtoAutolink(t *testing.T) {
+	t.Parallel()
+
+	for name, invoker := range map[string]tg.Invoker{
+		"not modified":     refusingInvoker{err: tgerr.New(400, "MESSAGE_NOT_MODIFIED")},
+		"unreadable reply": &editCaptureInvoker{},
+	} {
+		for text, want := range map[string][]string{
+			"<mailto:a@example.com>":                                nil,
+			"**bold** <mailto:a@example.com> <https://example.com>": {EntityTypeBold, EntityTypeTextURL},
+		} {
+			wrap := NewWrapper(tg.NewClient(invoker))
+			peer := InputPeer{Type: PeerUser, ID: 1, AccessHash: 2}
+
+			msg, err := wrap.EditMessage(context.Background(), peer, 42, text, ParseModeCommonMark, true)
+			if err != nil {
+				t.Fatalf("%s, %q: %v", name, text, err)
+			}
+
+			if got := entityTypes(msg.Entities); !slices.Equal(got, want) {
+				t.Errorf("%s, %q: entities = %v, want %v", name, text, got, want)
+			}
+		}
+	}
+}
+
+func entityTypes(entities []Entity) []string {
+	types := make([]string, 0, len(entities))
+	for _, ent := range entities {
+		types = append(types, ent.Type)
+	}
+
+	return types
 }
 
 func TestEditMessage_OtherRefusalStillFails(t *testing.T) {

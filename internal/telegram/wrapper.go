@@ -889,11 +889,11 @@ func (w *Wrapper) EditMessage(
 	result, err := w.api.MessagesEditMessage(ctx, req)
 	if tgerr.Is(err, "MESSAGE_NOT_MODIFIED") {
 		// The stored message equals the submitted one, entities included
-		// but for a custom emoji Telegram may have dropped, so the edit's
+		// but for those Telegram may have dropped, so the edit's
 		// postcondition holds — whether the caller repeated the call or a
 		// resend below this layer landed after the first copy applied. Same
 		// contract as tools.alreadyDone, which this package cannot import.
-		return &Message{ID: msgID, Entities: ConvertEntities(withoutCustomEmoji(req.Entities))}, nil
+		return &Message{ID: msgID, Entities: ConvertEntities(withoutSilentDrops(req.Entities))}, nil
 	}
 
 	if err != nil {

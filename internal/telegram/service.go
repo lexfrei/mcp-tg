@@ -16,6 +16,7 @@ const (
 	ServicePhotoChanged          = "photo_changed"
 	ServicePhotoRemoved          = "photo_removed"
 	ServiceMessagePinned         = "message_pinned"
+	ServiceHistoryCleared        = "history_cleared"
 	ServiceMigratedTo            = "migrated_to"
 	ServiceMigratedFrom          = "migrated_from"
 	ServiceTopicCreated          = "topic_created"
@@ -65,6 +66,7 @@ func ServiceActions() []string {
 		ServicePhotoChanged,
 		ServicePhotoRemoved,
 		ServiceMessagePinned,
+		ServiceHistoryCleared,
 		ServiceMigratedTo,
 		ServiceMigratedFrom,
 		ServiceTopicCreated,
@@ -260,6 +262,8 @@ func chatAction(action tg.MessageActionClass) *ServiceAction {
 		return &ServiceAction{Action: ServicePhotoRemoved}
 	case *tg.MessageActionPinMessage:
 		return &ServiceAction{Action: ServiceMessagePinned}
+	case *tg.MessageActionHistoryClear:
+		return &ServiceAction{Action: ServiceHistoryCleared}
 	case *tg.MessageActionSetMessagesTTL:
 		return autoDeleteAction(typed)
 	default:

@@ -132,6 +132,9 @@ func TestConvertServiceMessage_MapsActions(t *testing.T) {
 		"photo":         {action: &tg.MessageActionChatEditPhoto{}, want: ServiceAction{Action: ServicePhotoChanged}},
 		"photo removed": {action: &tg.MessageActionChatDeletePhoto{}, want: ServiceAction{Action: ServicePhotoRemoved}},
 		"pin":           {action: &tg.MessageActionPinMessage{}, want: ServiceAction{Action: ServiceMessagePinned}},
+		"history cleared": {
+			action: &tg.MessageActionHistoryClear{}, want: ServiceAction{Action: ServiceHistoryCleared},
+		},
 		"migrated to": {
 			action: &tg.MessageActionChatMigrateTo{ChannelID: 9},
 			want:   ServiceAction{Action: ServiceMigratedTo, Chat: &PeerRef{Peer: InputPeer{Type: PeerChannel, ID: 9}}},

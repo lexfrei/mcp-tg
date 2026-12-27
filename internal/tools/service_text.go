@@ -22,6 +22,7 @@ func servicePhrases() map[string]string {
 		telegram.ServicePhotoChanged:          "changed the chat photo",
 		telegram.ServicePhotoRemoved:          "removed the chat photo",
 		telegram.ServiceMessagePinned:         "pinned a message",
+		telegram.ServiceHistoryCleared:        "cleared the chat history",
 		telegram.ServiceMigratedTo:            "upgraded to the supergroup",
 		telegram.ServiceMigratedFrom:          "upgraded from the basic group",
 		telegram.ServiceTopicCreated:          "created the topic",

@@ -45,7 +45,7 @@ func serverInstructions(policy *tools.ToolPolicy) string {
 		text.WriteString("Text tools that send or edit a message report entitiesParsed, " +
 			"the formatting-entity count of the text sent (auto-detected links and hashtags excluded) — " +
 			"0 after a commonmark send whose text CONTAINED formatting means the markdown did not parse, " +
-			"unless that formatting was custom emoji: Telegram drops one it does not accept without an error. ")
+			"unless that formatting was custom emoji or a <mailto:...> autolink: Telegram can drop either without an error. ")
 	}
 
 	text.WriteString("Read-only tools leave the account unchanged")

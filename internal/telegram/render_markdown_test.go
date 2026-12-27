@@ -111,6 +111,7 @@ func TestRenderMarkdown_RefusesWhatTheDialectCannotExpress(t *testing.T) {
 		entities []telegram.Entity
 	}{
 		"a kind the renderer does not know": {"abc", []telegram.Entity{entity("made_up", 0, 3)}},
+		"date":                              {"now", []telegram.Entity{{Type: telegram.EntityTypeDateTime, Length: 3, UnixTime: 1}}},
 		"mention by ID":                     {"Bob", []telegram.Entity{{Type: telegram.EntityTypeMentionName, Length: 3, UserID: 1}}},
 		"overlap":                           {"abc", []telegram.Entity{entity(bold, 0, 2), entity(italic, 1, 2)}},
 		"bold inside code":                  {"abc", []telegram.Entity{entity(code, 0, 3), entity(bold, 1, 1)}},

@@ -14,7 +14,7 @@ type MessagesSendFileParams struct {
 	Path         string  `json:"path"                   jsonschema:"Local file path to send"`
 	Caption      *string `json:"caption,omitempty"      jsonschema:"Optional caption for the file"`
 	TopicID      *int    `json:"topicId,omitempty"      jsonschema:"Forum topic ID to send into"`
-	ParseMode    string  `json:"parseMode"              jsonschema:"Caption: 'plain' (no formatting) or 'commonmark' (CommonMark subset)"`
+	ParseMode    string  `json:"parseMode"              jsonschema:"How caption is formatted"`
 	Silent       *bool   `json:"silent,omitempty"       jsonschema:"Send without notification sound"`
 	ScheduleDate *int    `json:"scheduleDate,omitempty" jsonschema:"Unix timestamp for scheduled delivery"`
 	SendAs       *string `json:"sendAs,omitempty"       jsonschema:"Post as this channel, from the send-as list. Omit for the chat default"`
@@ -135,7 +135,7 @@ func MessagesSendFileTool() *mcp.Tool {
 	return &mcp.Tool{
 		Name: "tg_messages_send_file",
 		Description: "Send a file to a Telegram chat " +
-			"(caption parseMode is required: 'plain' or 'commonmark')",
+			"(caption parseMode is required: 'plain', 'commonmark', 'markdownv2' or 'html')",
 		InputSchema: textInputSchema[MessagesSendFileParams](),
 		Annotations: writeAnnotations(),
 	}

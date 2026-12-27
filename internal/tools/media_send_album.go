@@ -14,7 +14,7 @@ type MediaSendAlbumParams struct {
 	Paths        []string `json:"paths"                  jsonschema:"Local file paths to send as album"`
 	Caption      *string  `json:"caption,omitempty"      jsonschema:"Optional caption for the album"`
 	TopicID      *int     `json:"topicId,omitempty"      jsonschema:"Forum topic ID to send into"`
-	ParseMode    string   `json:"parseMode"              jsonschema:"Caption: 'plain' (no formatting) or 'commonmark' subset"`
+	ParseMode    string   `json:"parseMode"              jsonschema:"How caption is formatted"`
 	Silent       *bool    `json:"silent,omitempty"       jsonschema:"Send without notification sound"`
 	ScheduleDate *int     `json:"scheduleDate,omitempty" jsonschema:"Unix timestamp for scheduled delivery"`
 	SendAs       *string  `json:"sendAs,omitempty"       jsonschema:"Post as this channel, from the send-as list. Omit for chat default"`
@@ -136,7 +136,7 @@ func MediaSendAlbumTool() *mcp.Tool {
 		Description: "Send multiple files as an album to a Telegram chat. " +
 			"The optional caption is attached to the FIRST file only — Telegram " +
 			"renders one caption per album, not per item. " +
-			"(caption parseMode is required: 'plain' or 'commonmark')",
+			"(caption parseMode is required: 'plain', 'commonmark', 'markdownv2' or 'html')",
 		InputSchema: textInputSchema[MediaSendAlbumParams](),
 		Annotations: writeAnnotations(),
 	}

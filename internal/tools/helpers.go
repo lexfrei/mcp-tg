@@ -187,10 +187,10 @@ func countFormatting(entities []telegram.Entity) int {
 
 // validateTextMarkup rejects markdown-looking text sent with
 // parseMode=plain unless allowRaw overrides. Empty text (a file or
-// album without a caption) always passes. In commonmark mode it rejects
-// markup the parser recognises but cannot turn into an entity, such as a
-// custom emoji with a malformed id, which would otherwise go out as its
-// placeholder alone, with nothing saying why.
+// album without a caption) always passes. In the other modes it rejects
+// markup that cannot be turned into an entity, such as a custom emoji
+// with a malformed id, which would otherwise go out as its placeholder
+// alone, with nothing saying why.
 func validateTextMarkup(mode string, allowRaw bool, text string) error {
 	if mode != telegram.ParseModePlain {
 		if allowRaw {
@@ -201,7 +201,9 @@ func validateTextMarkup(mode string, allowRaw bool, text string) error {
 			return errors.Wrap(telegram.ValidateMarkdown(text), "commonmark")
 		}
 
-		return nil
+		_, _, err := telegram.ParseText(text, mode)
+
+		return errors.Wrap(err, mode)
 	}
 
 	if allowRaw || text == "" {
@@ -341,21 +343,19 @@ func validSlowmode(sec int) bool {
 	}
 }
 
-// validateParseMode accepts exactly 'plain' and 'commonmark'. There is
+// validateParseMode accepts exactly the values of parseModeEnum. There is
 // deliberately no default and no legacy alias: an omitted mode and the
 // retired 'markdown' spelling each get their own steering error.
 // Comparison is case-insensitive here as defense in depth — the schema
 // enum enforces strict lowercase before the handler ever runs.
 func validateParseMode(mode string) error {
 	switch normalizeParseMode(mode) {
-	case telegram.ParseModePlain, telegram.ParseModeCommonMark:
+	case telegram.ParseModePlain, telegram.ParseModeCommonMark, telegram.ParseModeMarkdownV2, telegram.ParseModeHTML:
 		return nil
 	case "":
 		return ErrParseModeRequired
 	case telegram.ParseModeMarkdown:
 		return ErrMarkdownAliasRemoved
-	case telegram.ParseModeHTML, telegram.ParseModeMarkdownV2:
-		return ErrParseModeNotImplemented
 	default:
 		return ErrUnknownParseMode
 	}

@@ -40,6 +40,20 @@ type wireProperty struct {
 	Description string   `json:"description"`
 }
 
+func parseModeValues() []string {
+	return []string{"plain", "commonmark", "markdownv2", "html"}
+}
+
+// quotedParseModes spells the values the way descriptions and docs do.
+func quotedParseModes() []string {
+	quoted := parseModeValues()
+	for idx, mode := range quoted {
+		quoted[idx] = "'" + mode + "'"
+	}
+
+	return quoted
+}
+
 func TestParseModeSchema_RequiredEnumOnTheWire(t *testing.T) {
 	registered := listRegisteredTools(t)
 
@@ -68,12 +82,20 @@ func TestParseModeSchema_RequiredEnumOnTheWire(t *testing.T) {
 		}
 
 		enum := schema.Properties["parseMode"].Enum
-		if !slices.Equal(enum, []string{"plain", "commonmark"}) {
-			t.Errorf("%s: parseMode enum = %v, want [plain commonmark]", tool.Name, enum)
+		if !slices.Equal(enum, parseModeValues()) {
+			t.Errorf("%s: parseMode enum = %v, want %v", tool.Name, enum, parseModeValues())
 		}
 
-		if about := schema.Properties["parseMode"].Description; !strings.Contains(about, customEmojiSpelling) {
-			t.Errorf("%s: parseMode description does not spell a custom emoji: %q", tool.Name, about)
+		for _, part := range append(quotedParseModes(), customEmojiSpelling) {
+			if about := schema.Properties["parseMode"].Description; !strings.Contains(about, part) {
+				t.Errorf("%s: parseMode description does not mention %s: %q", tool.Name, part, about)
+			}
+		}
+
+		for _, mode := range quotedParseModes() {
+			if !strings.Contains(tool.Description, mode) {
+				t.Errorf("%s: the description does not name the mode %s: %q", tool.Name, mode, tool.Description)
+			}
 		}
 	}
 

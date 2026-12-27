@@ -101,11 +101,11 @@ func folderLinkSlug(link string) (string, error) {
 	slug := ""
 
 	switch parsed.Scheme {
-	case "tg":
+	case schemeTG:
 		if parsed.Host == folderLinkPath || parsed.Opaque == folderLinkPath {
 			slug = parsed.Query().Get("slug")
 		}
-	case "http", "https":
+	case schemeHTTP, schemeHTTPS:
 		if slices.Contains([]string{"t.me", "telegram.me", "telegram.dog"}, strings.ToLower(parsed.Host)) {
 			after, _ := strings.CutPrefix(parsed.Path, "/"+folderLinkPath+"/")
 			slug = strings.TrimSuffix(after, "/")

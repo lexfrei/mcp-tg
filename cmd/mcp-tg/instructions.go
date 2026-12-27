@@ -36,7 +36,8 @@ func serverInstructions(policy *tools.ToolPolicy) string {
 	text.WriteString(". ")
 
 	if slices.ContainsFunc(textTools(), policy.Admits) {
-		text.WriteString("Text tools require parseMode ('plain' or 'commonmark'). In commonmark a custom emoji is " +
+		text.WriteString("Text tools require parseMode ('plain', 'commonmark', 'markdownv2' or 'html'). " +
+			"The last two are the Bot API's own and refuse malformed text, naming the place. In commonmark a custom emoji is " +
 			"![\U0001F916](tg://emoji?id=<document id>), with exactly one emoji between the brackets and never inside a link text. ")
 	}
 

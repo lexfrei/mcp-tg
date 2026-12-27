@@ -202,7 +202,7 @@ Telegram lets only Premium users create checklists, and its page says "in any ch
 
 `tg_checklists_mark` leaves out tasks that are already in the state asked for, so repeating a call changes nothing. A task ID the checklist does not have refuses the whole call before anything is written, in `tg_checklists_edit` as well. When a repeated `tg_checklists_edit` reports that a task in `removeTasks` does not exist, the first call may have removed it.
 
-A task is one line. The title and the tasks take [`parseMode`](#parse-mode), but only bold, italic, underline, strikethrough, spoiler and custom emoji: TDLib strips the rest of what `parseMode` can produce, and this server refuses it instead. `entitiesParsed` counts the formatting in the title and the tasks that the call itself submitted, as Telegram stored them, or, when its answer carries no checklist, as submitted but without custom emoji. It is not the count for the whole checklist: an edit that submits only plain text returns 0 even when other tasks are formatted. This server does not check the size limits above. Telegram documents an error for creating a checklist with too many tasks, but none for adding too many or for a text that is too long.
+A task is one line. The title and the tasks take [`parseMode`](#parse-mode), but only bold, italic, underline, strikethrough, spoiler, custom emoji and dates: TDLib strips the rest of what `parseMode` can produce, and this server refuses it instead. `entitiesParsed` counts the formatting in the title and the tasks that the call itself submitted, as Telegram stored them, or, when its answer carries no checklist, as submitted but without custom emoji. It is not the count for the whole checklist: an edit that submits only plain text returns 0 even when other tasks are formatted. This server does not check the size limits above. Telegram documents an error for creating a checklist with too many tasks, but none for adding too many or for a text that is too long.
 
 ### Replying to a Task
 
@@ -308,23 +308,109 @@ The two paths differ in what they can honestly report back. Telegram's `updateDe
 
 **Changed in v2.1.0.** `tg_drafts_set` now requires `parseMode` too, under the same rules; before, it had no such parameter and stored its text as plain. Migration: pass `parseMode: "plain"` to keep storing plain text, with `allowRawMarkdown: true` if the text looks like markdown, or `parseMode: "commonmark"` to have the markup parsed.
 
-The text tools (`tg_messages_send`, `tg_messages_edit`, `tg_messages_send_file`, `tg_media_send_album`, `tg_checklists_create`, `tg_checklists_add_tasks`, `tg_checklists_edit`, `tg_drafts_set`) require `parseMode` on every call — `'plain'` or `'commonmark'`, no default. The input schema carries the enum, so a call without a mode (or with the retired `'markdown'` alias) is rejected before it reaches Telegram.
+**Changed in v2.1.0.** `parseMode` also takes `'markdownv2'` and `'html'`, the [Bot API's own modes](#markdownv2-and-html). Calls that pass `'plain'` or `'commonmark'` need no change.
 
-In plain mode, text or captions that look like markdown — code fences, `` `inline code` ``, `**bold**`, `[text](url)`, `<https://autolink>`, `__underline__`, `~~strike~~`, `||spoiler||`, `![🙂](tg://emoji?id=…)` — are rejected with "text looks like markdown; pass parseMode='commonmark' to format it, or set allowRawMarkdown=true to send the characters literally". Set `allowRawMarkdown: true` to intentionally send such characters unformatted; it applies to plain mode only and is rejected elsewhere rather than silently ignored. The check asks the `commonmark` parser, so text that mode would send unchanged passes, unless it holds a run of three backticks or tildes: that counts as a fence even when nothing closes it. Backticks that enclose no [inline code](#inline-code), such as one on the left and two on the right in a message with fewer than two `||`, pass, and so does what a backslash keeps from being formatted.
+The text tools (`tg_messages_send`, `tg_messages_edit`, `tg_messages_send_file`, `tg_media_send_album`, `tg_checklists_create`, `tg_checklists_add_tasks`, `tg_checklists_edit`, `tg_drafts_set`) require `parseMode` on every call — `'plain'`, `'commonmark'`, `'markdownv2'` or `'html'`, no default. The input schema carries the enum, so a call without a mode (or with the retired `'markdown'` alias) is rejected before it reaches Telegram.
+
+In plain mode, text or captions that look like markdown — code fences, `` `inline code` ``, `**bold**`, `[text](url)`, `<https://autolink>`, `__underline__`, `~~strike~~`, `||spoiler||`, `![🙂](tg://emoji?id=…)` — are rejected with "text looks like markdown; pass parseMode='commonmark' to format it, or set allowRawMarkdown=true to send the characters literally". Set `allowRawMarkdown: true` to intentionally send such characters unformatted; it applies to plain mode only and is rejected elsewhere rather than silently ignored. The check asks the `commonmark` parser, so text that mode would send unchanged passes, unless it holds a run of three backticks or tildes: that counts as a fence even when nothing closes it. It looks for markdown only: HTML tags pass and are sent as written. Backticks that enclose no [inline code](#inline-code), such as one on the left and two on the right in a message with fewer than two `||`, pass, and so does what a backslash keeps from being formatted.
 
 The check leaves out some of what the parser does format. Doubled markers and links only count when they open a word, and the markers only when they touch the text between them, so ordinary code passes: `if (a||b)`, `2**3**2` and `Foo[T](x)` are not markdown. An image counts only when its target is a `tg://emoji` address, so `[![build](https://example.com/b.svg)](https://example.com)` passes. Single `*italic*`/`_italic_`, `>` quotes, backslashes, and code indented by four spaces at the start of the text or behind a blank line never trigger the check on their own. Inline code, `<autolink>` brackets and custom emoji, those `commonmark` would refuse included, trigger wherever they appear outside such indented code and outside links. The target of a link is read as an address and nothing else. The text of a link is read for markers and custom emoji, but not for inline code or autolinks.
 
 Pasted code can still be a link to the parser: a C++ lambda such as `[&](int a) {}` is rejected, and `allowRawMarkdown` sends it as written.
 
-Every text tool except `tg_drafts_set` reports `entitiesParsed` — how many FORMATTING entities the text sent by the call carries (bold, code, `[text](url)` links, …), present even when 0. Entities Telegram detects on its own — a bare URL, an `@mention`, a `#hashtag` — are excluded, so they cannot masquerade as parsed markdown in a plain send. The self-correction recipe: if a `commonmark` send returns `entitiesParsed: 0` despite formatting in the text, the markdown did not parse — fix the text and call `tg_messages_edit` with `parseMode: "commonmark"`, or `tg_checklists_edit` for a checklist this account sent. The exception is a text whose only formatting is custom emoji: Telegram drops one it does not accept without an error, so a 0 there says nothing about the markup — see [Custom Emoji](#custom-emoji).
+Every text tool except `tg_drafts_set` reports `entitiesParsed` — how many FORMATTING entities the text sent by the call carries (bold, code, `[text](url)` links, …), present even when 0. Entities Telegram detects on its own — a bare URL, an `@mention`, a `#hashtag` — are excluded, so they cannot masquerade as parsed markdown in a plain send. The self-correction recipe: if a `commonmark` send returns `entitiesParsed: 0` despite formatting in the text, the markdown did not parse — fix the text and call `tg_messages_edit` with `parseMode: "commonmark"`, or `tg_checklists_edit` for a checklist this account sent. A `markdownv2` or `html` text that does not parse is refused instead of sent. The exception in every mode is a text whose only formatting is custom emoji: Telegram drops one it does not accept without an error, so a 0 there says nothing about the markup — see [Custom Emoji](#custom-emoji).
 
 `tg_drafts_set` reports no `entitiesParsed`: Telegram answers a saved draft with a yes or no, not with the stored draft, and a count made on this side would only repeat what was submitted. To check a draft, read it back with `tg_drafts_list`, which returns the `entities` Telegram holds for each one; that tool is not offered when `TELEGRAM_ALLOWED_PEERS` is set. A draft that is blank once any markup is removed, such as a `commonmark` `>` on its own, is refused before the request: a draft needs text; saving an empty one is how a draft is cleared.
 
-A `commonmark` text or caption may hold at most 16384 characters including its markup, and a longer one is refused before it is parsed: split it into several messages. This is separate from Telegram's own limits on messages and captions, which count the text without the markup.
+In every mode but `plain`, a text or caption may hold at most 16384 characters including its markup, and a longer one is refused before it is parsed: split it into several messages. This is separate from Telegram's own limits on messages and captions, which count the text without the markup.
+
+### MarkdownV2 and HTML
+
+`parseMode: "markdownv2"` and `parseMode: "html"` follow the [formatting options of the Bot API](https://core.telegram.org/bots/api#formatting-options), so text written for a bot can be sent unchanged, unless it holds something the Bot API takes and this server refuses, as described below. Apart from the syntax, they differ from `commonmark` in this:
+
+- They are exact and unforgiving. A text with a mistake is refused before the request, with an error such as `markdownv2: line 1, column 5: the character "." is reserved here: write \. to send it`. Columns count characters. `commonmark` is forgiving: what it does not recognize goes out as text, within its known limitations, listed at the end of this page.
+- Formatting nests to any depth, where `commonmark` drops the inner one of `**bold *italic***`.
+- They add expandable quotes, mentions of users by ID and dates. In `commonmark`, a link to `tg://user?id=…` stays a link.
+
+Both take the source limit above and the rules on what may stand inside what: bold, italic, underline, strikethrough and spoiler hold each other and stand inside anything but code and dates; a link and a custom emoji hold no link, custom emoji, code, quote or date; a quote holds no quote; code and dates hold nothing, except that `<pre>` and `<code>` pair up in `html`. Where a text breaks these rules, the Bot API sends it without some of its formatting; this server refuses the text. Code or a date inside bold, italic, underline or strikethrough is allowed and splits that style in two, as in the Bot API, so `entitiesParsed` can be higher than the number of spans written. Inside a spoiler it is refused: the Bot API splits the spoiler too and shows the code or the date to everyone. Write the spoiler without code, or the code without a spoiler.
+
+The Bot API runs on TDLib, and what its documentation leaves open follows the TDLib source. In both modes:
+
+- An address without a scheme gets `http://`, the ASCII letters of the scheme and the host are put in lower case, and an address without a path gets a `/`: `example.com?a=b` is sent as `http://example.com/?a=b`. The exception is a `tg` or `ton` address with parameters, so `tg://resolve?domain=example` stays as it is. The schemes are `http`, `https`, `tg`, `ton` and `tonsite`, and the host of a web or `tonsite` address needs a dot unless it is an IPv6 address, as in `https://[2001:db8::1]/`. An address TDLib would not take is refused, where the Bot API sends the text without the link. An address without `://` that has an `@` before its first `/`, `?` or `#` is refused too, where the Bot API makes it a link to a website with a login: so `mailto:a@example.com` and `a@example.com` are refused, and `https://a@example.com/` is sent as it is. Write an e-mail address as text, without a link: Telegram links it on its own.
+- A link without an address, `[example\.com]` in `markdownv2` or `<a>example.com</a>` in `html`, takes its text for one.
+- A link to `tg://user?id=123456789` mentions that user, by ID and without a username. Telegram needs the user's access hash for it, which this server looks up as it does for a [numeric peer](peers.md). A user this account has no dialog with cannot be mentioned until a tool such as `tg_groups_members_list` or `tg_chats_get_admins` has listed them since the server started; until then the text is refused with an error that names the ID. A link to `tg://user` without a valid ID is refused too. With `TELEGRAM_ALLOWED_PEERS` set, a mention of a user who is not on the list is refused. In a checklist a mention is refused like any other link.
+- The emoji of a custom emoji is held to the [placeholder rules](#custom-emoji) of `commonmark`, except that it cannot be left empty.
+- A link, a custom emoji or a date around no text is refused. So is a spoiler around no text or around blanks alone, which are spaces of any width, the no-break space included, tabs and line breaks, but not zero-width characters: it hides nothing, and is mostly a sign of marks written twice around a text that should be hidden. Any other formatting around no text disappears, except an expandable quote in `markdownv2`, which is [refused](#markdownv2).
+- Carriage returns are removed from the text after the markup is read, so in `markdownv2` one can keep two markers apart, like the empty bold does. In a link's address, and in a text that stands for one, a carriage return counts as a part of it.
+
+A date carries a unix time, and its format tells the reader's client how to show it: either `r`, for a relative time, or up to three letters in this order: `w` for the day of the week, `d` or `D` for a short or a long date, `t` or `T` for a short or a long time. Without a format the text itself is shown. The unix time has to be positive. On reading, a date is an entity of the type `date_time` with `unixTime` and `dateTimeFormat`, and a mention by ID one of the type `mention_name` with `userId`. An expandable quote reads back as a plain `blockquote`.
+
+What the parsers produce is checked against the published documentation and the TDLib source. Not observed on a live account: whether Telegram keeps a date, an expandable quote and a mention by ID in a message, a caption, a draft and, for a date, a checklist sent by a user account, and what it does with a mention in a chat the user is not in. Compare `entitiesParsed` with what was written, or read the message back.
+
+#### MarkdownV2
+
+All of its syntax, which is also a message that can be sent:
+
+````text
+*bold*, _italic_, __underline__, ~strikethrough~, ||spoiler||
+*bold _italic bold ~italic bold strikethrough~_*
+[link](https://example.com/)
+[mention of a user](tg://user?id=123456789)
+![👍](tg://emoji?id=5368324170671202286)
+![22:45 tomorrow](tg://time?unix=1647531900&format=wDT)
+`inline code`
+```
+code block
+```
+```python
+code block in Python
+```
+>quote
+>its last line
+
+>expandable quote
+>its last line||
+````
+
+- Any character with a code from 1 to 126, which is every printable ASCII character, may have a `\` before it, and is then sent as it is. In text, each of ``_*[]()~`>#+-=|{}.!`` needs one unless it is markup, and so does a `\` that should be sent: `C:\dir` arrives as `C:dir`, and `C:\\dir` as `C:\dir`.
+- Inside code, only `` ` `` and `\` need one. In the address of a link, only `)` and `\` do.
+- `__` is always read as underline. Where italic ends right before underline does, put an empty bold between them: `___italic underline_**__`.
+- A quote starts with a `>` at the start of a line, where any more of them right behind it are dropped, and ends at the first line without one. A line break inside code or an address does not end it, and a `>` behind that break is a part of the code or the address; neither does a line break behind a `\`. The line break at its end is a part of the quote. A `||` at its very end makes it expandable. Formatting opened in a quote has to close in it.
+- A `||` at the very end of a quote hides nothing unless a spoiler is already open there: it only makes the quote expandable. In `>SECRET||` the text is sent readable. Begin a spoiler in front of its text, on the same line, as in `>||SECRET||`. Two forms that the Bot API takes are refused here: an empty spoiler, as in `||||SECRET||||`, and an expandable quote without text, such as a line that holds `>||` alone. Blanks do not count as text in either.
+- An image is a custom emoji or a date, nothing else. Without the `!`, `[👍](tg://emoji?id=5368324170671202286)` is an ordinary link.
+- The word right behind the opening fence is the language, when a space, a tab or a line break follows it. A line break right behind it, or right behind the fence when there is no language, is dropped.
+
+#### HTML
+
+All of its tags, which is also a message that can be sent:
+
+```html
+<b>bold</b>, <strong>bold</strong>
+<i>italic</i>, <em>italic</em>
+<u>underline</u>, <ins>underline</ins>
+<s>strikethrough</s>, <strike>strikethrough</strike>, <del>strikethrough</del>
+<tg-spoiler>spoiler</tg-spoiler>, <span class="tg-spoiler">spoiler</span>
+<b>bold <i>italic bold <s>italic bold strikethrough</s></i></b>
+<a href="https://example.com/">link</a>
+<a href="tg://user?id=123456789">mention of a user</a>
+<tg-emoji emoji-id="5368324170671202286">👍</tg-emoji>
+<tg-time unix="1647531900" format="wDT">22:45 tomorrow</tg-time>
+<code>inline code</code>
+<pre>code block</pre>
+<pre><code class="language-python">code block in Python</code></pre>
+<blockquote>quote</blockquote>
+<blockquote expandable>expandable quote</blockquote>
+```
+
+- Any other tag is refused, `<br>`, `<p>` and `<span>` of another class included. A line break is written as a line break.
+- `<` has to be written as `&lt;`. The named entities are `&lt;`, `&gt;`, `&amp;` and `&quot;`; numeric ones such as `&#128077;` and `&#x1F44D;` work too, up to nine characters before the semicolon, except half of a surrogate pair, which is refused. End every entity with its semicolon: without it, a letter or digit right behind can be read as part of the entity, so `&ltb` is sent as written and `&#605` is one character, not `<5`. When anything else follows, it is still decoded, in an address too: there `&lt=5` stands for `<=5`, and the parameter is written `&amp;lt=5`. Any other `&` is sent as written, so `AT&T` and `&nbsp;` stay as they are.
+- Tag names are read in any case, attribute names in lower case only. An attribute the tag does not have is ignored. A value may stand without quotes when it holds only letters, digits, periods and hyphens, but then it is put in lower case, so `format=wDT` is read as `wdt`: write the quotes.
+- Every tag has to be closed, the last one opened first. `</>` closes the last one opened, whatever it is.
+- A language is taken from `<code>` only when it stands alone inside `<pre>`, or around it.
 
 ### Custom Emoji
 
-In `commonmark` mode a custom emoji is written the way the Bot API's MarkdownV2 writes it, as an image whose target is the emoji's document id:
+In the `commonmark` and `markdownv2` modes a custom emoji is written as an image whose target is the emoji's document id. The rest of this section is about `commonmark`; `html` has a [tag](#html) for it:
 
 ```text
 Deployed ![🤖](tg://emoji?id=5384247740446315685) and done
@@ -384,7 +470,7 @@ Windows line endings (CRLF) are read as line feeds, in code and outside it.
 
 ## Messages as Markdown
 
-`tg_messages_list`, `tg_messages_get`, `tg_messages_context`, `tg_messages_search` and `tg_messages_search_global` accept an optional `includeMarkdown` (default `false`). With it on, a message carries `textMarkdown`: its `text` with the formatting from its `entities` written as `commonmark` source. Pass that to a tool that takes [`parseMode`](#parse-mode) with `parseMode: "commonmark"`, and it is parsed into the same text with the same formatting. The checklist tools take [less formatting](#writing-checklists) than that and refuse the rest. A message in `messages[]` then looks like this:
+`tg_messages_list`, `tg_messages_get`, `tg_messages_context`, `tg_messages_search` and `tg_messages_search_global` accept an optional `includeMarkdown` (default `false`). With it on, a message carries `textMarkdown`: its `text` with the formatting from its `entities` written as `commonmark` source. Pass that to a tool that takes [`parseMode`](#parse-mode) with `parseMode: "commonmark"`, and it is parsed into the same text with the same formatting; `markdownv2` and `html` have another syntax and do not read it that way. The checklist tools take [less formatting](#writing-checklists) than that and refuse the rest. A message in `messages[]` then looks like this:
 
 ```json
 {
@@ -398,7 +484,7 @@ Characters of the text that could be read as markup are escaped, so `2 * 3` beco
 
 The server parses every `textMarkdown` before returning it and compares the result with the message. When anything differs, **the field is absent**; read `text` and `entities` then. An absent field therefore does not mean that the message has no formatting. A message without text has no `textMarkdown` either. For any other, the reason is usually one of these:
 
-- Formatting that `commonmark` has no syntax for: a mention of a user by ID (`mention_name`), a collapsed quote, and any kind that `entities` does not show.
+- Formatting that `commonmark` has no syntax for: a mention of a user by ID (`mention_name`), a date (`date_time`), a collapsed quote, and any kind that `entities` does not show.
 - Formatting entities that overlap without one containing the other, unless one of them is a quote.
 - A quote that does not cover whole lines, and two quotes on consecutive lines.
 - Formatting other than a quote inside inline code or a code block.

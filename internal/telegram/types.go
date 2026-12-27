@@ -144,6 +144,10 @@ type Entity struct {
 	// CustomEmojiID is a decimal string: a document ID needs 63 bits, more
 	// than a client that parses JSON numbers as float64 can hold.
 	CustomEmojiID string `json:"customEmojiId,omitempty"`
+	// UnixTime and DateTimeFormat are the unix_time and date_time_format of the
+	// Bot API. Without a format the date is shown as the text of the entity.
+	UnixTime       int    `json:"unixTime,omitempty"`
+	DateTimeFormat string `json:"dateTimeFormat,omitempty"`
 }
 
 // User represents a simplified Telegram user.
@@ -464,17 +468,14 @@ type SearchGlobalPage struct {
 // ParseMode values understood by the Telegram wrapper.
 //
 // ParseModePlain is the explicit "no formatting" mode; the tool layer
-// requires callers to choose it or ParseModeCommonMark on every call.
+// requires callers to choose it or one of the others on every call.
 //
 // ParseModeMarkdown is a legacy alias for the same parser as
 // ParseModeCommonMark. The tool boundary no longer accepts it — the
 // wrapper keeps recognising it purely as internal defense in depth.
 //
-// ParseModeMarkdownV2 and ParseModeHTML are names the tool layer knows
-// (it rejects them with ErrParseModeNotImplemented, and the input
-// schema's enum turns them away earlier still) — the wrapper itself
-// implements neither: it formats only what IsCommonMarkParseMode
-// accepts and treats every other value as plain.
+// ParseModeMarkdownV2 and ParseModeHTML are the Bot API's own modes.
+// ParseText reads every mode, and takes a value it does not know for plain.
 const (
 	ParseModePlain      = "plain"
 	ParseModeMarkdown   = "markdown"

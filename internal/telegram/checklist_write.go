@@ -32,7 +32,7 @@ var ErrChecklistTaskLines = errors.New("a checklist task is one line of text")
 // ErrChecklistFormatting is returned for formatting Telegram's own client
 // library strips from a checklist.
 var ErrChecklistFormatting = errors.New(
-	"of the formatting parseMode offers, a checklist takes only bold, italic, underline, strikethrough, spoiler and custom emoji",
+	"of the formatting parseMode offers, a checklist takes only bold, italic, underline, strikethrough, spoiler, custom emoji and dates",
 )
 
 // NewChecklist describes a checklist to create. Its tasks get the IDs 1, 2, 3
@@ -374,12 +374,16 @@ func taskText(source, parseMode string) (tg.TextWithEntities, error) {
 }
 
 func checklistText(source, parseMode string) (tg.TextWithEntities, error) {
-	text := tg.TextWithEntities{Text: source}
-	if IsCommonMarkParseMode(parseMode) {
-		text.Text, text.Entities = ParseMarkdown(source)
-	}
+	var (
+		text tg.TextWithEntities
+		err  error
+	)
+
+	text.Text, text.Entities, err = ParseText(source, parseMode)
 
 	switch {
+	case err != nil:
+		return text, err
 	case strings.TrimSpace(text.Text) == "":
 		return text, ErrChecklistBlank
 	case len(keptEntities(text.Entities)) != len(text.Entities):

@@ -13,7 +13,7 @@ import (
 type DraftsSetParams struct {
 	Peer      string `json:"peer"              jsonschema:"@username, t.me/ link, or numeric ID"`
 	Text      string `json:"text"              jsonschema:"Draft message text"`
-	ParseMode string `json:"parseMode"         jsonschema:"'plain' (no formatting) or 'commonmark' (CommonMark subset)"`
+	ParseMode string `json:"parseMode"         jsonschema:"How text is formatted"`
 	ReplyTo   *int   `json:"replyTo,omitempty" jsonschema:"Message ID to reply to"`
 
 	// AllowRawMarkdown skips the plain-mode markdown lint.
@@ -78,7 +78,7 @@ func validateDraftParams(params *DraftsSetParams) error {
 func DraftsSetTool() *mcp.Tool {
 	return &mcp.Tool{
 		Name:        "tg_drafts_set",
-		Description: "Set a draft message in a Telegram chat (parseMode is required: 'plain' or 'commonmark')",
+		Description: "Set a draft message in a Telegram chat (parseMode is required: 'plain', 'commonmark', 'markdownv2' or 'html')",
 		InputSchema: textInputSchema[DraftsSetParams](),
 		Annotations: idempotentAnnotations(),
 	}

@@ -207,23 +207,12 @@ func TestTruncateText_ZeroMax(t *testing.T) {
 }
 
 func TestValidateParseMode_Allowed(t *testing.T) {
-	cases := []string{"plain", "commonmark", "Plain", "COMMONMARK"}
+	cases := []string{"plain", "commonmark", "markdownv2", "html", "Plain", "COMMONMARK", "MarkdownV2", "HTML"}
 
 	for _, mode := range cases {
 		err := validateParseMode(mode)
 		if err != nil {
 			t.Errorf("validateParseMode(%q) = %v, want nil", mode, err)
-		}
-	}
-}
-
-func TestValidateParseMode_NotImplemented(t *testing.T) {
-	cases := []string{"html", "markdownv2", "HTML", "MarkdownV2"}
-
-	for _, mode := range cases {
-		err := validateParseMode(mode)
-		if !errors.Is(err, ErrParseModeNotImplemented) {
-			t.Errorf("validateParseMode(%q) = %v, want ErrParseModeNotImplemented", mode, err)
 		}
 	}
 }

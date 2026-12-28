@@ -65,6 +65,7 @@ type Wrapper struct {
 	contacts       atomic.Pointer[heldFailure] // the last contact lookup, its err nil if it was answered
 	dialogsRead    atomic.Int64                // when the last complete read of the dialogs down to its floor began
 	recentFailure  atomic.Pointer[heldFailure]
+	minUsers       minUsers
 	warmSF         singleflight.Group
 	cfg            atomic.Pointer[cachedServerConfig]
 	cfgSF          singleflight.Group
@@ -529,7 +530,7 @@ func historyPageResult(
 		return historyPageData{}, errors.Wrap(err, what)
 	}
 
-	w.cacheReply(result)
+	w.cacheChatReply(peer, result)
 
 	msgs, total := extractMessages(result, peer)
 	raw := rawHistoryMessages(result)
@@ -781,7 +782,7 @@ func (w *Wrapper) GetMessages(ctx context.Context, peer InputPeer, ids []int) ([
 		return nil, errors.Wrap(err, "getting messages")
 	}
 
-	w.cacheReply(result)
+	w.cacheChatReply(peer, result)
 
 	msgs, _ := extractMessages(result, peer)
 
@@ -811,7 +812,7 @@ func (w *Wrapper) SearchMessages(
 		}
 	}
 
-	w.cacheReply(result)
+	w.cacheChatReply(peer, result)
 
 	msgs, total := extractMessages(result, peer)
 
@@ -1439,7 +1440,7 @@ func (w *Wrapper) SearchContacts(ctx context.Context, query string, limit int) (
 	truncated := len(contacts) > limit
 	contacts = contacts[:min(len(contacts), limit)]
 
-	w.cacheContacts(contacts)
+	w.cacheFound(contacts)
 
 	// An own list exactly at the limit may have been cut by it; a longer one
 	// shows the server did not cut it.
@@ -3418,7 +3419,7 @@ func (w *Wrapper) getAnyMessage(ctx context.Context, peer InputPeer, msgID int) 
 		return nil, errors.Wrap(err, "fetching message")
 	}
 
-	w.cacheReply(result)
+	w.cacheChatReply(peer, result)
 
 	return firstRawMessage(result, peer)
 }

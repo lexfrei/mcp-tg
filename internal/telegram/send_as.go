@@ -165,8 +165,9 @@ func (w *Wrapper) cacheReply(result tg.MessagesMessagesClass) {
 	}
 }
 
-// cacheContacts remembers contacts among the peers that StoreSeen cannot evict.
-func (w *Wrapper) cacheContacts(users []tg.UserClass) {
+// cacheFound remembers users a lookup went out to find, which StoreSeen cannot
+// evict.
+func (w *Wrapper) cacheFound(users []tg.UserClass) {
 	w.cache.StoreAll(slices.Collect(maps.Values(inputPeersByKey(nil, users))))
 }
 

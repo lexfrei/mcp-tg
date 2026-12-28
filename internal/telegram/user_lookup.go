@@ -26,6 +26,7 @@ const (
 	stepCache    lookupStep = "cache"
 	stepChannel  lookupStep = "channel request"
 	stepSelf     lookupStep = "own profile"
+	stepMessage  lookupStep = "message"
 	stepContacts lookupStep = "contacts"
 	stepRecent   lookupStep = "recent dialogs"
 	stepScan     lookupStep = "full scan"
@@ -69,7 +70,7 @@ func (w *Wrapper) lookupByID(ctx context.Context, peer InputPeer) (InputPeer, bo
 }
 
 // resolveUserByID looks for a user's access hash where the account can have
-// one, the cheapest place first: its own profile, the contact list, the
+// one, the cheapest place first: its own profile, a message, the contact list, the
 // dialogs that are new since they were last read, the whole dialog list. What
 // a failed step did read is cached, so its error matters only when the user is
 // not found.
@@ -89,6 +90,7 @@ func (w *Wrapper) resolveUserByID(ctx context.Context, userID int64) (InputPeer,
 		name lookupStep
 		run  func(context.Context) error
 	}{
+		{stepMessage, func(ctx context.Context) error { return w.fetchMinUser(ctx, userID) }},
 		{stepContacts, w.refreshContacts},
 		{stepRecent, w.readRecentDialogs},
 		{stepScan, w.warmDialogsCache},

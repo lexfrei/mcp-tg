@@ -1430,7 +1430,7 @@ func (w *Wrapper) SearchContacts(ctx context.Context, query string, limit int) (
 	truncated := len(contacts) > limit
 	contacts = contacts[:min(len(contacts), limit)]
 
-	w.cachePeersOf(nil, contacts)
+	w.cacheContacts(contacts)
 
 	// An own list exactly at the limit may have been cut by it; a longer one
 	// shows the server did not cut it.

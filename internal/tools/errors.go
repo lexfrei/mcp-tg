@@ -281,7 +281,7 @@ var ErrSearchCriteriaRequired = errors.New("query, filter or from is required")
 // error. Sending it on would fail with a server error naming neither the
 // parameter nor the remedy.
 var ErrFromUnresolved = errors.New(
-	"from resolved without an access hash; pass @username, or find the peer in the dialog list first",
+	"from resolved without an access hash; pass @username, or read a chat the sender wrote in first",
 )
 
 // ErrPartialCursor is returned when only part of the global search

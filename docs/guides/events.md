@@ -2,7 +2,9 @@
 
 A client can ask the server what is new in a chat and have an agent react to it, without the agent sitting in a tool call. This uses the MCP [Events extension](https://github.com/modelcontextprotocol/ext-events) (`io.modelcontextprotocol/events`, in Beta), by poll.
 
-The extension is defined for protocol revision `2026-07-28` and later. A client on that revision sees it in the capabilities `server/discover` returns, over stdio and HTTP alike. A client on an older revision is not offered it, and its events requests are answered with `-32601` (method not found). Such a client can use [`tg_messages_wait` or a resource subscription](resources.md#subscriptions) instead.
+The server only offers events. `events/list` and `events/poll` are requests of the client, not tools, so whether a model can use them is the client's decision: in a client that does not support the extension, nothing on this page is within the model's reach. [`tg_messages_wait`](resources.md#waiting-without-a-subscription) works from any client that can call a tool.
+
+The extension is defined for protocol revision `2026-07-28` and later. A client on that revision sees it in the capabilities `server/discover` returns, over stdio and HTTP alike. A client on an older revision is not offered it, and its events requests are answered with `-32601` (method not found). Such a client can call `tg_messages_wait` instead, or use a [resource subscription](resources.md#subscriptions) if it supports them.
 
 ## Event types
 

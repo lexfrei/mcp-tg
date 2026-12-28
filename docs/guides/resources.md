@@ -13,6 +13,8 @@ The `{peer}` placeholder accepts the identifier formats described in [Peers](pee
 
 `tg://chat/{peer}/messages` is subscribable. After `resources/subscribe`, every new message in that chat pushes a `resources/updated` notification for the exact URI you subscribed with, so a client can re-read the resource instead of polling. Subscribe resolves the peer once; an unresolvable peer fails the subscribe. Only the `/messages` resource is watched — subscribing to the bare `tg://chat/{peer}` info resource is accepted but never pushes. A subscription ends with an unsubscribe or with the session that made it: on stdio when the client exits, over HTTP when the client closes its `subscriptions/listen` request. Once the session has ended, nothing of it stays on the server.
 
+The server only offers subscriptions. `resources/subscribe` and `subscriptions/listen` are requests of the client, not tools, so whether a model can follow a chat this way is the client's decision. The same goes for the `tg://chat/{peer}/messages` template itself: a client may show the model the plain resources and not the templates. [`tg_messages_wait`](#waiting-without-a-subscription) works from any client that can call a tool.
+
 Two known limitations:
 
 - Over HTTP, subscriptions need a client on protocol revision `2026-07-28`, which holds them on a `subscriptions/listen` request and receives the updates there. The HTTP transport is stateless, so a `resources/subscribe` from a client on an older revision is accepted and then forgotten as soon as the request returns: there is no session to keep it, and nothing reaches such a client outside a request of its own. Over stdio every revision works.

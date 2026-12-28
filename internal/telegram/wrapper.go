@@ -30,6 +30,9 @@ const (
 	// account cannot spin forever; a normal folder exhausts (the server
 	// returns a complete *tg.MessagesDialogs) long before this cap.
 	warmDialogsMaxPages = 50
+	// warmScanInterval is how long a completed warm stands. Dialogs that
+	// appear meanwhile are found by readRecentDialogs.
+	warmScanInterval    = time.Hour
 	warmDialogsThrottle = 60 * time.Second
 	// warmRetryFirst is how long a failed warm waits before the next one.
 	// Each further failure doubles the wait, up to warmDialogsThrottle.
@@ -60,6 +63,8 @@ type Wrapper struct {
 	warmedAt       atomic.Int64
 	warmFailure    atomic.Pointer[heldFailure]
 	contacts       atomic.Pointer[heldFailure] // the last contact lookup, its err nil if it was answered
+	dialogsRead    atomic.Int64                // when the last complete read of the dialogs down to its floor began
+	recentFailure  atomic.Pointer[heldFailure]
 	warmSF         singleflight.Group
 	cfg            atomic.Pointer[cachedServerConfig]
 	cfgSF          singleflight.Group
@@ -175,11 +180,7 @@ func (w *Wrapper) ResolvePeer(
 		return peer, nil
 	}
 
-	if cached, hit := w.cache.Lookup(peer.Type, peer.ID); hit {
-		return cached, nil
-	}
-
-	resolved, ok, err := w.resolveByID(ctx, peer)
+	resolved, ok, err := w.lookupByID(ctx, peer)
 	if err != nil {
 		return InputPeer{}, err
 	}
@@ -2586,6 +2587,8 @@ func (w *Wrapper) pinnedDialogs(ctx context.Context, archived bool) ([]Dialog, e
 		folderID = warmArchiveFolderID
 	}
 
+	countRequest(ctx)
+
 	result, err := w.api.MessagesGetPinnedDialogs(ctx, folderID)
 	if err != nil {
 		return nil, errors.Wrap(err, "getting pinned dialogs")
@@ -2830,12 +2833,16 @@ func (w *Wrapper) serverConfig(ctx context.Context) (*cachedServerConfig, error)
 // cancelled context or an exhausted FLOOD_WAIT says nothing about the peer,
 // and swallowing it would hide the actionable error behind a second doomed
 // request. Those propagate.
-func (w *Wrapper) resolveByID(ctx context.Context, peer InputPeer) (InputPeer, bool, error) {
+func (w *Wrapper) resolveByID(ctx context.Context, peer InputPeer) (InputPeer, lookupStep, error) {
 	switch peer.Type {
 	case PeerChannel:
 		err := w.fetchChannelByID(ctx, peer.ID)
 		if err != nil {
-			return InputPeer{}, false, err
+			return InputPeer{}, stepNone, err
+		}
+
+		if cached, hit := w.cache.Lookup(PeerChannel, peer.ID); hit {
+			return cached, stepChannel, nil
 		}
 
 	case PeerUser:
@@ -2843,12 +2850,9 @@ func (w *Wrapper) resolveByID(ctx context.Context, peer InputPeer) (InputPeer, b
 
 	case PeerChat:
 		// Basic groups carry no access hash by design.
-		return InputPeer{}, false, nil
 	}
 
-	cached, hit := w.cache.Lookup(peer.Type, peer.ID)
-
-	return cached, hit, nil
+	return InputPeer{}, stepNone, nil
 }
 
 // selfPeer returns the account's own user, keeping the first answer that
@@ -2859,6 +2863,8 @@ func (w *Wrapper) selfPeer(ctx context.Context) (InputPeer, error) {
 	if self := w.self.Load(); self != nil {
 		return *self, nil
 	}
+
+	countRequest(ctx)
 
 	users, err := w.api.UsersGetUsers(ctx, []tg.InputUserClass{&tg.InputUserSelf{}})
 	if operational(ctx, err) {
@@ -2889,6 +2895,8 @@ func (w *Wrapper) fetchChannelByID(ctx context.Context, channelID int64) error {
 		if _, hit := w.cache.Lookup(PeerChannel, channelID); hit {
 			return nil
 		}
+
+		countRequest(ctx)
 
 		chats, err := w.api.ChannelsGetChannels(ctx, []tg.InputChannelClass{
 			&tg.InputChannel{ChannelID: channelID},
@@ -2984,12 +2992,12 @@ func operational(ctx context.Context, err error) bool {
 	return flood
 }
 
-// warmDialogsCache paginates the full dialog list once per throttle window
-// to populate the peer cache with access hashes for all joined chats. It is
-// the only client-side source of a USER's access hash, so a cold numeric
-// user lookup goes through it. Peers cached by pages that did succeed still
-// help — ResolvePeer consults the cache afterwards either way, so a partial
-// scan never loses ground and a failed one needs no report.
+// warmDialogsCache paginates the full dialog list, at most once per
+// warmScanInterval, to populate the peer cache with access hashes for all
+// joined chats. It is the last place a cold numeric user is looked for. Peers
+// cached by pages that did succeed still help — ResolvePeer consults the cache
+// afterwards either way, so a partial scan never loses ground and a failed one
+// needs no report.
 //
 // Concurrency: `shared` collapses racing callers onto ONE warm, so a caller
 // that arrives while a warm is in flight WAITS for it and then observes the
@@ -3009,7 +3017,13 @@ func (w *Wrapper) warmDialogsCache(ctx context.Context) error {
 			return err
 		}
 
-		capped, err := w.paginateWarmDialogs(ctx)
+		started := time.Now()
+
+		capped, err := w.paginateWarmDialogs(ctx, time.Time{})
+		if err == nil {
+			w.dialogsRead.Store(started.UnixNano())
+		}
+
 		w.recordWarm(ctx, capped, err)
 
 		return err
@@ -3019,7 +3033,7 @@ func (w *Wrapper) warmDialogsCache(ctx context.Context) error {
 }
 
 // warmSettled reports whether no scan is due: the last one completed within
-// the throttle window, or it failed and its retry is not due, in which case
+// warmScanInterval, or it failed and its retry is not due, in which case
 // the error is that failure.
 func (w *Wrapper) warmSettled() (bool, error) {
 	if w.warmThrottled() {
@@ -3035,11 +3049,7 @@ func (w *Wrapper) warmSettled() (bool, error) {
 }
 
 // recordWarm stamps a completed warm or schedules the retry of a failed one.
-// Its hold is separate from warmedAt because resolveUserByID clears that stamp
-// on a throttled miss, which would let every second lookup repeat a scan that
-// fails each time. A capped scan waits the whole throttle window at once: the
-// next one stops at the same cap. A cancellation schedules nothing, since it
-// says nothing about the dialog list.
+// A cancellation schedules nothing, since it says nothing about the dialog list.
 func (w *Wrapper) recordWarm(ctx context.Context, capped bool, err error) {
 	if err == nil {
 		w.warmedAt.Store(time.Now().UnixNano())
@@ -3052,8 +3062,15 @@ func (w *Wrapper) recordWarm(ctx context.Context, capped bool, err error) {
 		return
 	}
 
+	w.warmFailure.Store(holdDialogsFailure(w.warmFailure.Load(), capped, err))
+}
+
+// holdDialogsFailure holds a failed read of the dialog list for longer than the
+// last one was held. One that met the page cap waits the whole throttle window
+// at once: the next one stops at the same cap.
+func holdDialogsFailure(last *heldFailure, capped bool, err error) *heldFailure {
 	wait := warmRetryFirst
-	if last := w.warmFailure.Load(); last != nil {
+	if last != nil {
 		wait = min(2*last.wait, warmDialogsThrottle)
 	}
 
@@ -3062,21 +3079,22 @@ func (w *Wrapper) recordWarm(ctx context.Context, capped bool, err error) {
 	}
 
 	failure := holdFailure(err, wait)
-	w.warmFailure.Store(&failure)
+
+	return &failure
 }
 
-// warmThrottled reports whether a warm completed within the throttle
-// window. The stamp is set only on success, so a set-and-recent stamp
-// always follows a warm that finished.
+// warmThrottled reports whether a warm completed within warmScanInterval.
+// The stamp is set only on success, so a set-and-recent stamp always follows a
+// warm that finished.
 func (w *Wrapper) warmThrottled() bool {
 	prev := w.warmedAt.Load()
 
-	return prev != 0 && time.Now().UnixNano()-prev < int64(warmDialogsThrottle)
+	return prev != 0 && time.Now().UnixNano()-prev < int64(warmScanInterval)
 }
 
-// paginateWarmDialogs scans both folders. It reports whether either hit the
-// scan cap apart from the error, which may be the other folder's.
-func (w *Wrapper) paginateWarmDialogs(ctx context.Context) (bool, error) {
+// paginateWarmDialogs scans both folders down to floor. It reports whether
+// either hit the scan cap apart from the error, which may be the other folder's.
+func (w *Wrapper) paginateWarmDialogs(ctx context.Context, floor time.Time) (bool, error) {
 	// Scan the main list (folder 0, left implicit: the cache wants whatever
 	// the server returns, archived or not) AND the archive — always both,
 	// even if one fails. Only folder 1 is sure to list the archive, so a
@@ -3091,7 +3109,7 @@ func (w *Wrapper) paginateWarmDialogs(ctx context.Context) (bool, error) {
 	)
 
 	for _, folderID := range []int{0, warmArchiveFolderID} {
-		err := w.warmFolder(ctx, folderID)
+		err := w.warmFolder(ctx, folderID, floor)
 		capped = capped || errors.Is(err, ErrDialogScanLimit)
 		warmErr = longerFlood(warmErr, err)
 	}
@@ -3099,10 +3117,11 @@ func (w *Wrapper) paginateWarmDialogs(ctx context.Context) (bool, error) {
 	return capped, warmErr
 }
 
-// warmFolder paginates one peer folder into the cache. It succeeds (nil)
-// only when the folder is scanned to exhaustion — the server returns a
-// complete *tg.MessagesDialogs, or a page shorter than asked for with no
-// place to go on from. Every other exit is an error: a page fetch that
+// warmFolder paginates one peer folder into the cache, newest dialogs first.
+// It succeeds (nil) only when it has passed floor, which a zero one never is,
+// or scanned the folder to exhaustion — the server returns a complete
+// *tg.MessagesDialogs, or a page shorter than asked for with no place to go
+// on from. Every other exit is an error: a page fetch that
 // fails, a full page with no such place (ErrDialogScanStalled), or the
 // safety bound reached with the folder still not exhausted
 // (ErrDialogScanLimit) leaves the scan incomplete, and only a completed
@@ -3110,11 +3129,13 @@ func (w *Wrapper) paginateWarmDialogs(ctx context.Context) (bool, error) {
 // list would be treated as the whole one for the rest of the window. Peers
 // cached by earlier pages still help; ResolvePeer consults the cache either
 // way.
-func (w *Wrapper) warmFolder(ctx context.Context, folderID int) error {
+func (w *Wrapper) warmFolder(ctx context.Context, folderID int, floor time.Time) error {
 	archived := folderID == warmArchiveFolderID
 	cursor := dialogOffset{peer: &tg.InputPeerEmpty{}}
 
 	for range warmDialogsMaxPages {
+		countRequest(ctx)
+
 		result, err := w.api.MessagesGetDialogs(ctx, dialogsRequest(cursor, warmDialogsPageLimit, archived))
 		if err != nil {
 			return errors.Wrap(err, "fetching dialog page")
@@ -3127,30 +3148,43 @@ func (w *Wrapper) warmFolder(ctx context.Context, folderID int) error {
 			return nil
 		}
 
-		next := w.lastDialogPlace(slice)
-		if next.pinned && cursor.date == 0 {
-			_, err = w.pinnedDialogs(ctx, archived)
-			if err != nil {
-				return err
+		next, err := w.nextWarmPlace(ctx, slice, cursor, archived)
+		if err != nil {
+			return err
+		}
+
+		if !next.advancesFrom(cursor) {
+			if len(slice.Dialogs) < warmDialogsPageLimit {
+				return nil
 			}
 
-			next = afterPinned()
+			return errors.Wrapf(ErrDialogScanStalled, "folder %d", folderID)
 		}
 
-		if next.advancesFrom(cursor) {
-			cursor = next
-
-			continue
-		}
-
-		if len(slice.Dialogs) < warmDialogsPageLimit {
+		if int64(next.date) < floor.Unix() {
 			return nil
 		}
 
-		return errors.Wrapf(ErrDialogScanStalled, "folder %d", folderID)
+		cursor = next
 	}
 
 	return errors.Wrapf(ErrDialogScanLimit, "folder %d", folderID)
+}
+
+// nextWarmPlace returns where the page after slice starts. A first page that
+// ends among the pinned dialogs may not hold all of them, so the pinned list
+// is cached whole and the scan goes on after it.
+func (w *Wrapper) nextWarmPlace(
+	ctx context.Context, slice *tg.MessagesDialogsSlice, cursor dialogOffset, archived bool,
+) (dialogOffset, error) {
+	next := w.lastDialogPlace(slice)
+	if !next.pinned || cursor.date != 0 {
+		return next, nil
+	}
+
+	_, err := w.pinnedDialogs(ctx, archived)
+
+	return afterPinned(), err
 }
 
 // lastDialogPlace returns the offset of the last dialog on the page that is

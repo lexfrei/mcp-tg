@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strconv"
 	"testing"
+	"time"
 
 	"github.com/gotd/td/bin"
 	"github.com/gotd/td/tg"
@@ -49,6 +50,9 @@ type dialogServer struct {
 	archivedAt func(idx int) bool
 	// pinnedErr answers the request for the pinned list.
 	pinnedErr error
+	// newest dates the first unpinned dialogs; each later group is a second
+	// older. Zero is a date long past.
+	newest time.Time
 
 	requests []*tg.MessagesGetDialogsRequest
 }
@@ -104,7 +108,12 @@ func (server *dialogServer) date(idx int) int {
 		return server.pinned - idx
 	}
 
-	return 100000 - idx/max(server.perDate, 1)
+	newest := 100000
+	if !server.newest.IsZero() {
+		newest = int(server.newest.Unix())
+	}
+
+	return newest - idx/max(server.perDate, 1)
 }
 
 // start is the index the page begins at: after the cursor's dialog, found

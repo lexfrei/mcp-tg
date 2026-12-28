@@ -769,3 +769,47 @@ func TestPoll_PeerResolvedToNothing(t *testing.T) {
 	_, err := newPoller(&scriptedClient{}).handle(context.Background(), nil, pollParams(at(10)))
 	checkCode(t, err, jsonrpc.CodeInvalidParams)
 }
+
+// A numeric user without an access hash is a lookup that may succeed later, so
+// a watch that has begun waits for it where it stands: an error could end it.
+func TestPoll_UnresolvedUserKeepsAStartedWatch(t *testing.T) {
+	client := newScriptedClient(10)
+	client.peer = telegram.InputPeer{Type: telegram.PeerUser, ID: friendID}
+	poll := newPoller(client)
+	cursor := "2:9"
+
+	result, err := poll.handle(context.Background(), nil, pollParams(cursor))
+	if err != nil {
+		t.Fatalf("unresolved: %v", err)
+	}
+
+	if len(result.Events) != 0 || result.Cursor != cursor || result.Truncated || result.HasMore || result.NextPollMs != unresolvedPollMs {
+		t.Errorf("unresolved: %+v, want no events, the same cursor and a later poll", result)
+	}
+
+	client.peer.AccessHash = 9
+
+	for _, want := range []int{1, 0} {
+		result, err = poll.handle(context.Background(), nil, pollParams(cursor))
+		if err != nil || len(result.Events) != want || result.Cursor != "2:10" || result.NextPollMs != nextPollMs {
+			t.Fatalf("resolved: %+v, %v; want %d events", result, err, want)
+		}
+
+		cursor = result.Cursor
+	}
+}
+
+// Without a cursor there is no watch to keep, and whoever starts one has to
+// learn that it sees nothing.
+func TestPoll_UnresolvedUserFailsTheFirstPoll(t *testing.T) {
+	client := &scriptedClient{peer: telegram.InputPeer{Type: telegram.PeerUser, ID: friendID}}
+	params := pollParams("")
+	params.Cursor = nil
+
+	_, err := newPoller(client).handle(context.Background(), nil, params)
+
+	wire := checkCode(t, err, jsonrpc.CodeInternalError)
+	if !strings.Contains(wire.Message, tools.UnresolvedUserHint) {
+		t.Errorf("message = %q, want it to say when a numeric user ID works", wire.Message)
+	}
+}

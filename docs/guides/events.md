@@ -76,6 +76,7 @@ The first `events/poll` with a `null` cursor returns no events and a cursor for 
 
 - `nextPollMs` suggests 5000 milliseconds between polls. A poll normally reads the chat history once, and twice when the answer to that read cannot be used and it reads the newest messages instead. Each event type is polled on its own, so watching both in one chat doubles the reads. A username lookup is reused for an hour, so after the username moves to another chat the server can go on watching the old one for that long.
 - One poll normally reads up to the next 99 messages after the cursor, of every kind and whoever sent them. `hasMore: true` means that more may follow, because Telegram's page came back full or because `maxEvents` cut the answer: poll again at once with the new cursor. It can come with no events for either event type: for example when none of the messages read was of the polled type, or all were the account's own.
+- A numeric user ID can name somebody the account [cannot address yet](peers.md#peer-resolution). A first poll for them fails with `-32603`. A poll that carries a cursor succeeds with no events, returns the same cursor and suggests 60000 milliseconds in `nextPollMs`; once the user can be addressed, the messages after that cursor are returned.
 - `maxEvents` caps one answer.
 - `maxAgeMs` drops messages older than that, and sets `truncated` if it dropped any. It does not skip reading them: there is no limit on how far back a cursor may be, so an old one in a busy chat takes many polls to catch up. To start from now instead, poll with a `null` cursor.
 - `truncated: true` means some messages may have been skipped. Besides `maxAgeMs`, there are two reasons. When the server cannot tell from Telegram's answer what follows the cursor, or the chat or thread was empty when the cursor was taken, it reads the newest 100 messages instead, and older ones may be skipped; `tg_messages_list` can page them (with `type: "service"` for service messages). The flag does not say that a skipped message was of the polled type. A cursor the server cannot use, because it is malformed or belongs to another chat, starts over from now with the same flag.
@@ -89,7 +90,7 @@ Over HTTP, a poll must carry the event name in the `Mcp-Name` header, as the ext
 | `-32023` | Unknown event name |
 | `-32602` | The arguments do not match the schema, or name a chat or thread Telegram does not know, or a thread that belongs to another chat |
 | `-32024` | The account may not read the chat, or `TELEGRAM_ALLOWED_PEERS` does not list it |
-| `-32603` | Telegram failed or rate-limited the request, or an entry of `TELEGRAM_ALLOWED_PEERS` did not resolve; the message says which |
+| `-32603` | Telegram failed or rate-limited the request, a first poll named a user the account cannot address, or an entry of `TELEGRAM_ALLOWED_PEERS` did not resolve; the message says which |
 
 ## Access
 

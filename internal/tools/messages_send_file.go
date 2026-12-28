@@ -91,8 +91,8 @@ func uploadAndSendFile(
 		return nil, validationErr(rootErr)
 	}
 
-	token := req.Params.GetProgressToken()
-	notifyProgress(ctx, req.Session, token, 0, 1, "Resolving peer")
+	fwd := newProgressForwarder(req.Session, req.Params.GetProgressToken(), "Uploading file")
+	fwd.send(ctx, 0, 1, "Resolving peer")
 
 	peer, err := client.ResolvePeer(ctx, params.Peer)
 	if err != nil {
@@ -108,8 +108,6 @@ func uploadAndSendFile(
 	if err != nil {
 		return nil, err
 	}
-
-	fwd := newProgressForwarder(req.Session, token, "Uploading file")
 
 	opts := telegram.SendOpts{
 		TopicID:      deref(params.TopicID),

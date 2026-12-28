@@ -130,7 +130,7 @@ internal/tools/              MCP tool handlers (128 tools)
   service_gift_text.go       The same for gifts, offers, suggested posts, giveaways, payments, boosts and chat appearance
   file_roots.go              File path validation against the TELEGRAM_FILE_ROOTS allowlist
   new_messages.go            One-page read of what follows a message in a chat or thread, behind tg_messages_wait and events/poll
-  progress.go                Progress notifications: one-off and byte-level (progressForwarder)
+  progress.go                Progress notifications: progressForwarder, the one sender of a call
   result_types.go            Structured JSON result types (DialogItem, MessageItem, etc.)
   companions.go              Mentions of other tools in descriptions, errors and results, added only for tools the policy admits
   register.go                tools.AddTool wrapper (consults the Registry's policy, records bool fields into the coercer registry, applies the LoginGate) + inputSchemaWithEnum / withDefault for patched input schemas
@@ -519,11 +519,17 @@ Verified against a live account: a rejected identity comes back as `CHAT_ADMIN_R
 
 Also verified: a channel that is the chat default reacts as itself, and `messages.getMessageReactionsList` returns its title in `Chats`, not `Users` — `extractReactionUsers` reads both and carries `ReactionUser.PeerType`.
 
+### Progress notifications
+
+The MCP specification, revision 2026-07-28 (basic/patterns/progress): "The `progress` value **MUST** increase with each notification, even if the total is unknown." The 2025-11-25 revision has the same sentence. A repeated value is not an increase, so it breaks the rule as a lower one does.
+
+The rule spans all notifications of one call, so the check needs the last value sent, and `progressForwarder` (`tools/progress.go`) carries it: a tool creates one for each call and sends everything through it. `sendLocked` holds the only `NotifyProgress` call and drops a value that is not higher. Do not call `NotifyProgress` anywhere else, and do not create a second forwarder in one call. The check and the write share one lock, or two upload workers could pass the check in order and reach the client in reverse (`TestProgressForwarder_KeepsTheOrderOnTheWire`). gotd's upload workers can deliver their counts late, so `report` sends the furthest count seen (`TestProgress_ATransferOnlyEverIncreases`, `TestProgress_ALateUpdateReportsTheFurthestCount`). The 100% of a transfer comes only from `done()`, after the tool's work succeeded.
+
 ### Downloading media
 
 `DownloadMedia` (`wrapper.go`) writes to `.mcp-tg-<random>.part` beside the final name and renames it at the end (`downloadToPath`), so a failed or cancelled download leaves nothing and an earlier file is replaced only by a complete one. The temporary file is opened with `O_EXCL`, which refuses an existing name, a symlink included. `ensureReplaceable` refuses a symlink, a directory or a name the filesystem cannot take: at the final name before the transfer, and at both names again before the rename. Do not switch to `os.CreateTemp`: its mode is 0600 and the rename would carry it over (`TestDownloadMedia_NewFileGetsTheDefaultMode`). A replaced file's permission bits are kept (`copyMode`), and the temporary file is created with them; a refused chmod is an error only when the new file would allow more than the old one (`TestCopyMode_RefusedChmodFailsOnlyWhenItWouldWiden`). Owner, ACL and hard links are not carried over, and a sticky directory refuses the rename over another user's file only at the end; the guide says both. A file the process may not write to is refused before the transfer (`ensureWritable`), since a rename asks only the directory for permission.
 
-Progress goes through `progressForwarder` (`tools/progress.go`), shared with the uploads: the first part at once, then at most one report per `progressInterval`, and the 100% only from `done()`, after the tool's work succeeded. It exists only when the call carried a progress token, because MCP allows no progress notification without one. There is no heartbeat for a stalled transfer: MCP requires every notification to carry a higher value than the last. The total comes from `mediaByteSize`, not from gotd's `WithSize`, which would also stop the transfer at the stated size and lose the rest of a larger file. `tg_media_view` uses the same downloader but reads into memory under `viewMaxBytes`, so it has neither a file to protect nor progress to report.
+Progress goes through `progressForwarder` (`tools/progress.go`), shared with the uploads: the first part at once, then at most one report per `progressInterval`, and the 100% at the end. It exists only when the call carried a progress token, because MCP allows no progress notification without one. There is no heartbeat for a stalled transfer: it has no higher value to send (see "Progress notifications"). The total comes from `mediaByteSize`, not from gotd's `WithSize`, which would also stop the transfer at the stated size and lose the rest of a larger file. `tg_media_view` uses the same downloader but reads into memory under `viewMaxBytes`, so it has neither a file to protect nor progress to report.
 
 ### Viewing media and inline bots (`media_extra.go`)
 

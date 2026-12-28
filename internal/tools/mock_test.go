@@ -86,7 +86,7 @@ type mockClient struct {
 	lastEditNoWebpage  bool
 	lastUploadOpts     telegram.UploadOpts
 	lastDownloadOpts   telegram.DownloadOpts
-	downloadFn         func(ctx context.Context, opts telegram.DownloadOpts)
+	transferFn         func(ctx context.Context, progress telegram.TransferProgress) // runs in every upload and download
 	lastReactionOpts   telegram.ReactionOpts
 	lastSearchOpts     telegram.SearchOpts
 
@@ -408,18 +408,28 @@ func (m *mockClient) TranscribeAudio(
 	return m.transcription, m.transcribeErr
 }
 
-func (m *mockClient) SendFile(_ context.Context, peer telegram.InputPeer, _, _ string, opts telegram.SendOpts) (*telegram.Message, error) {
+func (m *mockClient) SendFile(
+	ctx context.Context, peer telegram.InputPeer, _, _ string, opts telegram.SendOpts,
+) (*telegram.Message, error) {
 	m.lastPeer = peer
 	m.lastSendOpts = opts
+
+	if m.transferFn != nil {
+		m.transferFn(ctx, opts.Progress)
+	}
 
 	return m.message, m.err
 }
 
 func (m *mockClient) SendAlbum(
-	_ context.Context, peer telegram.InputPeer, _ []string, _ string, opts telegram.SendOpts,
+	ctx context.Context, peer telegram.InputPeer, _ []string, _ string, opts telegram.SendOpts,
 ) ([]telegram.Message, error) {
 	m.lastPeer = peer
 	m.lastSendOpts = opts
+
+	if m.transferFn != nil {
+		m.transferFn(ctx, opts.Progress)
+	}
 
 	return m.messages, m.err
 }
@@ -429,15 +439,19 @@ func (m *mockClient) DownloadMedia(
 ) (string, error) {
 	m.lastDownloadOpts = opts
 
-	if m.downloadFn != nil {
-		m.downloadFn(ctx, opts)
+	if m.transferFn != nil {
+		m.transferFn(ctx, opts.Progress)
 	}
 
 	return m.filePath, m.err
 }
 
-func (m *mockClient) UploadFile(_ context.Context, _ string, opts telegram.UploadOpts) (*telegram.UploadedFile, error) {
+func (m *mockClient) UploadFile(ctx context.Context, _ string, opts telegram.UploadOpts) (*telegram.UploadedFile, error) {
 	m.lastUploadOpts = opts
+
+	if m.transferFn != nil {
+		m.transferFn(ctx, opts.Progress)
+	}
 
 	return m.uploaded, m.err
 }
@@ -849,11 +863,15 @@ func (m *mockClient) SetDefaultSendAs(
 }
 
 func (m *mockClient) SendVoice(
-	_ context.Context, peer telegram.InputPeer, path string, opts *telegram.VoiceOpts,
+	ctx context.Context, peer telegram.InputPeer, path string, opts *telegram.VoiceOpts,
 ) (*telegram.Message, error) {
 	m.lastPeer = peer
 	m.lastVoicePath = path
 	m.lastVoiceOpts = *opts
+
+	if m.transferFn != nil {
+		m.transferFn(ctx, opts.Send.Progress)
+	}
 
 	return m.message, m.err
 }

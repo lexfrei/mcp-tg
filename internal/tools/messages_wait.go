@@ -110,6 +110,7 @@ func reportWaiting(ctx context.Context, req *mcp.CallToolRequest, timeout time.D
 	ctx, cancel := context.WithCancel(ctx)
 	started, ticker := time.Now(), time.NewTicker(waitProgressInterval)
 	message := fmt.Sprintf("Waiting for messages, for up to %s", timeout)
+	fwd := newProgressForwarder(req.Session, req.Params.GetProgressToken(), message)
 
 	var reporting sync.WaitGroup
 
@@ -122,7 +123,7 @@ func reportWaiting(ctx context.Context, req *mcp.CallToolRequest, timeout time.D
 				return
 			case <-ticker.C:
 				// No total: the time spent does not tell how near a message is.
-				notifyProgress(ctx, req.Session, req.Params.GetProgressToken(), time.Since(started).Seconds(), 0, message)
+				fwd.send(ctx, time.Since(started).Seconds(), 0, message)
 			}
 		}
 	})

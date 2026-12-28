@@ -7,6 +7,9 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
+// searchSteps is the progress total of a search: resolve the peer, then search.
+const searchSteps = 2
+
 // MessagesSearchParams defines the parameters for the tg_messages_search tool.
 type MessagesSearchParams struct {
 	Peer     string `json:"peer"               jsonschema:"@username, t.me/ link, or numeric ID"`
@@ -48,8 +51,8 @@ func NewMessagesSearchHandler(client telegram.Client) mcp.ToolHandlerFor[Message
 				validationErr(validErr)
 		}
 
-		token := req.Params.GetProgressToken()
-		notifyProgress(ctx, req.Session, token, 0, 1, "Resolving peer")
+		fwd := newProgressForwarder(req.Session, req.Params.GetProgressToken(), "Searching messages")
+		fwd.send(ctx, 0, searchSteps, "Resolving peer")
 
 		peer, err := client.ResolvePeer(ctx, params.Peer)
 		if err != nil {
@@ -62,7 +65,7 @@ func NewMessagesSearchHandler(client telegram.Client) mcp.ToolHandlerFor[Message
 			return &mcp.CallToolResult{IsError: true}, MessagesSearchResult{}, err
 		}
 
-		notifyProgress(ctx, req.Session, token, 0, 1, "Searching messages")
+		fwd.send(ctx, 1, searchSteps, "Searching messages")
 
 		result, msgs, err := executeSearch(ctx, client, peer, params.Query, opts)
 		if err != nil {

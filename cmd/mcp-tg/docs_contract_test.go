@@ -790,8 +790,9 @@ func TestDocsAccessControlNumbers_MatchTheCode(t *testing.T) {
 	}
 }
 
-// The peers page tells a caller how long a failed dialog scan holds the next
-// one off, and how long a list has to be for the scan to stop short.
+// The peers page tells a caller how often the contacts and the dialogs are
+// read, how long a failed dialog scan holds the next one off, and how long a
+// list has to be for the scan to stop short.
 func TestDocsDialogScanNumbers_MatchTheCode(t *testing.T) {
 	const pagePath = "../../docs/guides/peers.md"
 
@@ -816,6 +817,16 @@ func TestDocsDialogScanNumbers_MatchTheCode(t *testing.T) {
 
 	if throttle := number(`warmDialogsThrottle = (\d+) \* time\.Second$`); throttle != 60 {
 		t.Errorf("%s says a minute, warmDialogsThrottle is %ds", pagePath, throttle)
+	}
+
+	lookup := readDocsPage(t, "../../internal/telegram/user_lookup.go")
+	if !strings.Contains(lookup, "contactsInterval = time.Minute\n") || !strings.Contains(page, "contact list, at most once a minute") {
+		t.Errorf("%s and contactsInterval disagree on how often the contacts are read", pagePath)
+	}
+
+	if !regexp.MustCompile(`(?m)^\s*warmScanInterval\s+= time\.Hour$`).MatchString(source) ||
+		!strings.Contains(page, "is not repeated for an hour") {
+		t.Errorf("%s and warmScanInterval disagree on how long a scan stands", pagePath)
 	}
 
 	scanCap := number(`warmDialogsPageLimit = (\d+)$`) * number(`warmDialogsMaxPages = (\d+)$`)

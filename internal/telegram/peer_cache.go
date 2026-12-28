@@ -1,6 +1,11 @@
 package telegram
 
-import "sync"
+import (
+	"context"
+	"sync"
+
+	"github.com/gotd/td/tg"
+)
 
 // maxCacheEntries bounds each generation of each budget of the peer cache.
 // On overflow a budget ROTATES rather than clears: the current generation is
@@ -72,6 +77,25 @@ func (cache *PeerCache) StoreSeen(peers []InputPeer) {
 	}
 
 	cache.seen.rotateIfNeeded()
+}
+
+// HandleUpdate satisfies tg.BeforeHandler: it saves the users and channels an
+// update came with. A private message can arrive in a short form that names its
+// sender by ID alone, and then there is nothing to save.
+func (cache *PeerCache) HandleUpdate(_ context.Context, entities tg.Entities, _ tg.UpdateClass) error {
+	peers := make([]InputPeer, 0, len(entities.Users)+len(entities.Channels))
+
+	for _, user := range entities.Users {
+		peers = append(peers, peerOfUser(user))
+	}
+
+	for _, channel := range entities.Channels {
+		peers = append(peers, peerOfChannel(channel))
+	}
+
+	cache.StoreSeen(peers)
+
+	return nil
 }
 
 // Lookup returns a cached peer by type and ID if available.

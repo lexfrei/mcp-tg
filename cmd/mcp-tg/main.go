@@ -107,17 +107,14 @@ func run() error {
 
 	transcriptionBroker := tgclient.NewTranscriptionBroker()
 	subscriptionBroker := tgclient.NewSubscriptionBroker()
-	dispatcher := tg.NewUpdateDispatcher()
-	dispatcher.OnTranscribedAudio(transcriptionBroker.HandleUpdate)
-	dispatcher.OnNewMessage(subscriptionBroker.HandleNewMessage)
-	dispatcher.OnNewChannelMessage(subscriptionBroker.HandleNewChannelMessage)
+	peers := tgclient.NewPeerCache()
 
 	tgClient := telegram.NewClient(cfg.AppID, cfg.AppHash, telegram.Options{
 		SessionStorage: storage,
 		Logger:         logzap.New(newGotdLogger(level)),
 		Device:         device,
 		Resolver:       resolver,
-		UpdateHandler:  dispatcher,
+		UpdateHandler:  newUpdateDispatcher(transcriptionBroker, subscriptionBroker, peers),
 		RequestTimeout: requestDeadline,
 		// Order is outermost first, and the nesting decides whose budget
 		// multiplies whose. With FLOOD_WAIT outermost a server-named delay is
@@ -141,7 +138,21 @@ func run() error {
 
 	setupSignalHandler(ctx, cancel)
 
-	return startServer(ctx, cancel, tgClient, transcriptionBroker, subscriptionBroker, cfg, health, logger)
+	return startServer(ctx, cancel, tgClient, transcriptionBroker, subscriptionBroker, peers, cfg, health, logger)
+}
+
+// newUpdateDispatcher routes the update stream. The peer cache sees every
+// update, those without a handler included.
+func newUpdateDispatcher(
+	transcriptions *tgclient.TranscriptionBroker, subscriptions *tgclient.SubscriptionBroker, peers *tgclient.PeerCache,
+) tg.UpdateDispatcher {
+	dispatcher := tg.NewUpdateDispatcher()
+	dispatcher.OnBefore(peers.HandleUpdate)
+	dispatcher.OnTranscribedAudio(transcriptions.HandleUpdate)
+	dispatcher.OnNewMessage(subscriptions.HandleNewMessage)
+	dispatcher.OnNewChannelMessage(subscriptions.HandleNewChannelMessage)
+
+	return dispatcher
 }
 
 // startServer builds the server and runs it next to the Telegram client. The
@@ -150,7 +161,7 @@ func run() error {
 func startServer(
 	ctx context.Context, cancel context.CancelFunc, tgClient *telegram.Client,
 	transcriptionBroker *tgclient.TranscriptionBroker, subscriptionBroker *tgclient.SubscriptionBroker,
-	cfg *config.Config, health *mcpmw.SessionHealth, logger *slog.Logger,
+	peers *tgclient.PeerCache, cfg *config.Config, health *mcpmw.SessionHealth, logger *slog.Logger,
 ) error {
 	authDone := make(chan struct{})
 	login := newLogin(tgClient, cfg, health, authDone, logger)
@@ -158,7 +169,7 @@ func startServer(
 	// Guarded, because a stdio server takes requests before the client runs,
 	// and not every path to Telegram goes through the login gate.
 	api := tg.NewClient(login.Guard(tgClient))
-	wrapper := tgclient.NewWrapperWithTranscriptionBroker(api, transcriptionBroker)
+	wrapper := tgclient.NewWrapperOnUpdates(api, transcriptionBroker, peers)
 	wrapper.LogTo(logger)
 
 	client := accessClient(wrapper, &cfg.Access)

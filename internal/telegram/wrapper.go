@@ -107,12 +107,12 @@ func cryptoRandIDs(count int) ([]int64, error) {
 
 // NewWrapper creates a new Wrapper around gotd/td client primitives.
 func NewWrapper(api *tg.Client) *Wrapper {
-	return NewWrapperWithTranscriptionBroker(api, NewTranscriptionBroker())
+	return NewWrapperOnUpdates(api, NewTranscriptionBroker(), NewPeerCache())
 }
 
-// NewWrapperWithTranscriptionBroker creates a Wrapper sharing the same
-// transcription broker as the gotd update dispatcher.
-func NewWrapperWithTranscriptionBroker(api *tg.Client, broker *TranscriptionBroker) *Wrapper {
+// NewWrapperOnUpdates creates a Wrapper sharing the transcription broker and the
+// peer cache that the gotd update dispatcher feeds.
+func NewWrapperOnUpdates(api *tg.Client, broker *TranscriptionBroker, cache *PeerCache) *Wrapper {
 	if broker == nil {
 		broker = NewTranscriptionBroker()
 	}
@@ -121,7 +121,7 @@ func NewWrapperWithTranscriptionBroker(api *tg.Client, broker *TranscriptionBrok
 		api:            api,
 		up:             uploader.NewUploader(api),
 		down:           downloader.NewDownloader(),
-		cache:          NewPeerCache(),
+		cache:          cache,
 		stickers:       NewStickerCache(),
 		transcriptions: broker,
 	}

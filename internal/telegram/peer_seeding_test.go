@@ -4,6 +4,7 @@ import (
 	"context"
 	"testing"
 
+	"github.com/cockroachdb/errors"
 	"github.com/gotd/td/bin"
 	"github.com/gotd/td/tg"
 )
@@ -114,5 +115,74 @@ func TestReads_CacheThePeersOfTheirReply(t *testing.T) {
 				t.Errorf("min user cached as %+v", cached)
 			}
 		})
+	}
+}
+
+// updatePeers dispatches one update the way gotd hands it over.
+func updatePeers(t *testing.T, cache *PeerCache, updates tg.UpdatesClass) {
+	t.Helper()
+
+	dispatcher := tg.NewUpdateDispatcher()
+	dispatcher.OnBefore(cache.HandleUpdate)
+
+	err := dispatcher.Handle(t.Context(), updates)
+	if err != nil {
+		t.Fatalf("Handle: %v", err)
+	}
+}
+
+func messageFrom(users ...tg.UserClass) *tg.Updates {
+	return &tg.Updates{
+		Updates: []tg.UpdateClass{&tg.UpdateNewMessage{Message: &tg.Message{ID: 1, PeerID: &tg.PeerUser{UserID: 7001}}}},
+		Users:   users,
+		Chats:   []tg.ChatClass{channelWithHash(7003, fullHash, "Full")},
+	}
+}
+
+// Somebody who has just written is addressable by ID without any request.
+func TestPeerCache_LearnsFromUpdates(t *testing.T) {
+	wrap := newWrapperWithInvoker(refusingInvoker{err: errUnexpectedRequest})
+	updatePeers(t, wrap.cache, messageFrom(userWithHash(7001, fullHash)))
+
+	for identifier, typ := range map[string]PeerType{"7001": PeerUser, "-1000000007003": PeerChannel} {
+		peer, err := wrap.ResolvePeer(t.Context(), identifier)
+		if err != nil || peer.Type != typ || peer.AccessHash != fullHash {
+			t.Errorf("ResolvePeer(%s) = %+v, %v; want hash %x", identifier, peer, err, fullHash)
+		}
+	}
+}
+
+func TestPeerCache_UpdatesKeepMinHashesOut(t *testing.T) {
+	cache := NewPeerCache()
+	updatePeers(t, cache, messageFrom(minUser()))
+
+	if cached, hit := cache.Lookup(PeerUser, minPeerID); hit {
+		t.Errorf("cached %+v from a min user", cached)
+	}
+
+	updatePeers(t, cache, messageFrom(userWithHash(minPeerID, fullHash)))
+	updatePeers(t, cache, messageFrom(minUser()))
+	updatePeers(t, cache, &tg.UpdateShort{Update: &tg.UpdateNewMessage{Message: &tg.Message{ID: 1}}})
+
+	if cached, _ := cache.Lookup(PeerUser, minPeerID); cached.AccessHash != fullHash {
+		t.Errorf("AccessHash = %x, want the full one kept", cached.AccessHash)
+	}
+}
+
+// What the update stream teaches the cache widens nothing for an allowlist.
+func TestPeerAllowlist_RefusesAUserSeenInAnUpdate(t *testing.T) {
+	wrap := newWrapperWithInvoker(refusingInvoker{err: errUnexpectedRequest})
+	updatePeers(t, wrap.cache, messageFrom(userWithHash(7001, fullHash), userWithHash(7002, fullHash)))
+
+	list := NewPeerAllowlist(wrap, []string{"7002"})
+
+	_, err := list.ResolvePeer(t.Context(), "7001")
+	if !errors.Is(err, ErrPeerNotAllowed) {
+		t.Errorf("unlisted user: err = %v, want ErrPeerNotAllowed", err)
+	}
+
+	peer, err := list.ResolvePeer(t.Context(), "7002")
+	if err != nil || peer.AccessHash != fullHash {
+		t.Errorf("listed user = %+v, %v; want hash %x", peer, err, fullHash)
 	}
 }

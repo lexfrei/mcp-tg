@@ -5,12 +5,14 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
 
 	"github.com/cockroachdb/errors"
 	"github.com/lexfrei/mcp-tg/v2/internal/telegram"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 const (
@@ -1098,5 +1100,232 @@ func TestMessagesWait_CallerCancellationDuringALookIsNotATimeout(t *testing.T) {
 		if !errors.Is(err, context.Canceled) {
 			t.Errorf("err = %v, want context.Canceled", err)
 		}
+	})
+}
+
+// progressAt is a progress notification and when the client got it, counted
+// from the start of the call.
+type progressAt struct {
+	after  time.Duration
+	params mcp.ProgressNotificationParams
+}
+
+// waitSession calls tg_messages_wait through a real session, since what a
+// client sees of a wait in progress exists only on the wire.
+type waitSession struct {
+	*mcp.ClientSession
+
+	mu       sync.Mutex
+	started  time.Time
+	progress []progressAt
+}
+
+func newWaitSession(
+	t *testing.T, client telegram.Client, listener MessageListener, sending ...mcp.Middleware,
+) *waitSession {
+	t.Helper()
+
+	server := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0"}, nil)
+	server.AddSendingMiddleware(sending...)
+	mcp.AddTool(server, MessagesWaitTool(), NewMessagesWaitHandler(client, listener))
+
+	session := &waitSession{started: time.Now()}
+	clientSide, serverSide := mcp.NewInMemoryTransports()
+
+	_, err := server.Connect(t.Context(), serverSide, nil)
+	if err != nil {
+		t.Fatalf("server connect: %v", err)
+	}
+
+	session.ClientSession, err = mcp.NewClient(&mcp.Implementation{Name: "test", Version: "0"}, &mcp.ClientOptions{
+		ProgressNotificationHandler: func(_ context.Context, req *mcp.ProgressNotificationClientRequest) {
+			session.mu.Lock()
+			defer session.mu.Unlock()
+
+			session.progress = append(session.progress, progressAt{time.Since(session.started), *req.Params})
+		},
+	}).Connect(t.Context(), clientSide, nil)
+	if err != nil {
+		t.Fatalf("client connect: %v", err)
+	}
+
+	return session
+}
+
+func (session *waitSession) wait(ctx context.Context, token any, seconds int) (*mcp.CallToolResult, error) {
+	params := &mcp.CallToolParams{
+		Name:      "tg_messages_wait",
+		Arguments: map[string]any{"peer": "@friend", "afterMessageId": 10, "timeoutSeconds": seconds},
+	}
+	if token != nil {
+		params.SetProgressToken(token)
+	}
+
+	result, err := session.CallTool(ctx, params)
+
+	return result, errors.Wrap(err, "call tg_messages_wait")
+}
+
+// reported closes the session and returns when each notification came, having
+// left time for a late one to show up.
+func (session *waitSession) reported(t *testing.T) []time.Duration {
+	t.Helper()
+
+	time.Sleep(3 * waitProgressInterval)
+	synctest.Wait()
+
+	err := session.Close()
+	if err != nil {
+		t.Errorf("close: %v", err)
+	}
+
+	session.mu.Lock()
+	defer session.mu.Unlock()
+
+	times := make([]time.Duration, len(session.progress))
+	for idx, sent := range session.progress {
+		times[idx] = sent.after
+	}
+
+	return times
+}
+
+func TestMessagesWait_ReportsProgressWhileTheChatIsIdle(t *testing.T) {
+	const seconds = 50
+
+	tests := map[string]struct {
+		token  any
+		client telegram.Client
+		want   []time.Duration
+	}{
+		"token":    {token: "tok", client: newWaitMock(&historyScript{}), want: []time.Duration{waitProgressInterval, 2 * waitProgressInterval}},
+		"no token": {client: newWaitMock(&historyScript{})},
+		"token, setup hangs": {
+			token:  "tok",
+			client: slowClient{mockClient: newWaitMock(&historyScript{}), call: "ResolvePeer", delay: time.Hour},
+			want:   []time.Duration{waitProgressInterval, 2 * waitProgressInterval},
+		},
+	}
+
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				session := newWaitSession(t, tt.client, newFakeListener())
+
+				result, err := session.wait(t.Context(), tt.token, seconds)
+				if err != nil || result.IsError {
+					t.Fatalf("result = %+v, err = %v; want a timeout", result, err)
+				}
+
+				if took := time.Since(session.started); took != seconds*time.Second {
+					t.Errorf("the call took %v, want its timeout of %ds", took, seconds)
+				}
+
+				if got := session.reported(t); !slices.Equal(got, tt.want) {
+					t.Fatalf("progress came at %v, want %v", got, tt.want)
+				}
+
+				for idx, sent := range session.progress {
+					if sent.params.ProgressToken != tt.token || sent.params.Message == "" ||
+						sent.params.Progress != tt.want[idx].Seconds() {
+						t.Errorf("notification %d = %+v, want token %v, a message and the seconds waited", idx, sent.params, tt.token)
+					}
+				}
+			})
+		})
+	}
+}
+
+func TestMessagesWait_ArrivalEndsAWaitThatReportsProgress(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		const arrival = waitProgressInterval + 5*time.Second
+
+		script := &historyScript{}
+		listener := newFakeListener()
+		session := newWaitSession(t, newWaitMock(script), listener)
+
+		time.AfterFunc(arrival, func() {
+			script.add(waitMessage(11, waitFriendID))
+			listener.signal <- struct{}{}
+		})
+
+		result, err := session.wait(t.Context(), "tok", maxWaitTimeout)
+		if err != nil || result.IsError {
+			t.Fatalf("result = %+v, err = %v; want the message", result, err)
+		}
+
+		if took := time.Since(session.started); took != arrival {
+			t.Errorf("the call took %v, want it to end with the arrival at %v", took, arrival)
+		}
+
+		if got := session.reported(t); !slices.Equal(got, []time.Duration{waitProgressInterval}) {
+			t.Errorf("progress came at %v, want only %v", got, waitProgressInterval)
+		}
+	})
+}
+
+func TestMessagesWait_CancellationStopsProgress(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		session := newWaitSession(t, newWaitMock(&historyScript{}), newFakeListener())
+		ctx, cancel := context.WithTimeout(t.Context(), waitProgressInterval+5*time.Second)
+
+		defer cancel()
+
+		_, err := session.wait(ctx, "tok", maxWaitTimeout)
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("err = %v, want the caller's deadline", err)
+		}
+
+		if got := session.reported(t); !slices.Equal(got, []time.Duration{waitProgressInterval}) {
+			t.Errorf("progress came at %v, want only %v", got, waitProgressInterval)
+		}
+	})
+}
+
+// The context here outlives the call, unlike the one a session gives it, so
+// only the wait itself can stop the reporting. synctest fails on a goroutine
+// left behind.
+func TestMessagesWait_ReportingEndsWithTheCall(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		_, result, err := NewMessagesWaitHandler(newWaitMock(&historyScript{}), newFakeListener())(
+			context.Background(), requestWithToken("tok"), MessagesWaitParams{Peer: "@friend", TimeoutSeconds: 50})
+		if err != nil || !result.TimedOut {
+			t.Errorf("result = %+v, err = %v; want a timeout", result, err)
+		}
+	})
+}
+
+// The wait times out while a notification is still being sent.
+func TestMessagesWait_NoProgressFollowsTheAnswer(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		const sendingTakes = 5 * time.Second
+
+		var sent atomic.Bool
+
+		slowly := func(next mcp.MethodHandler) mcp.MethodHandler {
+			return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
+				if method != "notifications/progress" {
+					return next(ctx, method, req)
+				}
+
+				time.Sleep(sendingTakes)
+				defer sent.Store(true)
+
+				return next(ctx, method, req)
+			}
+		}
+
+		session := newWaitSession(t, newWaitMock(&historyScript{}), newFakeListener(), slowly)
+
+		_, err := session.wait(t.Context(), "tok", int(waitProgressInterval.Seconds())+1)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+
+		if !sent.Load() {
+			t.Error("the answer came while a progress notification was still being sent")
+		}
+
+		session.reported(t)
 	})
 }

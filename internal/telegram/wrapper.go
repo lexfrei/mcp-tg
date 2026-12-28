@@ -59,6 +59,7 @@ type Wrapper struct {
 	transcriptions *TranscriptionBroker
 	warmedAt       atomic.Int64
 	warmFailure    atomic.Pointer[heldFailure]
+	contacts       atomic.Pointer[heldFailure] // the last contact lookup, its err nil if it was answered
 	warmSF         singleflight.Group
 	cfg            atomic.Pointer[cachedServerConfig]
 	cfgSF          singleflight.Group
@@ -2821,10 +2822,8 @@ func (w *Wrapper) serverConfig(ctx context.Context) (*cachedServerConfig, error)
 //
 // Users other than the account itself have none. users.getUsers rejects a
 // zero access hash (PEER_ID_INVALID) even for a user this account has an
-// open dialog with, and so does messages.getPeerDialogs, so the dialog list
-// is the only client-side source of their hash. It costs a full paginated scan,
-// hence the throttle inside warmDialogsCache; a miss unlatches it so the
-// next call rescans rather than answering from a stale scan.
+// open dialog with, and so does messages.getPeerDialogs, so resolveUserByID
+// looks in the lists that carry one.
 //
 // A lookup failure normally reads as "no hash for this ID" and leaves the
 // caller with the hash-0 fallback, but an operational failure must NOT: a
@@ -2848,41 +2847,6 @@ func (w *Wrapper) resolveByID(ctx context.Context, peer InputPeer) (InputPeer, b
 	}
 
 	cached, hit := w.cache.Lookup(peer.Type, peer.ID)
-
-	return cached, hit, nil
-}
-
-func (w *Wrapper) resolveUserByID(ctx context.Context, userID int64) (InputPeer, bool, error) {
-	self, err := w.selfPeer(ctx)
-	if err != nil {
-		return InputPeer{}, false, err
-	}
-
-	if self.ID == userID && self.AccessHash != 0 {
-		return self, true, nil
-	}
-
-	// Whether the answer below rests on a scan this call did NOT run.
-	stale := w.warmThrottled()
-
-	// Whatever pages did land are cached, so a failed scan matters only when
-	// the user is not among them.
-	err = w.warmDialogsCache(ctx)
-	if _, hit := w.cache.Lookup(PeerUser, userID); !hit && operational(ctx, err) {
-		return InputPeer{}, false, err
-	}
-
-	cached, hit := w.cache.Lookup(PeerUser, userID)
-
-	// A miss drawn from a scan the throttle skipped proves nothing — a user
-	// first messaged on another device since would stay unresolvable for the
-	// rest of the window — so unlatch and let the retry rescan. A miss from
-	// a scan that DID run this call is as good an answer as the dialog list
-	// can give, and unlatching there would make every repeat of the same
-	// unknown ID pay for a full scan.
-	if !hit && stale {
-		w.warmedAt.Store(0)
-	}
 
 	return cached, hit, nil
 }
@@ -3123,18 +3087,13 @@ func (w *Wrapper) paginateWarmDialogs(ctx context.Context) (bool, error) {
 	// the next scan has to wait out.
 	var (
 		warmErr error
-		longest time.Duration
 		capped  bool
 	)
 
 	for _, folderID := range []int{0, warmArchiveFolderID} {
 		err := w.warmFolder(ctx, folderID)
 		capped = capped || errors.Is(err, ErrDialogScanLimit)
-
-		flood, _ := tgerr.AsFloodWait(err)
-		if warmErr == nil || flood > longest {
-			warmErr, longest = err, flood
-		}
+		warmErr = longerFlood(warmErr, err)
 	}
 
 	return capped, warmErr

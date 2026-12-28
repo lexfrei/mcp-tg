@@ -36,6 +36,8 @@ const (
 	defaultLimit   = DefaultLimit
 	outputDirPerms = 0o750
 	fallbackMIME   = "application/octet-stream"
+	// downloadFilePerms is narrowed by the umask, as for a file os.Create makes.
+	downloadFilePerms = 0o666
 	// messageLengthFastPath is the historical Telegram text-message length cap.
 	// Messages within this many UTF-8 codepoints are accepted without
 	// querying the live server config (hot path).

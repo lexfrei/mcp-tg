@@ -158,6 +158,13 @@ func (w *Wrapper) cachePeersOf(chats []tg.ChatClass, users []tg.UserClass) {
 	w.cache.StoreSeen(slices.Collect(maps.Values(inputPeersByKey(chats, users))))
 }
 
+// cacheReply is cachePeersOf for a reply that carries messages.
+func (w *Wrapper) cacheReply(result tg.MessagesMessagesClass) {
+	if reply, ok := result.AsModified(); ok {
+		w.cachePeersOf(reply.GetChats(), reply.GetUsers())
+	}
+}
+
 // cacheContacts remembers contacts among the peers that StoreSeen cannot evict.
 func (w *Wrapper) cacheContacts(users []tg.UserClass) {
 	w.cache.StoreAll(slices.Collect(maps.Values(inputPeersByKey(nil, users))))

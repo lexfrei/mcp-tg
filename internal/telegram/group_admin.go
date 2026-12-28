@@ -226,6 +226,8 @@ func (w *Wrapper) GetAdminLog(ctx context.Context, peer InputPeer, opts AdminLog
 		return nil, errors.Wrap(err, "reading admin log")
 	}
 
+	w.cachePeersOf(result.Chats, result.Users)
+
 	events := make([]AdminLogEvent, 0, len(result.Events))
 	for _, event := range result.Events {
 		events = append(events, AdminLogEvent{

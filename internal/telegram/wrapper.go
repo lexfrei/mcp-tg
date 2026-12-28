@@ -429,7 +429,7 @@ func (w *Wrapper) GetPeerInfo(ctx context.Context, peer InputPeer) (*PeerInfo, e
 //
 //nolint:gocritic // unnamedResult: a named (msgs, total, hasMore, err) tuple adds no clarity.
 func (w *Wrapper) GetHistory(ctx context.Context, peer InputPeer, opts HistoryOpts) ([]Message, int, bool, error) {
-	return pageHistory(ctx, opts, historyPages(w.api, peer, 0))
+	return pageHistory(ctx, opts, historyPages(w, peer, 0))
 }
 
 // GetTopicMessages retrieves messages from a specific forum topic. It
@@ -440,13 +440,13 @@ func (w *Wrapper) GetHistory(ctx context.Context, peer InputPeer, opts HistoryOp
 func (w *Wrapper) GetTopicMessages(
 	ctx context.Context, peer InputPeer, topicID int, opts HistoryOpts,
 ) ([]Message, int, bool, error) {
-	return pageHistory(ctx, opts, threadPages(w.api, peer, topicID, 0))
+	return pageHistory(ctx, opts, threadPages(w, peer, topicID, 0))
 }
 
 // GetNewestPage reads the newest page of a chat, or of one forum topic or
 // reply thread when topicID is not 0.
 func (w *Wrapper) GetNewestPage(ctx context.Context, peer InputPeer, topicID int) (NewestPage, error) {
-	data, err := chatOrThreadPages(w.api, peer, topicID, 0)(ctx, 0, 0, maxHistoryPage)
+	data, err := chatOrThreadPages(w, peer, topicID, 0)(ctx, 0, 0, maxHistoryPage)
 	if err != nil {
 		return NewestPage{}, err
 	}
@@ -459,19 +459,19 @@ func (w *Wrapper) GetNewestPage(ctx context.Context, peer InputPeer, topicID int
 	}, nil
 }
 
-func chatOrThreadPages(api *tg.Client, peer InputPeer, topicID, addOffset int) historyPageFunc {
+func chatOrThreadPages(w *Wrapper, peer InputPeer, topicID, addOffset int) historyPageFunc {
 	if topicID != 0 {
-		return threadPages(api, peer, topicID, addOffset)
+		return threadPages(w, peer, topicID, addOffset)
 	}
 
-	return historyPages(api, peer, addOffset)
+	return historyPages(w, peer, addOffset)
 }
 
-func historyPages(api *tg.Client, peer InputPeer, addOffset int) historyPageFunc {
+func historyPages(w *Wrapper, peer InputPeer, addOffset int) historyPageFunc {
 	return func(
 		ctx context.Context, offsetID, offsetDate, limit int,
 	) (historyPageData, error) {
-		result, err := api.MessagesGetHistory(ctx, &tg.MessagesGetHistoryRequest{
+		result, err := w.api.MessagesGetHistory(ctx, &tg.MessagesGetHistoryRequest{
 			Peer:       InputPeerToTG(peer),
 			Limit:      limit,
 			OffsetID:   offsetID,
@@ -479,15 +479,15 @@ func historyPages(api *tg.Client, peer InputPeer, addOffset int) historyPageFunc
 			AddOffset:  addOffset,
 		})
 
-		return historyPageResult(result, err, peer, "getting history")
+		return historyPageResult(w, result, err, peer, "getting history")
 	}
 }
 
-func threadPages(api *tg.Client, peer InputPeer, topicID, addOffset int) historyPageFunc {
+func threadPages(w *Wrapper, peer InputPeer, topicID, addOffset int) historyPageFunc {
 	return func(
 		ctx context.Context, offsetID, offsetDate, limit int,
 	) (historyPageData, error) {
-		result, err := api.MessagesGetReplies(ctx, &tg.MessagesGetRepliesRequest{
+		result, err := w.api.MessagesGetReplies(ctx, &tg.MessagesGetRepliesRequest{
 			Peer:       InputPeerToTG(peer),
 			MsgID:      topicID,
 			Limit:      limit,
@@ -499,7 +499,7 @@ func threadPages(api *tg.Client, peer InputPeer, topicID, addOffset int) history
 			err = refuseForeignPage(result, peer)
 		}
 
-		return historyPageResult(result, err, peer, "getting topic messages")
+		return historyPageResult(w, result, err, peer, "getting topic messages")
 	}
 }
 
@@ -518,13 +518,16 @@ type historyPageData struct {
 }
 
 // historyPageResult converts one raw history RPC reply into the shape
-// pageHistory consumes, wrapping a fetch error with what.
+// pageHistory consumes, wrapping a fetch error with what. The peers the reply
+// names are cached.
 func historyPageResult(
-	result tg.MessagesMessagesClass, err error, peer InputPeer, what string,
+	w *Wrapper, result tg.MessagesMessagesClass, err error, peer InputPeer, what string,
 ) (historyPageData, error) {
 	if err != nil {
 		return historyPageData{}, errors.Wrap(err, what)
 	}
+
+	w.cacheReply(result)
 
 	msgs, total := extractMessages(result, peer)
 	raw := rawHistoryMessages(result)
@@ -776,6 +779,8 @@ func (w *Wrapper) GetMessages(ctx context.Context, peer InputPeer, ids []int) ([
 		return nil, errors.Wrap(err, "getting messages")
 	}
 
+	w.cacheReply(result)
+
 	msgs, _ := extractMessages(result, peer)
 
 	return slices.DeleteFunc(msgs, func(msg Message) bool { return !isPeer(msg.PeerID, peer) }), nil
@@ -803,6 +808,8 @@ func (w *Wrapper) SearchMessages(
 			return nil, 0, err
 		}
 	}
+
+	w.cacheReply(result)
 
 	msgs, total := extractMessages(result, peer)
 
@@ -1552,6 +1559,8 @@ func (w *Wrapper) GetCommonChats(ctx context.Context, peer InputPeer) ([]PeerInf
 		return nil, errors.Wrap(err, "getting common chats")
 	}
 
+	w.cachePeersOf(result.GetChats(), nil)
+
 	return peerInfosFromChats(result), nil
 }
 
@@ -1858,6 +1867,8 @@ func (w *Wrapper) GetForumTopics(ctx context.Context, peer InputPeer, opts Topic
 		return nil, errors.Wrap(err, "getting forum topics")
 	}
 
+	w.cachePeersOf(result.Chats, result.Users)
+
 	return extractForumTopics(result), nil
 }
 
@@ -2113,6 +2124,8 @@ func (w *Wrapper) GetScheduledMessages(
 		return nil, errors.Wrap(err, "getting scheduled messages")
 	}
 
+	w.cacheReply(result)
+
 	msgs, _ := extractMessages(result, peer)
 
 	return msgs, nil
@@ -2196,6 +2209,8 @@ func (w *Wrapper) GetBlockedContacts(
 		return ContactPage{}, errors.Wrap(err, "getting blocked contacts")
 	}
 
+	w.cachePeersOf(result.GetChats(), result.GetUsers())
+
 	return blockedContactPage(result, offset), nil
 }
 
@@ -2223,6 +2238,8 @@ func (w *Wrapper) GetReactions(
 	if err != nil {
 		return nil, errors.Wrap(err, "getting reactions")
 	}
+
+	w.cachePeersOf(result.Chats, result.Users)
 
 	return extractReactionUsers(result), nil
 }
@@ -3288,8 +3305,7 @@ func (w *Wrapper) searchGlobalPage(result tg.MessagesMessagesClass) SearchGlobal
 	msgs, total := extractMessages(result, InputPeer{})
 	page := SearchGlobalPage{Messages: msgs, Total: total}
 
-	switch res := result.(type) {
-	case *tg.MessagesMessagesSlice:
+	if res, ok := result.(*tg.MessagesMessagesSlice); ok {
 		// The documented cursor contract: when the slice carries no
 		// next_rate, the next call's offset_rate is the date of the
 		// last returned message.
@@ -3299,16 +3315,9 @@ func (w *Wrapper) searchGlobalPage(result tg.MessagesMessagesClass) SearchGlobal
 		}
 
 		page.NextRate = rate
-
-		w.cachePeersOf(res.Chats, res.Users)
-	case *tg.MessagesMessages:
-		w.cachePeersOf(res.Chats, res.Users)
-	case *tg.MessagesChannelMessages:
-		// The schema reserves this constructor for peer-scoped
-		// requests, but seeding the cache keeps the symmetry with
-		// extractMessages should the server ever answer with it.
-		w.cachePeersOf(res.Chats, res.Users)
 	}
+
+	w.cacheReply(result)
 
 	return page
 }
@@ -3415,6 +3424,8 @@ func (w *Wrapper) getAnyMessage(ctx context.Context, peer InputPeer, msgID int) 
 	if err != nil {
 		return nil, errors.Wrap(err, "fetching message")
 	}
+
+	w.cacheReply(result)
 
 	return firstRawMessage(result, peer)
 }

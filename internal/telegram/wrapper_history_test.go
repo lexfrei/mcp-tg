@@ -484,7 +484,7 @@ func TestPageHistory_FetchErrorAbortsTheWalk(t *testing.T) {
 func TestHistoryPageResult_WrapsFetchError(t *testing.T) {
 	base := errTestRPCBoom
 
-	_, err := historyPageResult(nil, base, InputPeer{}, "getting history")
+	_, err := historyPageResult(newWrapperWithInvoker(nil), nil, base, InputPeer{}, "getting history")
 	if err == nil {
 		t.Fatal("expected a wrapped error")
 	}

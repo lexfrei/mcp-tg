@@ -29,7 +29,7 @@ func (w *Wrapper) GetPageAfter(ctx context.Context, peer InputPeer, topicID, aft
 	reason := reasonNoPosition
 
 	if after > 0 && after < math.MaxInt32 {
-		data, err := chatOrThreadPages(w.api, peer, topicID, -PageAfterLimit)(ctx, after+1, 0, maxHistoryPage)
+		data, err := chatOrThreadPages(w, peer, topicID, -PageAfterLimit)(ctx, after+1, 0, maxHistoryPage)
 		if err != nil {
 			return PageAfter{}, err
 		}

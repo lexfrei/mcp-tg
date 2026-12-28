@@ -10,37 +10,23 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-// notifyProgress sends a progress notification if a session and progress token are available.
-func notifyProgress(ctx context.Context, session *mcp.ServerSession, token any, current, total float64, message string) {
-	if session == nil || token == nil {
-		return
-	}
-
-	_ = session.NotifyProgress(ctx, &mcp.ProgressNotificationParams{
-		ProgressToken: token,
-		Progress:      current,
-		Total:         total,
-		Message:       message,
-	})
-}
-
 // progressInterval is the shortest gap between two reports of one transfer.
 const progressInterval = time.Second
 
-// progressForwarder adapts byte-level transfer progress to MCP progress
-// notifications and emits a terminal 100% once the transfer completes. It is
+// progressForwarder sends every progress notification of one tool call, so that
+// each carries a higher value than the one before, as MCP requires. It is
 // created only when the caller supplied a progress token; without one
-// newProgressForwarder returns nil and callback() yields nil, so the wrapper
-// reports nothing.
+// newProgressForwarder returns nil, on which every method is a no-op.
 type progressForwarder struct {
-	session   *mcp.ServerSession
-	token     any
-	message   string
-	mu        sync.Mutex
-	lastTotal float64 // last total seen, 0 while unknown
-	lastDone  float64 // furthest byte count seen
-	sent      float64 // furthest byte count notified
-	lastSent  time.Time
+	session *mcp.ServerSession
+	token   any
+	message string // of a transfer's reports
+
+	mu         sync.Mutex
+	sent       float64 // last value notified, below 0 before the first
+	lastTotal  float64 // last transfer total seen, 0 while unknown
+	lastDone   float64 // furthest byte count seen
+	lastReport time.Time
 }
 
 func newProgressForwarder(session *mcp.ServerSession, token any, message string) *progressForwarder {
@@ -48,7 +34,41 @@ func newProgressForwarder(session *mcp.ServerSession, token any, message string)
 		return nil
 	}
 
-	return &progressForwarder{session: session, token: token, message: message}
+	return &progressForwarder{session: session, token: token, message: message, sent: -1}
+}
+
+// send notifies the client of value, or of nothing when value is not higher
+// than the last one sent. A total of 0 means unknown.
+func (fwd *progressForwarder) send(ctx context.Context, value, total float64, message string) {
+	if fwd == nil {
+		return
+	}
+
+	fwd.mu.Lock()
+	defer fwd.mu.Unlock()
+
+	fwd.sendLocked(ctx, value, total, message)
+}
+
+// sendLocked is send for a caller that holds mu. The lock covers the write too,
+// or two notifications could change places on the way to the client.
+func (fwd *progressForwarder) sendLocked(ctx context.Context, value, total float64, message string) bool {
+	if value <= fwd.sent {
+		return false
+	}
+
+	fwd.sent = value
+
+	if fwd.session != nil {
+		_ = fwd.session.NotifyProgress(ctx, &mcp.ProgressNotificationParams{
+			ProgressToken: fwd.token,
+			Progress:      value,
+			Total:         total,
+			Message:       message,
+		})
+	}
+
+	return true
 }
 
 // callback returns the TransferProgress to hand to the telegram layer, or nil
@@ -61,42 +81,29 @@ func (fwd *progressForwarder) callback() telegram.TransferProgress {
 	return fwd.report
 }
 
-// report forwards one byte-level progress update, the first one at once and
-// then at most one per progressInterval. Safe for concurrent calls from the
-// uploader's worker pool. Mid-stream monotonicity is intentionally NOT
-// enforced — callbacks from different workers on a multi-part upload can arrive
-// out of order — only done() guarantees a clean terminal 100%.
+// report forwards byte-level progress, the first update at once and then at
+// most one per progressInterval. The uploader's workers call it concurrently
+// and can be late, so it sends the furthest count seen, not its own. Reaching
+// the total is left to done(): the transfer is not the whole of the call.
 func (fwd *progressForwarder) report(ctx context.Context, done, total int64) {
-	if !fwd.admit(float64(done), float64(total)) {
-		return
-	}
-
-	notifyProgress(ctx, fwd.session, fwd.token, float64(done), float64(total), fwd.message)
-}
-
-// admit records an update and reports whether it is to be notified. Reaching
-// the total is not: done() announces that, and MCP requires each
-// notification of a call to carry a higher value than the one before.
-func (fwd *progressForwarder) admit(done, total float64) bool {
 	fwd.mu.Lock()
 	defer fwd.mu.Unlock()
 
-	fwd.lastTotal = total
-	fwd.lastDone = max(fwd.lastDone, done)
+	fwd.lastTotal = float64(total)
+	fwd.lastDone = max(fwd.lastDone, float64(done))
 
-	if total > 0 && done >= total {
-		return false
+	if total > 0 && fwd.lastDone >= fwd.lastTotal {
+		return
 	}
 
 	now := time.Now()
-	if !fwd.lastSent.IsZero() && now.Sub(fwd.lastSent) < progressInterval {
-		return false
+	if !fwd.lastReport.IsZero() && now.Sub(fwd.lastReport) < progressInterval {
+		return
 	}
 
-	fwd.lastSent = now
-	fwd.sent = max(fwd.sent, done)
-
-	return true
+	if fwd.sendLocked(ctx, fwd.lastDone, fwd.lastTotal, fwd.message) {
+		fwd.lastReport = now
+	}
 }
 
 // terminalTotal returns the total to report at completion: the last total seen,
@@ -110,23 +117,14 @@ func (fwd *progressForwarder) terminalTotal() float64 {
 	return cmp.Or(fwd.lastTotal, fwd.lastDone, 1)
 }
 
-// done emits a terminal 100% notification once the transfer completes, unless
-// that byte count has already been notified, which only a transfer of unknown
-// size can do. No-op on a nil forwarder (no progress token was supplied).
+// done emits the terminal 100% notification once the transfer completes. A
+// transfer of unknown size may have had its last byte count notified already;
+// then there is nothing higher to send.
 func (fwd *progressForwarder) done(ctx context.Context, message string) {
 	if fwd == nil {
 		return
 	}
 
 	total := fwd.terminalTotal()
-
-	fwd.mu.Lock()
-	repeated := total <= fwd.sent
-	fwd.mu.Unlock()
-
-	if repeated {
-		return
-	}
-
-	notifyProgress(ctx, fwd.session, fwd.token, total, total, message)
+	fwd.send(ctx, total, total, message)
 }

@@ -82,8 +82,6 @@ func sendAlbum(
 	ctx context.Context, client telegram.Client, req *mcp.CallToolRequest,
 	params *MediaSendAlbumParams, fileRoots []string,
 ) ([]telegram.Message, error) {
-	token := req.Params.GetProgressToken()
-
 	for _, filePath := range params.Paths {
 		rootErr := validatePathAgainstRoots(fileRoots, filePath)
 		if rootErr != nil {
@@ -91,7 +89,8 @@ func sendAlbum(
 		}
 	}
 
-	notifyProgress(ctx, req.Session, token, 0, 1, "Resolving peer")
+	fwd := newProgressForwarder(req.Session, req.Params.GetProgressToken(), "Uploading album")
+	fwd.send(ctx, 0, 1, "Resolving peer")
 
 	peer, err := client.ResolvePeer(ctx, params.Peer)
 	if err != nil {
@@ -107,8 +106,6 @@ func sendAlbum(
 	if err != nil {
 		return nil, err
 	}
-
-	fwd := newProgressForwarder(req.Session, token, "Uploading album")
 
 	opts := telegram.SendOpts{
 		TopicID:      deref(params.TopicID),

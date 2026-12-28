@@ -61,7 +61,7 @@ type MessageClient interface {
 type MediaClient interface {
 	SendFile(ctx context.Context, peer InputPeer, path, caption string, opts SendOpts) (*Message, error)
 	SendAlbum(ctx context.Context, peer InputPeer, paths []string, caption string, opts SendOpts) ([]Message, error)
-	DownloadMedia(ctx context.Context, peer InputPeer, msgID int, outputDir string) (string, error)
+	DownloadMedia(ctx context.Context, peer InputPeer, msgID int, outputDir string, opts DownloadOpts) (string, error)
 	UploadFile(ctx context.Context, path string, opts UploadOpts) (*UploadedFile, error)
 	SendVoice(ctx context.Context, peer InputPeer, path string, opts *VoiceOpts) (*Message, error)
 	GetMediaInfo(ctx context.Context, peer InputPeer, msgID int) (*MediaInfo, error)

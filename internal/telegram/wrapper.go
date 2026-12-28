@@ -1199,7 +1199,9 @@ func (w *Wrapper) SendAlbum(ctx context.Context, peer InputPeer, paths []string,
 }
 
 // DownloadMedia downloads media from a message to the specified directory.
-func (w *Wrapper) DownloadMedia(ctx context.Context, peer InputPeer, msgID int, outputDir string) (string, error) {
+func (w *Wrapper) DownloadMedia(
+	ctx context.Context, peer InputPeer, msgID int, outputDir string, opts DownloadOpts,
+) (string, error) {
 	media, err := w.getMessageMedia(ctx, peer, msgID)
 	if err != nil {
 		return "", errors.Wrap(err, "getting message for download")
@@ -1222,7 +1224,17 @@ func (w *Wrapper) DownloadMedia(ctx context.Context, peer InputPeer, msgID int, 
 		return "", errors.Wrap(targetErr, "validating download target")
 	}
 
-	err = downloadToPath(ctx, w.down.Download(w.api, location), outPath)
+	builder := w.down.Download(w.api, location)
+
+	if opts.Progress != nil {
+		// Not through WithSize: gotd would also stop at the stated size and
+		// lose the rest of a larger file.
+		total := mediaByteSize(media, location)
+
+		builder.WithProgress(func(done, _ int64) { opts.Progress(ctx, done, total) })
+	}
+
+	err = downloadToPath(ctx, builder, outPath)
 	if err != nil {
 		return "", errors.Wrap(err, "downloading media")
 	}
@@ -2664,7 +2676,7 @@ func (w *Wrapper) dialogsOffsetPeer(peer *InputPeer) tg.InputPeerClass {
 // sendMultiMedia is rejected with MEDIA_INVALID, so each item must be
 // finalized first.
 func (w *Wrapper) finalizeAlbumMedia(
-	ctx context.Context, peer tg.InputPeerClass, path string, visual bool, progress UploadProgress,
+	ctx context.Context, peer tg.InputPeerClass, path string, visual bool, progress TransferProgress,
 ) (tg.InputMediaClass, error) {
 	file, err := w.uploaderFor(progress).FromPath(ctx, path)
 	if err != nil {
@@ -2682,10 +2694,10 @@ func (w *Wrapper) finalizeAlbumMedia(
 	return inputMediaFromUploaded(res)
 }
 
-// uploadProgress adapts an UploadProgress callback to the gotd uploader's
+// uploadProgress adapts a TransferProgress callback to the gotd uploader's
 // Progress interface.
 type uploadProgress struct {
-	cb UploadProgress
+	cb TransferProgress
 }
 
 func (p uploadProgress) Chunk(ctx context.Context, state uploader.ProgressState) error {
@@ -2698,7 +2710,7 @@ func (p uploadProgress) Chunk(ctx context.Context, state uploader.ProgressState)
 // With no callback it returns the shared uploader; otherwise it builds a fresh
 // one, since uploader.WithProgress mutates its receiver and the shared uploader
 // must stay callback-free for concurrent uploads.
-func (w *Wrapper) uploaderFor(cb UploadProgress) *uploader.Uploader {
+func (w *Wrapper) uploaderFor(cb TransferProgress) *uploader.Uploader {
 	if cb == nil {
 		return w.up
 	}
@@ -2734,7 +2746,7 @@ func albumSizes(paths []string) albumSizing {
 // albumItemProgress wraps the album-level callback so a single item reports its
 // bytes offset by the bytes already uploaded by earlier items, against the
 // album's grand total. Returns nil when there is no callback.
-func albumItemProgress(callback UploadProgress, base, grand int64) UploadProgress {
+func albumItemProgress(callback TransferProgress, base, grand int64) TransferProgress {
 	if callback == nil {
 		return nil
 	}

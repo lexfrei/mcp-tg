@@ -107,7 +107,7 @@ func TestDownloadMedia_LeavesOnlyTheFinalFile(t *testing.T) {
 		return nil
 	}
 
-	path, err := downloadWrapper(inv).DownloadMedia(t.Context(), mediaPeer, 10, dir)
+	path, err := downloadWrapper(inv).DownloadMedia(t.Context(), mediaPeer, 10, dir, DownloadOpts{})
 	if err != nil {
 		t.Fatalf("DownloadMedia: %v", err)
 	}
@@ -130,7 +130,7 @@ func TestDownloadMedia_FailureLeavesNoFile(t *testing.T) {
 		return nil
 	}
 
-	_, err := downloadWrapper(inv).DownloadMedia(t.Context(), mediaPeer, 10, dir)
+	_, err := downloadWrapper(inv).DownloadMedia(t.Context(), mediaPeer, 10, dir, DownloadOpts{})
 	if !errors.Is(err, errUnexpectedRequest) {
 		t.Fatalf("err = %v, want the failed part's error", err)
 	}
@@ -154,7 +154,7 @@ func TestDownloadMedia_CancellationLeavesNoFile(t *testing.T) {
 		return nil
 	}
 
-	_, err := downloadWrapper(inv).DownloadMedia(ctx, mediaPeer, 10, dir)
+	_, err := downloadWrapper(inv).DownloadMedia(ctx, mediaPeer, 10, dir, DownloadOpts{})
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("err = %v, want context.Canceled", err)
 	}
@@ -177,7 +177,7 @@ func TestDownloadMedia_ReplacesAnExistingFileOnlyOnSuccess(t *testing.T) {
 	inv := newDownloadInvoker()
 	inv.beforePart = func(int64) error { return errUnexpectedRequest }
 
-	_, err = downloadWrapper(inv).DownloadMedia(t.Context(), mediaPeer, 10, dir)
+	_, err = downloadWrapper(inv).DownloadMedia(t.Context(), mediaPeer, 10, dir, DownloadOpts{})
 	if err == nil {
 		t.Fatal("DownloadMedia succeeded, want the part's error")
 	}
@@ -186,7 +186,7 @@ func TestDownloadMedia_ReplacesAnExistingFileOnlyOnSuccess(t *testing.T) {
 
 	inv.beforePart = nil
 
-	_, err = downloadWrapper(inv).DownloadMedia(t.Context(), mediaPeer, 10, dir)
+	_, err = downloadWrapper(inv).DownloadMedia(t.Context(), mediaPeer, 10, dir, DownloadOpts{})
 	if err != nil {
 		t.Fatalf("DownloadMedia: %v", err)
 	}
@@ -226,7 +226,7 @@ func TestDownloadMedia_NewFileGetsTheDefaultMode(t *testing.T) {
 	}
 
 	path, err := downloadWrapper(newDownloadInvoker()).DownloadMedia(
-		t.Context(), mediaPeer, 10, t.TempDir())
+		t.Context(), mediaPeer, 10, t.TempDir(), DownloadOpts{})
 	if err != nil {
 		t.Fatalf("DownloadMedia: %v", err)
 	}
@@ -288,7 +288,7 @@ func TestDownloadMedia_RefusesASymlink(t *testing.T) {
 				}
 			}
 
-			_, err := downloadWrapper(inv).DownloadMedia(t.Context(), mediaPeer, 10, dir)
+			_, err := downloadWrapper(inv).DownloadMedia(t.Context(), mediaPeer, 10, dir, DownloadOpts{})
 			if err == nil || !strings.Contains(err.Error(), "symlink") {
 				t.Errorf("err = %v, want a symlink refusal", err)
 			}
@@ -321,13 +321,60 @@ func TestDownloadMedia_RefusesAnUnusableNameBeforeTheTransfer(t *testing.T) {
 				return errUnexpectedRequest
 			}
 
-			_, err = downloadWrapper(inv).DownloadMedia(t.Context(), mediaPeer, 10, dir)
+			_, err = downloadWrapper(inv).DownloadMedia(t.Context(), mediaPeer, 10, dir, DownloadOpts{})
 			if err == nil {
 				t.Error("DownloadMedia succeeded, want a refusal")
 			}
 
 			if names := dirNames(t, dir); len(names) != 1 {
 				t.Errorf("directory holds %q, want only the directory", names)
+			}
+		})
+	}
+}
+
+func TestDownloadMedia_ReportsByteProgress(t *testing.T) {
+	inv := newDownloadInvoker()
+	capture := &progressCapture{}
+
+	_, err := downloadWrapper(inv).DownloadMedia(
+		t.Context(), mediaPeer, 10, t.TempDir(), DownloadOpts{Progress: capture.cb})
+	if err != nil {
+		t.Fatalf("DownloadMedia: %v", err)
+	}
+
+	size := int64(len(inv.content))
+
+	calls := capture.snapshot()
+	if len(calls) < 2 || calls[0] != [2]int64{downloadPart, size} {
+		t.Errorf("progress = %v, want the first part reported against %d", calls, size)
+	}
+
+	assertFinalProgress(t, calls, size)
+}
+
+func TestMediaByteSize(t *testing.T) {
+	doc := docWithName(7, downloadName)
+	doc.Size = 42
+
+	photo := func(sizes ...tg.PhotoSizeClass) *tg.MessageMediaPhoto {
+		return &tg.MessageMediaPhoto{Photo: &tg.Photo{ID: 4, Sizes: sizes}}
+	}
+
+	for name, tc := range map[string]struct {
+		media tg.MessageMediaClass
+		want  int64
+	}{
+		"document": {&tg.MessageMediaDocument{Document: doc}, 42},
+		"photo": {photo(
+			&tg.PhotoSize{Type: "m", Size: 5}, &tg.PhotoSizeProgressive{Type: "y", Sizes: []int{6, 9}},
+		), 9},
+		"photo without a sized variant": {photo(&tg.PhotoStrippedSize{Type: "i"}), 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			location, _ := extractMediaLocation(tc.media)
+			if got := mediaByteSize(tc.media, location); got != tc.want {
+				t.Errorf("mediaByteSize = %d, want %d", got, tc.want)
 			}
 		})
 	}
@@ -356,7 +403,7 @@ func TestDownloadMedia_RefusesToReplaceAReadOnlyFile(t *testing.T) {
 		return nil
 	}
 
-	_, err = downloadWrapper(inv).DownloadMedia(t.Context(), mediaPeer, 10, dir)
+	_, err = downloadWrapper(inv).DownloadMedia(t.Context(), mediaPeer, 10, dir, DownloadOpts{})
 	if !errors.Is(err, os.ErrPermission) {
 		t.Errorf("err = %v, want a permission error", err)
 	}
@@ -427,7 +474,7 @@ func TestDownloadMedia_KeepsAModeTheUmaskWouldNarrow(t *testing.T) {
 	}
 
 	_, err = downloadWrapper(newDownloadInvoker()).DownloadMedia(
-		t.Context(), mediaPeer, 10, dir)
+		t.Context(), mediaPeer, 10, dir, DownloadOpts{})
 	if err != nil {
 		t.Fatalf("DownloadMedia: %v", err)
 	}

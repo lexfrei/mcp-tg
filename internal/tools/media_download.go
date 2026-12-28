@@ -26,7 +26,7 @@ func NewMediaDownloadHandler(
 ) mcp.ToolHandlerFor[MediaDownloadParams, MediaDownloadResult] {
 	return func(
 		ctx context.Context,
-		_ *mcp.CallToolRequest,
+		req *mcp.CallToolRequest,
 		params MediaDownloadParams,
 	) (*mcp.CallToolResult, MediaDownloadResult, error) {
 		if params.Peer == "" {
@@ -50,10 +50,14 @@ func NewMediaDownloadHandler(
 				validationErr(rootErr)
 		}
 
-		filePath, err := downloadMedia(ctx, client, params, outDir)
+		fwd := newProgressForwarder(req.Session, req.Params.GetProgressToken(), "Downloading file")
+
+		filePath, err := downloadMedia(ctx, client, params, outDir, telegram.DownloadOpts{Progress: fwd.callback()})
 		if err != nil {
 			return &mcp.CallToolResult{IsError: true}, MediaDownloadResult{}, err
 		}
+
+		fwd.done(ctx, "Download complete")
 
 		return nil, MediaDownloadResult{
 			FilePath: filePath,
@@ -64,13 +68,14 @@ func NewMediaDownloadHandler(
 
 func downloadMedia(
 	ctx context.Context, client telegram.Client, params MediaDownloadParams, outDir string,
+	opts telegram.DownloadOpts,
 ) (string, error) {
 	peer, err := client.ResolvePeer(ctx, params.Peer)
 	if err != nil {
 		return "", telegramErr("failed to resolve peer", err)
 	}
 
-	filePath, err := client.DownloadMedia(ctx, peer, params.MessageID, outDir)
+	filePath, err := client.DownloadMedia(ctx, peer, params.MessageID, outDir, opts)
 	if err != nil {
 		return "", telegramErr("failed to download media", err)
 	}

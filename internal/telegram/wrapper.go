@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/binary"
+	"io/fs"
 	"log/slog"
 	"math"
 	"os"
@@ -1198,7 +1199,9 @@ func (w *Wrapper) SendAlbum(ctx context.Context, peer InputPeer, paths []string,
 }
 
 // DownloadMedia downloads media from a message to the specified directory.
-func (w *Wrapper) DownloadMedia(ctx context.Context, peer InputPeer, msgID int, outputDir string) (string, error) {
+func (w *Wrapper) DownloadMedia(
+	ctx context.Context, peer InputPeer, msgID int, outputDir string, opts DownloadOpts,
+) (string, error) {
 	media, err := w.getMessageMedia(ctx, peer, msgID)
 	if err != nil {
 		return "", errors.Wrap(err, "getting message for download")
@@ -1216,12 +1219,22 @@ func (w *Wrapper) DownloadMedia(ctx context.Context, peer InputPeer, msgID int, 
 
 	outPath := filepath.Join(outputDir, fileName)
 
-	symlinkErr := ensureNotSymlink(outPath)
-	if symlinkErr != nil {
-		return "", errors.Wrap(symlinkErr, "validating download target")
+	targetErr := ensureReplaceable(outPath)
+	if targetErr != nil {
+		return "", errors.Wrap(targetErr, "validating download target")
 	}
 
-	_, err = w.down.Download(w.api, location).ToPath(ctx, outPath)
+	builder := w.down.Download(w.api, location)
+
+	if opts.Progress != nil {
+		// Not through WithSize: gotd would also stop at the stated size and
+		// lose the rest of a larger file.
+		total := mediaByteSize(media, location)
+
+		builder.WithProgress(func(done, _ int64) { opts.Progress(ctx, done, total) })
+	}
+
+	err = downloadToPath(ctx, builder, outPath)
 	if err != nil {
 		return "", errors.Wrap(err, "downloading media")
 	}
@@ -1229,19 +1242,139 @@ func (w *Wrapper) DownloadMedia(ctx context.Context, peer InputPeer, msgID int, 
 	return outPath, nil
 }
 
-// ensureNotSymlink refuses a download target that already exists as a symlink:
-// ToPath would follow it and write wherever it points, outside any directory
-// the caller validated. The sender controls the filename, so a pre-planted
-// link with a matching name must not become a write primitive. Overwriting a
-// regular file stays allowed, as before.
-func ensureNotSymlink(path string) error {
-	info, err := os.Lstat(path)
+// downloadToPath writes to a temporary file beside outPath and renames it at
+// the end, so nothing incomplete ever sits under the final name.
+func downloadToPath(ctx context.Context, builder *downloader.Builder, outPath string) error {
+	err := ensureWritable(outPath)
 	if err != nil {
-		return nil //nolint:nilerr // absent or unreadable target: let the download attempt surface the real error
+		return err
+	}
+
+	file, err := createTemporary(outPath)
+	if err != nil {
+		return err
+	}
+
+	tmpPath := file.Name()
+
+	defer func() { _ = os.Remove(tmpPath) }()
+
+	err = copyMode(file, outPath)
+	if err != nil {
+		_ = file.Close()
+
+		return err
+	}
+
+	_, err = builder.Parallel(ctx, file)
+	closeErr := file.Close()
+
+	if err != nil {
+		return errors.Wrap(err, "receiving file")
+	}
+
+	if closeErr != nil {
+		return errors.Wrap(closeErr, "closing temporary file")
+	}
+
+	// Again, since a download can run for minutes.
+	for _, path := range []string{tmpPath, outPath} {
+		err = ensureReplaceable(path)
+		if err != nil {
+			return err
+		}
+	}
+
+	return errors.Wrap(os.Rename(tmpPath, outPath), "moving the finished download into place")
+}
+
+// createTemporary creates the file a download is written to, with the
+// permissions of the file at outPath if there is one: created wider and
+// narrowed later, it could be opened by another user in between.
+func createTemporary(outPath string) (*os.File, error) {
+	// Not derived from the final name: a suffix could push a long one past the
+	// filesystem's limit.
+	tmpPath := filepath.Join(filepath.Dir(outPath), ".mcp-tg-"+rand.Text()+".part")
+	perms := os.FileMode(downloadFilePerms)
+
+	replaced, statErr := os.Lstat(outPath)
+	if statErr == nil {
+		perms = replaced.Mode().Perm()
+	}
+
+	// O_EXCL never opens an existing name, a symlink included. os.CreateTemp
+	// would make the file 0600, and the rename would carry that over.
+	file, err := os.OpenFile(tmpPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, perms)
+
+	return file, errors.Wrap(err, "creating temporary file")
+}
+
+// ensureWritable refuses to replace a file this process may not write to: a
+// rename needs permission on the directory only and would not notice.
+func ensureWritable(path string) error {
+	file, err := os.OpenFile(path, os.O_WRONLY, 0)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+
+	if err != nil {
+		return errors.Wrap(err, "opening the file to replace")
+	}
+
+	return errors.Wrap(file.Close(), "closing the file to replace")
+}
+
+// copyMode gives file the permissions of the file it is going to replace, if
+// there is one, the bits the umask took away included.
+func copyMode(file *os.File, replaced string) error {
+	info, err := os.Lstat(replaced)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+
+	if err != nil {
+		return errors.Wrap(err, "reading the mode of the file to replace")
+	}
+
+	created, err := file.Stat()
+	if err != nil {
+		return errors.Wrap(err, "reading the mode of the temporary file")
+	}
+
+	replacedMode := info.Mode().Perm()
+	chmodErr := file.Chmod(replacedMode)
+
+	// A mount with a fixed owner (vfat, SMB) refuses every chmod by another
+	// user, even one that changes nothing. That only matters when the new file
+	// would allow more than the old one did.
+	if chmodErr != nil && created.Mode().Perm()&^replacedMode != 0 {
+		return errors.Wrap(chmodErr, "keeping the mode of the replaced file")
+	}
+
+	return nil
+}
+
+// ensureReplaceable refuses a download target that exists as anything but a
+// regular file. The sender controls the filename, so a symlink planted under a
+// matching name is neither followed nor replaced. Replacing a regular file stays
+// allowed. A name the filesystem cannot take is refused here as well: the rename
+// would only find out after the whole transfer.
+func ensureReplaceable(path string) error {
+	info, err := os.Lstat(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+
+	if err != nil {
+		return errors.Wrap(err, "checking download target")
 	}
 
 	if info.Mode()&os.ModeSymlink != 0 {
 		return errors.Errorf("download target %q is a symlink; refusing to follow it", path)
+	}
+
+	if !info.Mode().IsRegular() {
+		return errors.Errorf("download target %q is not a regular file", path)
 	}
 
 	return nil
@@ -2543,7 +2676,7 @@ func (w *Wrapper) dialogsOffsetPeer(peer *InputPeer) tg.InputPeerClass {
 // sendMultiMedia is rejected with MEDIA_INVALID, so each item must be
 // finalized first.
 func (w *Wrapper) finalizeAlbumMedia(
-	ctx context.Context, peer tg.InputPeerClass, path string, visual bool, progress UploadProgress,
+	ctx context.Context, peer tg.InputPeerClass, path string, visual bool, progress TransferProgress,
 ) (tg.InputMediaClass, error) {
 	file, err := w.uploaderFor(progress).FromPath(ctx, path)
 	if err != nil {
@@ -2561,10 +2694,10 @@ func (w *Wrapper) finalizeAlbumMedia(
 	return inputMediaFromUploaded(res)
 }
 
-// uploadProgress adapts an UploadProgress callback to the gotd uploader's
+// uploadProgress adapts a TransferProgress callback to the gotd uploader's
 // Progress interface.
 type uploadProgress struct {
-	cb UploadProgress
+	cb TransferProgress
 }
 
 func (p uploadProgress) Chunk(ctx context.Context, state uploader.ProgressState) error {
@@ -2577,7 +2710,7 @@ func (p uploadProgress) Chunk(ctx context.Context, state uploader.ProgressState)
 // With no callback it returns the shared uploader; otherwise it builds a fresh
 // one, since uploader.WithProgress mutates its receiver and the shared uploader
 // must stay callback-free for concurrent uploads.
-func (w *Wrapper) uploaderFor(cb UploadProgress) *uploader.Uploader {
+func (w *Wrapper) uploaderFor(cb TransferProgress) *uploader.Uploader {
 	if cb == nil {
 		return w.up
 	}
@@ -2613,7 +2746,7 @@ func albumSizes(paths []string) albumSizing {
 // albumItemProgress wraps the album-level callback so a single item reports its
 // bytes offset by the bytes already uploaded by earlier items, against the
 // album's grand total. Returns nil when there is no callback.
-func albumItemProgress(callback UploadProgress, base, grand int64) UploadProgress {
+func albumItemProgress(callback TransferProgress, base, grand int64) TransferProgress {
 	if callback == nil {
 		return nil
 	}

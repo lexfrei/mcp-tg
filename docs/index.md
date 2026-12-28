@@ -20,7 +20,7 @@ Uses [gotd/td](https://github.com/gotd/td) for MTProto protocol — this is a **
 | Prompts | 3 (reply, summarize, search and reply) |
 | Completions | Peer argument autocompletion from dialogs |
 | Elicitation | Login prompts (phone, code, 2FA password), by elicitation or input requests depending on the client's protocol revision; over HTTP only by input requests (`2026-07-28`) |
-| Progress | File uploads, media albums, message search, waiting for messages |
+| Progress | File uploads and downloads, media albums, message search, waiting for messages |
 | Subscriptions | `resources/updated` on new messages in a subscribed chat |
 | Events | `message.received` and `service_message.received` by poll, for clients on `2026-07-28` |
 | Transports | stdio + Streamable HTTP |

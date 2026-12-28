@@ -490,10 +490,11 @@ func IsCommonMarkParseMode(mode string) bool {
 	return mode == ParseModeMarkdown || mode == ParseModeCommonMark
 }
 
-// UploadProgress is an optional callback invoked during a file upload with the
-// running byte count and the total size. It carries the upload context so
-// consumers (e.g. the MCP progress forwarder) never have to store one.
-type UploadProgress func(ctx context.Context, uploaded, total int64)
+// TransferProgress is an optional callback invoked during a file upload or
+// download with the running byte count and the total size, 0 when Telegram does
+// not give one. It carries the transfer's context so consumers (e.g. the MCP
+// progress forwarder) never have to store one.
+type TransferProgress func(ctx context.Context, done, total int64)
 
 // SendOpts configures message sending.
 //
@@ -511,12 +512,17 @@ type SendOpts struct {
 	NoWebpage    bool
 	ScheduleDate int
 	SendAs       *InputPeer
-	Progress     UploadProgress
+	Progress     TransferProgress
 }
 
 // UploadOpts configures a bare file upload.
 type UploadOpts struct {
-	Progress UploadProgress
+	Progress TransferProgress
+}
+
+// DownloadOpts configures a media download.
+type DownloadOpts struct {
+	Progress TransferProgress
 }
 
 // ReactionCustomPrefix marks a reaction encoded as a premium custom emoji:

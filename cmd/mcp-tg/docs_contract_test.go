@@ -3142,3 +3142,21 @@ func TestResolveRepliesDescription_StatesItsCost(t *testing.T) {
 		t.Fatalf("%d of tg_messages_list and tg_messages_search registered — this pin now watches less", pinned)
 	}
 }
+
+// An operator deletes leftovers by the pattern the page gives.
+func TestDocsDownloadTempName_MatchesTheCode(t *testing.T) {
+	source, err := os.ReadFile("../../internal/telegram/wrapper.go")
+	if err != nil {
+		t.Fatalf("reading the wrapper: %v", err)
+	}
+
+	match := regexp.MustCompile(`"([^"]+)"\+rand\.Text\(\)\+"([^"]+)"`).FindSubmatch(source)
+	if match == nil {
+		t.Fatal("the temporary download name is no longer built in wrapper.go")
+	}
+
+	pattern := "`" + string(match[1]) + "*" + string(match[2]) + "`"
+	if !strings.Contains(readDocsPage(t, docsMessagesPage), pattern) {
+		t.Errorf("%s does not name the temporary file as %s", docsMessagesPage, pattern)
+	}
+}

@@ -85,6 +85,8 @@ type mockClient struct {
 	lastSendOpts       telegram.SendOpts
 	lastEditNoWebpage  bool
 	lastUploadOpts     telegram.UploadOpts
+	lastDownloadOpts   telegram.DownloadOpts
+	downloadFn         func(ctx context.Context, opts telegram.DownloadOpts)
 	lastReactionOpts   telegram.ReactionOpts
 	lastSearchOpts     telegram.SearchOpts
 
@@ -422,7 +424,15 @@ func (m *mockClient) SendAlbum(
 	return m.messages, m.err
 }
 
-func (m *mockClient) DownloadMedia(_ context.Context, _ telegram.InputPeer, _ int, _ string) (string, error) {
+func (m *mockClient) DownloadMedia(
+	ctx context.Context, _ telegram.InputPeer, _ int, _ string, opts telegram.DownloadOpts,
+) (string, error) {
+	m.lastDownloadOpts = opts
+
+	if m.downloadFn != nil {
+		m.downloadFn(ctx, opts)
+	}
+
 	return m.filePath, m.err
 }
 

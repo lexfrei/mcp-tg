@@ -36,6 +36,8 @@ const (
 	defaultLimit   = DefaultLimit
 	outputDirPerms = 0o750
 	fallbackMIME   = "application/octet-stream"
+	// downloadFilePerms is narrowed by the umask, as for a file os.Create makes.
+	downloadFilePerms = 0o666
 	// messageLengthFastPath is the historical Telegram text-message length cap.
 	// Messages within this many UTF-8 codepoints are accepted without
 	// querying the live server config (hot path).
@@ -1907,4 +1909,36 @@ func topicTitleFromAction(
 	}
 
 	return ""
+}
+
+// mediaByteSize is the size Telegram states for what location downloads, 0
+// when it states none.
+func mediaByteSize(attached tg.MessageMediaClass, location tg.InputFileLocationClass) int64 {
+	switch media := attached.(type) {
+	case *tg.MessageMediaDocument:
+		if doc, ok := media.Document.(*tg.Document); ok {
+			return doc.Size
+		}
+	case *tg.MessageMediaPhoto:
+		photo, isPhoto := media.Photo.(*tg.Photo)
+		chosen, isLocation := location.(*tg.InputPhotoFileLocation)
+
+		if isPhoto && isLocation {
+			return photoVariantBytes(photo.Sizes, chosen.ThumbSize)
+		}
+	}
+
+	return 0
+}
+
+func photoVariantBytes(sizes []tg.PhotoSizeClass, variant string) int64 {
+	for _, size := range sizes {
+		if size.GetType() == variant {
+			_, _, bytes := photoSizeDims(size)
+
+			return int64(bytes)
+		}
+	}
+
+	return 0
 }

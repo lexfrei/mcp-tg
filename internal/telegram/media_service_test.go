@@ -53,7 +53,7 @@ func TestMedia_ReadsTheNewChatPhoto(t *testing.T) {
 		t.Errorf("ViewMedia = %+v, %v; want the photo bytes", image, err)
 	}
 
-	path, err := wrapper.DownloadMedia(t.Context(), mediaPeer, 10, t.TempDir())
+	path, err := wrapper.DownloadMedia(t.Context(), mediaPeer, 10, t.TempDir(), DownloadOpts{})
 	if err != nil {
 		t.Fatalf("DownloadMedia: %v", err)
 	}
@@ -91,7 +91,7 @@ func TestMedia_ServiceMessageWithoutAPhoto(t *testing.T) {
 			t.Errorf("%s: ViewMedia err = %v, want ErrNothingToView", name, err)
 		}
 
-		_, err = wrapper.DownloadMedia(t.Context(), mediaPeer, 10, t.TempDir())
+		_, err = wrapper.DownloadMedia(t.Context(), mediaPeer, 10, t.TempDir(), DownloadOpts{})
 		if !errors.Is(err, ErrNoDownloadableMedia) {
 			t.Errorf("%s: DownloadMedia err = %v, want ErrNoDownloadableMedia", name, err)
 		}
@@ -103,7 +103,7 @@ func TestMedia_RefusesTheChatPhotoOfAnotherChat(t *testing.T) {
 
 	_, infoErr := wrapper.GetMediaInfo(t.Context(), mediaPeer, 10)
 	_, viewErr := wrapper.ViewMedia(t.Context(), mediaPeer, 10, 5000)
-	_, downloadErr := wrapper.DownloadMedia(t.Context(), mediaPeer, 10, t.TempDir())
+	_, downloadErr := wrapper.DownloadMedia(t.Context(), mediaPeer, 10, t.TempDir(), DownloadOpts{})
 
 	for name, err := range map[string]error{"info": infoErr, "view": viewErr, "download": downloadErr} {
 		if !errors.Is(err, errMessageNotFound) {

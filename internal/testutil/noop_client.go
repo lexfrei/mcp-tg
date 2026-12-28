@@ -98,7 +98,7 @@ func (NoopClient) SendAlbum(
 	return nil, nil
 }
 
-func (NoopClient) DownloadMedia(_ context.Context, _ telegram.InputPeer, _ int, _ string) (string, error) {
+func (NoopClient) DownloadMedia(_ context.Context, _ telegram.InputPeer, _ int, _ string, _ telegram.DownloadOpts) (string, error) {
 	return "", nil
 }
 

@@ -47,9 +47,9 @@ func TestDocumentFileName_SanitizesServerSuppliedNames(t *testing.T) {
 	}
 }
 
-// The download target must not be an existing symlink: ToPath would follow it
-// and write wherever it points, outside any directory the caller validated.
-func TestEnsureNotSymlink(t *testing.T) {
+// The download target must not be an existing symlink: following it would write
+// wherever it points, outside any directory the caller validated.
+func TestEnsureReplaceable(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("symlink creation needs privileges on Windows")
 	}
@@ -68,17 +68,17 @@ func TestEnsureNotSymlink(t *testing.T) {
 		t.Fatalf("creating symlink: %v", symErr)
 	}
 
-	absentErr := ensureNotSymlink(filepath.Join(dir, "absent.bin"))
+	absentErr := ensureReplaceable(filepath.Join(dir, "absent.bin"))
 	if absentErr != nil {
 		t.Errorf("absent path: err = %v, want nil", absentErr)
 	}
 
-	regularErr := ensureNotSymlink(regular)
+	regularErr := ensureReplaceable(regular)
 	if regularErr != nil {
 		t.Errorf("regular file: err = %v, want nil", regularErr)
 	}
 
-	linkErr := ensureNotSymlink(link)
+	linkErr := ensureReplaceable(link)
 	if linkErr == nil {
 		t.Error("symlink: err = nil, want refusal")
 	}

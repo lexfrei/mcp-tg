@@ -12,7 +12,7 @@ import (
 // ErrMentionUnresolved is returned for a mention of a user whose access hash is
 // not known, without which Telegram cannot tell who is meant.
 var ErrMentionUnresolved = errors.New(
-	"no user with this ID is in the peer cache or the account's dialogs, so the mention cannot be sent: " +
+	"no user with this ID is in the peer cache or the account's contacts or dialogs, so the mention cannot be sent: " +
 		"list the members of a chat the user is in and try again, or write the @username as text",
 )
 

@@ -273,6 +273,18 @@ The resolver is best-effort. When the parent fetch fails, or the parent is unrea
 
 Two consequences follow. Combining `resolveReplies: true` with `format: "text"` does nothing at all: that shape drops the `messages` array the enrichment writes into, so the extra request is skipped rather than wasted — it is not an error, it simply has no effect. And because `tg_messages_search_global`'s `output` is only a `Found N of M` summary line, every reply detail from a global search must be read from the JSON `replyTo`.
 
+## Downloading Media
+
+`tg_media_download` saves the media of one message to `outputDir`, or to the [download directory](../getting-started/configuration.md) when that is not given, under the file's own name, or a generated one when it has none. A regular file already there under that name is replaced, but only once the new one is complete. A symlink, a directory or a file the server may not write to is refused under that name.
+
+The replacement is a new file moved over the old one. It keeps the old file's permission bits where the filesystem lets the server set them, but not its owner, access control list or hard links. If they cannot be set and the new file would be open to more users than the old one, the download is refused. In a directory with the sticky bit, such as `/tmp`, a file that belongs to another user cannot be replaced unless the directory belongs to the server's user: the call then fails at the end of the download, and the old file stays as it was.
+
+While it runs, the data goes to a temporary file `.mcp-tg-*.part` in the same directory, so the server needs permission to create files there. It gets its final name at the end, so an unfinished download never has it. A download that fails or is cancelled removes its temporary file, and the next call starts from the beginning. If the server process itself is killed, the temporary file stays and can be deleted.
+
+A large file can take many minutes. The server reports progress in bytes, with the total when Telegram states the size, but only when the client asked for it: MCP allows a progress notification only for a call whose request carried a `progressToken`. Without one, the client hears nothing until the call ends. A client that drops a call after a quiet period therefore needs to send a progress token to download a large file. Progress follows the bytes received, so a download that gets no data sends no notifications either.
+
+On 2026-12-29 Claude Code 2.1.355, connected over HTTP with its default limits, kept such a call open for more than eight minutes, until a file of 521 MB was complete. Other versions of the client and the stdio transport were not checked. [Long waits](resources.md#long-waits) lists that client's limits.
+
 ## Message IDs of Another Chat
 
 A channel or supergroup numbers its own messages. Private chats and basic groups share one sequence for the whole account, so there an ID belongs to exactly one chat, and passing it with another chat's `peer` is a mistake Telegram does not always catch. Checked on a live account on 2026-12-24 with a private chat as `peer` and the ID of a message in another private chat: Telegram edited that other message, put a reaction on it and returned its reactions; only pinning was refused.

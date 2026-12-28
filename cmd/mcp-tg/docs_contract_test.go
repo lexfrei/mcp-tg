@@ -27,6 +27,7 @@ import (
 	"github.com/lexfrei/mcp-tg/v2/internal/telegram"
 	"github.com/lexfrei/mcp-tg/v2/internal/testutil"
 	"github.com/lexfrei/mcp-tg/v2/internal/tools"
+	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"golang.org/x/text/unicode/norm"
 	"gopkg.in/yaml.v3"
@@ -2101,6 +2102,11 @@ func checkDocumentedPolling(t *testing.T, body string, session *mcp.ClientSessio
 		t.Errorf("%s and peerTTL disagree on how long a username lookup is reused", docsEventsPage)
 	}
 
+	unresolved := regexp.MustCompile(`(?m)^\s*unresolvedPollMs = (\d+)$`).FindSubmatch(source)
+	if unresolved == nil {
+		t.Fatal("poll.go no longer declares unresolvedPollMs")
+	}
+
 	cursor := "7:8"
 
 	result, err := pollEvents(session, events.MethodPoll, &cursor)
@@ -2112,6 +2118,8 @@ func checkDocumentedPolling(t *testing.T, body string, session *mcp.ClientSessio
 
 	for _, claim := range []string{
 		fmt.Sprintf("`nextPollMs` suggests %d milliseconds", result.NextPollMs),
+		fmt.Sprintf("A first poll for them fails with `%d`", jsonrpc.CodeInternalError),
+		fmt.Sprintf("returns the same cursor and suggests %s milliseconds in `nextPollMs`", unresolved[1]),
 		fmt.Sprintf("The first %d characters", utf8.RuneCountInString(strings.TrimSuffix(text, "…"))),
 		fmt.Sprintf("the newest %d messages", telegram.DefaultLimit),
 		fmt.Sprintf("the next %d messages", telegram.PageAfterLimit),

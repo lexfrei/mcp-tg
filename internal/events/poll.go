@@ -27,6 +27,10 @@ const (
 	// costs one history read.
 	nextPollMs = 5000
 
+	// unresolvedPollMs is the interval suggested while the watched user cannot be
+	// addressed. Each poll then asks for the dialogs instead of the history.
+	unresolvedPollMs = 60000
+
 	// textLimit caps the message text in a payload, in runes.
 	textLimit = 500
 
@@ -109,6 +113,10 @@ func (poll *poller) handle(ctx context.Context, _ *mcp.ServerSession, params *Po
 		return nil, invalidParams("peer resolved to no chat")
 	}
 
+	if peer.Type == telegram.PeerUser && peer.AccessHash == 0 {
+		return unresolvedUser(params.Cursor)
+	}
+
 	after, usable := parseCursor(params.Cursor, peer)
 	if !usable {
 		newest, readErr := tools.NewestMessageID(ctx, poll.client, peer, args.TopicID)
@@ -130,6 +138,21 @@ func (poll *poller) handle(ctx context.Context, _ *mcp.ServerSession, params *Po
 	}
 
 	return buildResult(peer, after, &page, params), nil
+}
+
+// unresolvedUser answers a poll for a numeric user whose access hash was not
+// found, which can change with their next message. A watch that has a cursor
+// keeps it and misses nothing. A first poll has no position to keep, and an
+// answer without an error would pass for a working watch.
+func unresolvedUser(cursor *string) (*PollResult, error) {
+	if cursor == nil {
+		return nil, &jsonrpc.Error{Code: jsonrpc.CodeInternalError, Message: "user not found: " + tools.UnresolvedUserHint}
+	}
+
+	result := newResult(nil, *cursor, false)
+	result.NextPollMs = unresolvedPollMs
+
+	return result, nil
 }
 
 func (poll *poller) validate(params *PollParams) (Arguments, error) {

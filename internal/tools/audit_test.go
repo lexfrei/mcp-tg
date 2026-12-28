@@ -30,6 +30,14 @@ func TestAudit_PeerNotFoundHintsUsername(t *testing.T) {
 	if !strings.Contains(got, "@username") {
 		t.Errorf("PEER_ID_INVALID explanation = %q, want hint about @username", got)
 	}
+
+	// Somebody without a username has no such way out, so the text has to say
+	// when their ID works.
+	for _, source := range []string{"a chat with", "contact", "has seen since it started"} {
+		if !strings.Contains(got, source) {
+			t.Errorf("PEER_ID_INVALID explanation = %q, want it to name %q", got, source)
+		}
+	}
 }
 
 // Sending to a topicId on a non-forum chat must fail fast with a clear

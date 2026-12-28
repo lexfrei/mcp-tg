@@ -387,6 +387,10 @@ func rejectsIdentity(err error) bool {
 		strings.Contains(raw, "SEND_AS_PEER_INVALID")
 }
 
+// UnresolvedUserHint says which numeric user IDs can be addressed.
+const UnresolvedUserHint = "a numeric user ID works only for a contact, a user this account has a chat with, " +
+	"or most users this server has seen since it started; otherwise use @username"
+
 // explainMTProtoCode returns a short human-readable explanation for a
 // well-known MTProto error code, or empty string if the code is not in
 // our translation table. Match is on substring of err.Error() because
@@ -410,7 +414,7 @@ func explainMTProtoCode(raw string) string {
 	case strings.Contains(raw, "TOPIC_DELETED"):
 		return "the forum topic has been deleted"
 	case strings.Contains(raw, "PEER_ID_INVALID"):
-		return "the peer is invalid; resolve via @username if you used a numeric ID"
+		return "telegram does not accept this peer; " + UnresolvedUserHint
 	case strings.Contains(raw, "CHANNEL_INVALID"):
 		return "this account cannot address that channel; resolve via @username if you used a numeric ID"
 	case strings.Contains(raw, "USER_BANNED_IN_CHANNEL"):

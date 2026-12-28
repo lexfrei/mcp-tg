@@ -13,6 +13,8 @@ The `{peer}` placeholder accepts the identifier formats described in [Peers](pee
 
 `tg://chat/{peer}/messages` is subscribable. After `resources/subscribe`, every new message in that chat pushes a `resources/updated` notification for the exact URI you subscribed with, so a client can re-read the resource instead of polling. Subscribe resolves the peer once; an unresolvable peer fails the subscribe. Only the `/messages` resource is watched — subscribing to the bare `tg://chat/{peer}` info resource is accepted but never pushes. A subscription ends with an unsubscribe or with the session that made it: on stdio when the client exits, over HTTP when the client closes its `subscriptions/listen` request. Once the session has ended, nothing of it stays on the server.
 
+The server only offers subscriptions. `resources/subscribe` and `subscriptions/listen` are requests of the client, not tools, so whether a model can follow a chat this way is the client's decision. The same goes for the `tg://chat/{peer}/messages` template itself: a client may show the model the plain resources and not the templates. [`tg_messages_wait`](#waiting-without-a-subscription) works from any client that can call a tool. For Claude Code, [its MCP page](https://code.claude.com/docs/en/mcp#use-mcp-resources), read on 2026-12-28, does not mention `resources/subscribe`, so whether it can subscribe is not documented there.
+
 Two known limitations:
 
 - Over HTTP, subscriptions need a client on protocol revision `2026-07-28`, which holds them on a `subscriptions/listen` request and receives the updates there. The HTTP transport is stateless, so a `resources/subscribe` from a client on an older revision is accepted and then forgotten as soon as the request returns: there is no session to keep it, and nothing reaches such a client outside a request of its own. Over stdio every revision works.
@@ -27,6 +29,20 @@ Not every client acts on `resources/updated` — some never subscribe at all —
 After sending, always pass the sent message's ID as `afterMessageId`. A bot can answer within a few hundred milliseconds — in a live test @BotFather's reply landed before the wait call even started — and the default baseline would then be the reply itself, so the wait would run to its timeout with the answer already in the chat.
 
 It is woken by the same update stream as subscriptions, and re-reads the chat every 15 seconds as well, so a gap in that stream costs a short delay rather than a missed message. The wait looks at the chat at most once every 2 seconds however busy it is, except for a last look at the timeout, so a wait in an active group normally costs one history read per 2 seconds, not one per message. Messages the account sent itself — from this server or another device — do not end the wait unless `includeOwn` is set; `from` narrows it further to one sender. "Sent itself" means that Telegram marks the message as outgoing or names the account as its sender, so a message sent as a channel with `sendAs` counts too when it carries that mark.
+
+#### Long waits
+
+A client may cut a call that takes too long, and then the answer is lost: in one reported session the client aborted a wait with `timeoutSeconds: 300` after 300 seconds without a response or progress, and a wait of 240 seconds returned normally. While it waits, the tool sends a progress notification every 20 seconds, whether or not anything happens in the chat, but only when the client put a progress token on the call, because the protocol allows none without it. Even then the client decides: the specification lets it restart its timeout on progress, does not require that, and advises an overall limit all the same. So unless you know that your client extends its limit on progress, the safe choice is a `timeoutSeconds` below that limit, repeated with `lastMessageId` passed back as `afterMessageId`. If a wait was cut off, call it again with the same `afterMessageId`: the tool only reads, so the messages are still there to be returned. A wait that was cut off without one leaves no position to go on from, and a new one starts from the newest message; `tg_messages_list` shows what arrived in between.
+
+For Claude Code, [its MCP page](https://code.claude.com/docs/en/mcp#time-limits-on-mcp-tool-calls), read on 2026-12-28, gives these limits: by default a call with no response or progress fails after five minutes on an HTTP server and after 30 minutes on a stdio one. `CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT` changes that, in milliseconds, and `0` removes the limit. A `timeout` in the server's configuration entry caps the whole call even while the server reports progress; one longer than the idle limit lets a call stay idle that long. A call in the main conversation that runs past two minutes moves to a background task, and Claude gets the result when the call ends. In non-interactive mode it does not move unless `CLAUDE_AUTO_BACKGROUND_TASKS` is `1`.
+
+On 2026-12-29 Claude Code 2.1.355, connected over HTTP with none of these settings changed, kept a wait of 300 seconds in a silent chat until the server answered `timedOut: true`. The same call to v2.1.0 of this server, which sends no progress from a wait, ended in the client's error:
+
+```text
+MCP server "mcp-tg" tool "tg_messages_wait" sent no response or progress for 300s; aborting. If this server is configured in your MCP settings, set a per-server "timeout" (ms) to allow longer silent runs for just this server; otherwise set CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT (ms) globally (0 disables).
+```
+
+Both calls had moved to a background task after 120 seconds. Other versions of the client and the stdio transport were not checked.
 
 ### Waiting for a service event
 

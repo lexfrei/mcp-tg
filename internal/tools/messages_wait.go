@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/cockroachdb/errors"
@@ -30,6 +31,9 @@ const (
 	// waitLastLookGrace is how far past the timeout a look at the history may
 	// run: one owed at the timeout only starts there.
 	waitLastLookGrace = 2 * time.Second
+
+	// waitProgressInterval is how often a wait reports that it is alive.
+	waitProgressInterval = 20 * time.Second
 )
 
 // ErrWaitTimeoutRange is returned when timeoutSeconds is outside 1..300.
@@ -43,10 +47,11 @@ type MessageListener interface {
 
 // MessagesWaitParams defines the parameters for the tg_messages_wait tool.
 type MessagesWaitParams struct {
-	Peer           string   `json:"peer"                     jsonschema:"@username, t.me/ link, or numeric ID"`
-	AfterMessageID int      `json:"afterMessageId,omitempty" jsonschema:"Return messages newer than this ID (default: newest at call time)"`
-	From           string   `json:"from,omitempty"           jsonschema:"Only count messages from this sender (@username or numeric ID)"`
-	TimeoutSeconds int      `json:"timeoutSeconds,omitempty" jsonschema:"Seconds to wait, 1-300 (default 60); a last read may add a little"`
+	Peer           string `json:"peer"                     jsonschema:"@username, t.me/ link, or numeric ID"`
+	AfterMessageID int    `json:"afterMessageId,omitempty" jsonschema:"Return messages newer than this ID (default: newest at call time)"`
+	From           string `json:"from,omitempty"           jsonschema:"Only count messages from this sender (@username or numeric ID)"`
+	//nolint:lll // a model sees no other account of a client ending the wait first.
+	TimeoutSeconds int      `json:"timeoutSeconds,omitempty" jsonschema:"Seconds to wait, 1-300 (default 60); a last read may add a little. The client may cut a long call before it answers, unless it asks for progress and extends its limit on it: otherwise a value below that limit is the safe choice"`
 	IncludeOwn     *bool    `json:"includeOwn,omitempty"     jsonschema:"Also count this account's own messages (default false)"`
 	ServiceActions []string `json:"serviceActions,omitempty" jsonschema:"Wait for service messages with these actions, not for ordinary ones"`
 }
@@ -69,7 +74,7 @@ func NewMessagesWaitHandler(
 ) mcp.ToolHandlerFor[MessagesWaitParams, MessagesWaitResult] {
 	return func(
 		ctx context.Context,
-		_ *mcp.CallToolRequest,
+		req *mcp.CallToolRequest,
 		params MessagesWaitParams,
 	) (*mcp.CallToolResult, MessagesWaitResult, error) {
 		timeout, err := waitTimeout(params.TimeoutSeconds)
@@ -81,12 +86,50 @@ func NewMessagesWaitHandler(
 			return &mcp.CallToolResult{IsError: true}, MessagesWaitResult{}, validationErr(ErrPeerRequired)
 		}
 
+		defer reportWaiting(ctx, req, timeout)()
+
 		result, err := waitForMessages(ctx, client, listener, &params, timeout)
 		if err != nil {
 			return &mcp.CallToolResult{IsError: true}, MessagesWaitResult{}, err
 		}
 
 		return nil, result, nil
+	}
+}
+
+// reportWaiting sends a progress notification every waitProgressInterval, so
+// that a client watching for silence can keep the call. Without a progress
+// token it sends nothing: progress is the only notification the specification
+// lets a client reset its timeout on. The returned function ends the reporting
+// and waits for a notification being sent, so that none follows the answer.
+func reportWaiting(ctx context.Context, req *mcp.CallToolRequest, timeout time.Duration) func() {
+	if req == nil || req.Params.GetProgressToken() == nil {
+		return func() {}
+	}
+
+	ctx, cancel := context.WithCancel(ctx)
+	started, ticker := time.Now(), time.NewTicker(waitProgressInterval)
+	message := fmt.Sprintf("Waiting for messages, for up to %s", timeout)
+
+	var reporting sync.WaitGroup
+
+	reporting.Go(func() {
+		defer ticker.Stop()
+
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				// No total: the time spent does not tell how near a message is.
+				notifyProgress(ctx, req.Session, req.Params.GetProgressToken(), time.Since(started).Seconds(), 0, message)
+			}
+		}
+	})
+
+	return func() {
+		cancel()
+		reporting.Wait()
 	}
 }
 

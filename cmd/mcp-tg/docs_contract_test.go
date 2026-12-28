@@ -2019,6 +2019,24 @@ func TestDocsWaitGrace_MatchesTheCode(t *testing.T) {
 	}
 }
 
+var waitProgressIntervalDecl = regexp.MustCompile(`(?m)^\s*waitProgressInterval = (\d+) \* time\.Second$`)
+
+// TestDocsWaitProgress_MatchesTheCode pins how often the page says a wait
+// reports progress.
+func TestDocsWaitProgress_MatchesTheCode(t *testing.T) {
+	const source = "../../internal/tools/messages_wait.go"
+
+	match := waitProgressIntervalDecl.FindStringSubmatch(readRepoFile(t, source))
+	if match == nil {
+		t.Fatalf("%s no longer declares waitProgressInterval in seconds", source)
+	}
+
+	claim := "sends a progress notification every " + match[1] + " seconds"
+	if !strings.Contains(readDocsPage(t, docsResourcesPage), claim) {
+		t.Errorf("%s does not state %q", docsResourcesPage, claim)
+	}
+}
+
 // eventPayloadHeadings are the sections of the events page that describe the
 // payload of each event type.
 var eventPayloadHeadings = map[string]string{

@@ -1,74 +1,272 @@
 package telegram
 
 import (
-	"math"
 	"strings"
 	"unicode"
 	"unicode/utf8"
 )
-
-// What each oddity counts for when findSpoilers compares the ways to pair the
-// spoiler markers of a text. They are typed, or a sum of them could overflow
-// an int of 32 bits.
-const (
-	oddTorn        int64 = 1                 // a spoiler goes over a line break or one half of a pair around a marker
-	oddTouched     int64 = 1                 // a word touches a spoiler from outside: added to oddNeighbor
-	oddUnit        int64 = 1 << 20           // those two only decide between readings that are equal without them
-	oddNeighbor          = 4 * oddUnit       // an edge of a spoiler has the wrong neighbor inside, or outside: see neighborOdds
-	oddOperator          = 20 * oddUnit      // a marker is text and stands like an operator, as in "a || b"
-	oddLoose             = 24 * oddUnit      // a marker is text anywhere else
-	oddGap               = 24 * oddUnit      // a spoiler ends where a clear one begins, as in the middle of "a || b ||c||"
-	oddLooseInside       = 1 * oddUnit       // it is text inside a spoiler: added to oddOperator or oddLoose
-	oddUnclosed    int64 = math.MaxInt64 / 4 // no spoiler: more than any text adds up to, twice
-)
-
-// Where the search stands with regard to the spoilers.
-const (
-	outsideSpoiler = iota
-	insideSpoiler
-	spoilerStates
-)
-
-// spoilerSearch finds the least odd way to pair the markers at bars.
-type spoilerSearch struct {
-	text string
-	read *reading
-	bars []int
-
-	// torn is what a spoiler over the text between a marker and the next
-	// one weighs, by the marker.
-	torn []int64
-}
-
-// spoilerStep is the least odd way to go on from a marker. With turns the
-// marker opens or closes a spoiler.
-type spoilerStep struct {
-	odd   int64
-	turns bool
-}
 
 // findSpoilers decides which "||" open and close a spoiler, before any marker
 // but the backtick is paired: one that paired across the edge of a spoiler
 // would leave the hidden text readable. What stands in inline code, a link or
 // an autolink is no edge.
 //
-// Where the markers can pair in more than one way, the least odd one is taken.
+// Two markers pair. More of them are only read if they can be paired in one
+// way, see tightPairs: a wrong guess sends hidden text readable, so the others
+// are left for ValidateMarkdown to refuse.
 func (read *reading) findSpoilers(text string) {
 	if strings.Count(text, markerSpoiler) < 2 {
 		return
 	}
 
-	search := spoilerSearch{text: text, read: read, bars: markersOutsideSpans(text, read)}
+	bars := markersOutsideSpans(text, read)
 
-	if !search.pairInOrder() {
-		search.weigh()
+	switch {
+	case len(bars) < 2:
+	case len(bars) == 2:
+		if read.pairsAlone(text, bars[0], bars[1]) {
+			read.addSpoiler(text, bars[0], bars[1])
+		}
+	default:
+		pairs, certain := tightPairs(text, bars)
+		if !certain {
+			read.notes = append(read.notes, unclearBars(text, bars))
+		}
 
-		return
+		if looksHidden(text, bars) {
+			read.notes = append(read.notes, rawEntity{kind: kindSpoilerMarks})
+		}
+
+		for _, pair := range pairs {
+			read.addSpoiler(text, pair[0], pair[1])
+		}
+	}
+}
+
+// addSpoiler notes the spoiler between the markers at open and closing.
+func (read *reading) addSpoiler(text string, open, closing int) {
+	read.spoilers[len(text)-open] = closing + len(markerSpoiler) - open
+}
+
+// pairsAlone reports whether the only two markers of a text make a spoiler. One
+// that holds only blanks hides nothing, and in the text of a link the markers
+// have to touch what they hide, as all the others do there.
+func (read *reading) pairsAlone(text string, open, closing int) bool {
+	inner := text[open+len(markerSpoiler) : closing]
+
+	return strings.TrimSpace(inner) != "" && (!read.linkText || !hasBlankEdge(inner))
+}
+
+// tightPairs returns the spoilers between the markers at bars, if there is
+// exactly one way to take tight pairs of neighbors out of them that leaves no
+// more than one marker. The one left over is text.
+//
+// With an even number of markers that takes all the pairs in order. With an odd
+// one, the marker left over has tight pairs alone on both of its sides, so the
+// pairs that can be taken from the start and those from the end tell where it
+// can stand: in one place if together they are as many as needed, in none if
+// they are fewer, and in several if they are more. One that may belong to a
+// spoiler with its neighbor is not taken for text either.
+func tightPairs(text string, bars []int) ([][2]int, bool) {
+	need, odd := len(bars)/2, len(bars)%2
+	front, back := tightRun(text, bars, 0, 2), 0
+
+	if odd == 1 {
+		back = tightRun(text, bars, len(bars)-2, -2)
 	}
 
-	for idx := 0; idx < len(search.bars); idx += 2 {
-		search.addSpoiler(idx, idx+1)
+	if front+back != need || (odd == 1 && pairsWithNeighbor(text, bars, 2*front)) {
+		return nil, false
 	}
+
+	pairs := make([][2]int, 0, need)
+
+	for idx := range need {
+		first := 2 * idx
+		if idx >= front {
+			first++
+		}
+
+		pairs = append(pairs, [2]int{bars[first], bars[first+1]})
+	}
+
+	return pairs, true
+}
+
+// tightRun counts the tight pairs one after the other: that of bars[first] and
+// the marker behind it, then the one step markers further, and so on.
+func tightRun(text string, bars []int, first, step int) int {
+	run := 0
+	for run < len(bars)/2 && isTight(text, bars[first+run*step], bars[first+run*step+1]) {
+		run++
+	}
+
+	return run
+}
+
+// pairsWithNeighbor reports whether the marker at bars[left], which the tight
+// pairs leave over, may belong to a spoiler with the marker next to it. The
+// sign of it is a pair whose first marker is more like an end, see
+// looksLikeEnd: "||a ||, b||" hides the a, and "||, (b)|| a||" the second one.
+func pairsWithNeighbor(text string, bars []int, left int) bool {
+	if left+2 < len(bars) && looksLikeEnd(text, bars[left+1]) &&
+		mayPair(text, bars[left], bars[left+1], bars[left+1]) && mayEnd(text, bars[left+1]) {
+		return true
+	}
+
+	return left >= 2 && looksLikeEnd(text, bars[left-2]) &&
+		mayPair(text, bars[left-1], bars[left], bars[left-2]) && mayBegin(text, bars[left-1])
+}
+
+// looksLikeEnd reports whether what follows the marker at pos rather belongs
+// behind a spoiler than in it: punctuation that ends a phrase, or a dash, quote
+// or emoji that nothing but a blank or such punctuation follows. In `||"a"||`
+// the quote opens the hidden text.
+func looksLikeEnd(text string, pos int) bool {
+	behind := text[pos+len(markerSpoiler):]
+
+	char, size := utf8.DecodeRuneInString(behind)
+	if endsPhrase(char) {
+		return true
+	}
+
+	if !unicode.In(char, unicode.Pd, unicode.Pf, unicode.So, unicode.Sk) && !strings.ContainsRune(`"'`, char) {
+		return false
+	}
+
+	next, _ := utf8.DecodeRuneInString(behind[size:])
+
+	return behind[size:] == "" || unicode.IsSpace(next) || endsPhrase(next)
+}
+
+// mayPair reports whether the markers at open and closing can hide what is
+// between them. If a blank is inside of one, no word may stand right outside of
+// them. Both may have a blank inside only if the marker at end is clearly one,
+// with a blank behind its punctuation: "|| a ||, b||", but not "a || b ||...c||".
+func mayPair(text string, open, closing, end int) bool {
+	if unicode.IsSpace(runeBehind(text, open)) && blankBefore(text, closing) {
+		behind := strings.TrimLeftFunc(text[end+len(markerSpoiler):], endsPhrase)
+		if first, _ := utf8.DecodeRuneInString(behind); !unicode.IsSpace(first) {
+			return false
+		}
+	}
+
+	glued := !hasBlankEdge(text[open+len(markerSpoiler) : closing])
+
+	return glued || (!touchesWord(runeBefore(text, open)) && !touchesWord(runeBehind(text, closing)))
+}
+
+// mayEnd reports whether the marker at pos can be the end of a spoiler. It
+// cannot if only marks that open something are between it and a blank, as in
+// "a (||".
+func mayEnd(text string, pos int) bool {
+	before := strings.TrimRightFunc(text[:pos], func(char rune) bool {
+		return unicode.In(char, unicode.Ps, unicode.Pi) || strings.ContainsRune(eitherSide, char)
+	})
+	last, _ := utf8.DecodeLastRuneInString(before)
+
+	return len(before) == pos || (before != "" && !unicode.IsSpace(last))
+}
+
+// mayBegin is mayEnd for the start of a spoiler, which `||" a` is not.
+func mayBegin(text string, pos int) bool {
+	behind := text[pos+len(markerSpoiler):]
+	rest := strings.TrimLeftFunc(behind, func(char rune) bool {
+		return endsPhrase(char) || unicode.In(char, unicode.Pe, unicode.Pf) || strings.ContainsRune(eitherSide, char)
+	})
+	first, _ := utf8.DecodeRuneInString(rest)
+
+	return len(rest) == len(behind) || (rest != "" && !unicode.IsSpace(first))
+}
+
+// eitherSide has the quotes and style markers that open and close alike.
+const eitherSide = `"'*_~`
+
+func runeBefore(text string, pos int) rune {
+	char, _ := utf8.DecodeLastRuneInString(text[:pos])
+
+	return char
+}
+
+// runeBehind returns the character behind the marker at pos.
+func runeBehind(text string, pos int) rune {
+	char, _ := utf8.DecodeRuneInString(text[pos+len(markerSpoiler):])
+
+	return char
+}
+
+// isTight reports whether the markers at open and closing hold a text with no
+// blank at its edges and have no word right outside of them.
+func isTight(text string, open, closing int) bool {
+	inner := text[open+len(markerSpoiler) : closing]
+
+	return inner != "" && !hasBlankEdge(inner) && !touchesWord(runeBefore(text, open)) && !touchesWord(runeBehind(text, closing))
+}
+
+func hasBlankEdge(inner string) bool {
+	first, _ := utf8.DecodeRuneInString(inner)
+	last, _ := utf8.DecodeLastRuneInString(inner)
+
+	return unicode.IsSpace(first) || unicode.IsSpace(last)
+}
+
+// touchesWord reports whether char, right outside of a spoiler, is a letter or
+// digit that tells its marker stands in a word. In a script without blanks it
+// tells nothing.
+func touchesWord(char rune) bool {
+	return inWord(char) && !inSpacelessScript(char)
+}
+
+// inSpacelessScript reports whether char belongs to a script that puts no blank
+// between two words. Chinese is written in Han, Japanese in Han and the two
+// kana. Those share the prolonged sound mark, so Unicode counts neither of its
+// two widths to a script. Thai, Lao, Khmer and Myanmar take a dictionary to
+// break a line (UAX #14, class SA, whose rarer scripts are left out). Korean
+// has blanks.
+func inSpacelessScript(char rune) bool {
+	return char == 'ー' || char == 'ｰ' || unicode.In(
+		char, unicode.Han, unicode.Hiragana, unicode.Katakana, unicode.Thai, unicode.Lao, unicode.Khmer, unicode.Myanmar,
+	)
+}
+
+// Kinds that convert to no entity. kindUnclearBars stands for spoiler markers
+// that do not pair for certain, which ValidateMarkdown refuses, and
+// kindSpoilerMarks for three or more markers that make a plain text look like
+// markdown, whatever the parser reads in them.
+const (
+	kindUnclearBars  = "unclear_bars"
+	kindSpoilerMarks = "spoiler_marks"
+)
+
+// unclearBars returns the entity for the markers at bars, with the source from
+// the first to the last of them.
+func unclearBars(text string, bars []int) rawEntity {
+	shown := text[bars[0] : bars[len(bars)-1]+len(markerSpoiler)]
+
+	return rawEntity{kind: kindUnclearBars, extra: strings.ReplaceAll(shown, string(preHolder), "```…```")}
+}
+
+// looksHidden reports whether some of the markers at bars look like the two of
+// a spoiler: one begins a word, and one behind it has no blank before it.
+func looksHidden(text string, bars []int) bool {
+	last, scanned, opened := utf8.RuneError, 0, false
+
+	for _, pos := range bars {
+		if opened && !blankBefore(text, pos) {
+			return true
+		}
+
+		if between := strings.TrimRight(text[scanned:pos], "*_~|"); between != "" {
+			last, _ = utf8.DecodeLastRuneInString(between)
+		}
+
+		begins := last == utf8.RuneError || unicode.IsSpace(last) || inSpacelessScript(last)
+		touches := !unicode.IsSpace(runeBehind(text, pos)) && !strings.HasPrefix(text[pos+len(markerSpoiler):], markerSpoiler)
+
+		scanned, opened = pos, opened || (begins && touches)
+	}
+
+	return false
 }
 
 // markersOutsideSpans returns where the "||" stand that are in no code span,
@@ -174,255 +372,13 @@ func endsBehind(text string, pos int, blank bool, read *reading) bool {
 }
 
 func blankBefore(text string, pos int) bool {
-	before, _ := utf8.DecodeLastRuneInString(text[:pos])
-
-	return unicode.IsSpace(before)
-}
-
-// behind returns the text between the marker at bars[idx] and the next one, or
-// the end of the text.
-func (search *spoilerSearch) behind(idx int) string {
-	end := len(search.text)
-	if idx+1 < len(search.bars) {
-		end = search.bars[idx+1]
-	}
-
-	return search.text[search.bars[idx]+len(markerSpoiler) : end]
-}
-
-// pairInOrder reports whether the markers are spoilers one after the other
-// beyond doubt, so that nothing has to be weighed: each of them has a blank
-// inside both of its edges or inside none.
-func (search *spoilerSearch) pairInOrder() bool {
-	if len(search.bars)%2 != 0 {
-		return false
-	}
-
-	for idx := 0; idx < len(search.bars); idx += 2 {
-		inner := search.behind(idx)
-		first, _ := utf8.DecodeRuneInString(inner)
-		last, _ := utf8.DecodeLastRuneInString(inner)
-		blank := unicode.IsSpace(first)
-
-		if strings.TrimSpace(inner) == "" || blank != unicode.IsSpace(last) || (blank && search.read.linkText) {
-			return false
-		}
-	}
-
-	return true
-}
-
-// addSpoiler notes the spoiler between the markers at bars[open] and
-// bars[closing].
-func (search *spoilerSearch) addSpoiler(open, closing int) {
-	pos := search.bars[open]
-	search.read.spoilers[len(search.text)-pos] = search.bars[closing] + len(markerSpoiler) - pos
-}
-
-// weigh finds the least odd steps from the last marker to the first and notes
-// the spoilers on them.
-func (search *spoilerSearch) weigh() {
-	search.torn = tornBetween(search.text, search.bars, search.read)
-	steps := make([][spoilerStates]spoilerStep, len(search.bars)+1)
-	steps[len(search.bars)][insideSpoiler].odd = oddUnclosed
-
-	for idx := len(search.bars) - 1; idx >= 0; idx-- {
-		for state := range spoilerStates {
-			stay := search.stay(idx, state) + steps[idx+1][state].odd
-			turn := search.turn(idx, state) + steps[idx+1][insideSpoiler-state].odd
-
-			steps[idx][state] = spoilerStep{odd: min(stay, turn), turns: turn <= stay}
-		}
-	}
-
-	state, open := outsideSpoiler, 0
-
-	for idx := range search.bars {
-		if !steps[idx][state].turns {
-			continue
-		}
-
-		if state == insideSpoiler {
-			search.addSpoiler(open, idx)
-		}
-
-		state, open = insideSpoiler-state, idx
-	}
-}
-
-// tornBetween returns for each marker at bars how many line breaks and halves
-// of pairs around a marker stand between it and the next one.
-func tornBetween(text string, bars []int, read *reading) []int64 {
-	torn := make([]int64, len(bars))
-	halves := pairsAroundBars(text, read)
-
-	for idx, pos := range bars {
-		end := len(text)
-		if idx+1 < len(bars) {
-			end = bars[idx+1]
-		}
-
-		for at := pos; at < end; at++ {
-			if text[at] == '\n' || halves[at] {
-				torn[idx]++
-			}
-		}
-	}
-
-	return torn
-}
-
-// stay weighs the marker at bars[idx] as text.
-func (search *spoilerSearch) stay(idx, state int) int64 {
-	odd := oddLoose
-	if isOperator(search.text, search.bars[idx]) {
-		odd = oddOperator
-	}
-
-	if state == insideSpoiler {
-		odd += oddLooseInside + search.torn[idx]*oddTorn
-	}
-
-	return odd
-}
-
-// turn weighs the marker at bars[idx] as the one that opens or closes a
-// spoiler. One that holds only blanks hides nothing, and in the text of a link
-// the markers have to touch what they hide, as all the others do there.
-func (search *spoilerSearch) turn(idx, state int) int64 {
-	before, _ := utf8.DecodeLastRuneInString(search.text[:search.bars[idx]])
-	after, _ := utf8.DecodeRuneInString(search.text[search.bars[idx]+len(markerSpoiler):])
-
-	outer, inner := before, after
-	if state == insideSpoiler {
-		outer, inner = after, before
-	}
-
-	empty := state == outsideSpoiler && idx+1 < len(search.bars) && strings.TrimSpace(search.behind(idx)) == ""
-	if empty || (unicode.IsSpace(inner) && search.read.linkText) {
-		return oddUnclosed
-	}
-
-	odd := neighborOdds(outer, inner, state)
-	if state == outsideSpoiler {
-		odd += search.torn[idx] * oddTorn
-	} else if search.beginsClearSpoiler(idx, before) {
-		odd += oddGap
-	}
-
-	return odd
-}
-
-// neighborOdds weighs the characters on both sides of a spoiler's edge. Wrong
-// ones are a blank inside, a word outside, and a spoiler that begins with the
-// end of a phrase.
-func neighborOdds(outer, inner rune, state int) int64 {
-	var odd int64
-
-	if unicode.IsSpace(inner) || (state == outsideSpoiler && endsPhrase(inner)) {
-		odd += oddNeighbor
-	}
-
-	if inWord(outer) {
-		odd += oddNeighbor + oddTouched
-	}
-
-	return odd
-}
-
-// beginsClearSpoiler reports whether the marker at bars[idx], which follows
-// before, opens a spoiler with no blank inside its edges and no word outside
-// them. Where a phrase ends right before or behind the marker, it closes one
-// instead.
-func (search *spoilerSearch) beginsClearSpoiler(idx int, before rune) bool {
-	if inWord(before) || endsPhrase(before) || idx+1 == len(search.bars) {
-		return false
-	}
-
-	inner := search.behind(idx)
-	first, _ := utf8.DecodeRuneInString(inner)
-	last, _ := utf8.DecodeLastRuneInString(inner)
-	behind, _ := utf8.DecodeRuneInString(search.text[search.bars[idx+1]+len(markerSpoiler):])
-
-	return inner != "" && !unicode.IsSpace(first) && !endsPhrase(first) && !unicode.IsSpace(last) && !inWord(behind)
+	return unicode.IsSpace(runeBefore(text, pos))
 }
 
 // endsPhrase reports whether char is punctuation that stands behind a phrase
 // and not before one.
 func endsPhrase(char rune) bool {
 	return strings.ContainsRune(".,;:!?…)]}»”", char)
-}
-
-// isOperator reports whether the marker at pos stands between two words, as in
-// "a||b", or between blanks with text behind them on its line.
-func isOperator(text string, pos int) bool {
-	before, after := text[:pos], text[pos+len(markerSpoiler):]
-	last, _ := utf8.DecodeLastRuneInString(before)
-	first, _ := utf8.DecodeRuneInString(after)
-
-	if inWord(last) && inWord(first) {
-		return true
-	}
-
-	left, right := strings.TrimRight(before, targetBlank), strings.TrimLeft(after, targetBlank)
-
-	return left != "" && right != "" && left != before && right != after &&
-		!strings.HasSuffix(left, "\n") && !strings.HasPrefix(right, "\n")
-}
-
-// pairsAroundBars returns where the markers stand that would pair around a "||"
-// if there were no spoilers. It is a hint for findSpoilers, so runs pair only
-// with their like and nesting is ignored.
-func pairsAroundBars(text string, read *reading) map[int]bool {
-	halves := map[int]bool{}
-	opened := map[string]int{}
-
-	for pos := 0; pos < len(text); {
-		if end := skipSpan(text, pos, read); end > pos {
-			pos = end
-
-			continue
-		}
-
-		if strings.IndexByte("*_~", text[pos]) == -1 {
-			pos++
-
-			continue
-		}
-
-		run := text[pos : pos+runLength(text[pos:])]
-		opens, closes := mayPair(text, pos, len(run))
-
-		open, isOpen := opened[run]
-		if isOpen && closes {
-			if strings.Contains(text[open:pos], markerSpoiler) {
-				halves[open], halves[pos] = true, true
-			}
-
-			delete(opened, run)
-		} else if opens {
-			opened[run] = pos
-		}
-
-		pos += len(run)
-	}
-
-	return halves
-}
-
-// mayPair reports whether the run of markers at pos could open a pair, and
-// whether it could close one.
-//
-//nolint:gocritic // unnamedResult conflicts with nonamedreturns linter.
-func mayPair(text string, pos, width int) (bool, bool) {
-	before, _ := utf8.DecodeLastRuneInString(text[:pos])
-	after, _ := utf8.DecodeRuneInString(text[pos+width:])
-
-	if text[pos] == '_' && inWord(before) && inWord(after) {
-		return false, false
-	}
-
-	return !unicode.IsSpace(after), !unicode.IsSpace(before)
 }
 
 // skipSpan returns the position after what begins at pos and holds no markers

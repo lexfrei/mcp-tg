@@ -56,8 +56,8 @@ func TestRenderMarkdown(t *testing.T) {
 		"code beside a spoiler":      {"a`b c", []telegram.Entity{entity(code, 0, 3), entity(spoiler, 4, 1)}, "``a`b`` ||c||"},
 		"code between two spoilers": {
 			"probe c tail",
-			[]telegram.Entity{entity(spoiler, 0, 6), entity(code, 6, 1), entity(spoiler, 7, 5)},
-			"||probe ||`c`|| tail||",
+			[]telegram.Entity{entity(spoiler, 0, 5), entity(code, 6, 1), entity(spoiler, 8, 4)},
+			"||probe|| `c` ||tail||",
 		},
 		"block":                      {"a\nb", []telegram.Entity{{Type: pre, Length: 3, Language: "go"}}, "```go\na\nb\n```"},
 		"block with a fence":         {"```", []telegram.Entity{entity(pre, 0, 3)}, "````\n```\n````"},
@@ -133,9 +133,13 @@ func TestRenderMarkdown_RefusesWhatTheDialectCannotExpress(t *testing.T) {
 		"link to an e-mail address": {"a", []telegram.Entity{{Type: link, Length: 1, URL: "a@example.com"}}},
 		"link with mailto":          {"a", []telegram.Entity{{Type: link, Length: 1, URL: "mailto:a@example.com"}}},
 		"code inside a spoiler":     {"abc", []telegram.Entity{entity(telegram.EntityTypeSpoiler, 0, 3), entity(code, 1, 1)}},
-		"code next to code":         {"ab", []telegram.Entity{entity(code, 0, 1), entity(code, 1, 1)}},
-		"bold next to bold":         {"ab", []telegram.Entity{entity(bold, 0, 1), entity(bold, 1, 1)}},
-		"quote inside a line":       {"abc", []telegram.Entity{entity(telegram.EntityTypeBlockquote, 1, 1)}},
+		"blanks inside two spoilers": {
+			"probe c tail",
+			[]telegram.Entity{entity(telegram.EntityTypeSpoiler, 0, 6), entity(code, 6, 1), entity(telegram.EntityTypeSpoiler, 7, 5)},
+		},
+		"code next to code":   {"ab", []telegram.Entity{entity(code, 0, 1), entity(code, 1, 1)}},
+		"bold next to bold":   {"ab", []telegram.Entity{entity(bold, 0, 1), entity(bold, 1, 1)}},
+		"quote inside a line": {"abc", []telegram.Entity{entity(telegram.EntityTypeBlockquote, 1, 1)}},
 		"quotes on consecutive lines": {"a\nb", []telegram.Entity{
 			entity(telegram.EntityTypeBlockquote, 0, 1), entity(telegram.EntityTypeBlockquote, 2, 1),
 		}},

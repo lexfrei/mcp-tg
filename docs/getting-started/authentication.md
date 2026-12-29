@@ -57,9 +57,17 @@ One macOS deployment caveat: a `launchd` **LaunchDaemon** runs in the system sec
 
 On macOS the item is written through `security(1)` into the stable `apple-tool` access partition, so an unsigned, frequently rebuilt binary — and the headless daemon — keep reading what `mcp-tg login` wrote, with no prompt. Any process of the same user can read it (the same trade `go-keyring` makes): it protects data-at-rest, not against code already running as you.
 
+A session is usually longer than the roughly 3 KB that `security(1)` takes in one command, so on macOS it is stored as several keychain items. The item under the `mcp-tg` service and your account key holds a short header, and the session itself is in the items that header names. `security find-generic-password -w` on that item therefore prints the header, not the session. Every part reaches `security` on standard input, never as an argument.
+
 Where no keychain is reachable — a container, or a headless Linux host with no Secret Service — opt into a plaintext file with `--insecure-storage` (on `mcp-tg login`) or `TELEGRAM_SESSION_INSECURE=true` (for the server/daemon). The two modes must match: an item written to the keychain cannot be read from a file, or vice versa. Without the opt-in, an unreachable keychain fails fast with a clear error instead of silently writing plaintext.
 
 **Upgrading from a file-based session:** earlier versions kept the session in the `~/.mcp-tg/session.json` file. Current versions read the keychain by default, so an existing file is no longer picked up — either set `TELEGRAM_SESSION_INSECURE=true` (and pass `--insecure-storage` to `mcp-tg login`) to keep using the file, or run `mcp-tg login` once to move the session into the keychain.
+
+**Upgrading from v2.1.0 or older on macOS:** two things changed, and both matter if the session lives in the keychain. Linux, Windows and the plaintext file are not affected by either.
+
+First, what the older versions did. Up to v2.1.0 the server passed the session to `security(1)` as a command-line argument every time it saved it, which it does at each start, and `mcp-tg login` did the same. The command line of a running process can be read by every local user of the machine, and tools that record process arguments (audit logging, endpoint security agents) keep it. The session is a bearer credential: whoever holds a copy uses the account without the phone, the code or the 2FA password. On a machine where you are the only user and nothing records process arguments, nobody was in a position to read it. On a shared host, or one with such tooling, a copy may exist. Upgrading does not invalidate a copy made earlier. The way to be sure is to end the session in Telegram (**Settings → Devices**) and log in again as [Logging in](#logging-in) describes, with every mcp-tg process stopped first.
+
+Second, the stored form changed to the split one described above, on the first start of the upgraded server. v2.1.0 and older cannot read that form. So upgrade every mcp-tg binary that uses one session together, the server and whatever runs `mcp-tg login` alike. An older binary that finds a split item, the server and `mcp-tg login` alike, stops with `secure keychain storage unavailable` and suggests `--insecure-storage`. The keychain is fine and a plaintext file is not the answer: upgrade that binary.
 
 ## Recovery — revoked session
 

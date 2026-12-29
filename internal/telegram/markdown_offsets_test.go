@@ -626,6 +626,12 @@ func TestValidateMarkdown_HostileSourcesAtTheCap(t *testing.T) {
 		"spoiler behind a cut target":         "[](" + half + strings.Repeat("<", len(half)-len("||x||")) + "\n)||x||",
 		"spoiler around open targets":         "||" + repeated("\n)||", "[", "](")[len(`[[`):],
 		"spoiler markers in inline code":      repeated("", "`||`"),
+		"spoilers one after the other":        repeated("", "||a|| "),
+		"spoilers and one loose marker":       repeated("|| b", "||a|| "),
+		"loose spoiler markers":               repeated("", "|| a "),
+		"spoilers around unpaired markers":    repeated("", "||*_a|| "),
+		"spoilers and open brackets":          repeated("", "||[a|| "),
+		"spoiler markers and backticks":       repeated("", "||a`|| "),
 		"unpaired markers and open targets":   unpaired + repeated("\n)", "[", "](")[len(unpaired)*2:],
 	} {
 		passed := t.Run(name, func(t *testing.T) {

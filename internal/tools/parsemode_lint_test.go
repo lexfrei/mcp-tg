@@ -116,6 +116,9 @@ func TestValidateTextMarkup_Matrix(t *testing.T) {
 		{"plain empty passes", telegram.ParseModePlain, false, "", nil},
 		{"plain code in a spoiler rejected", telegram.ParseModePlain, false, "||a `c`||", ErrPlainLooksLikeMarkdown},
 		{"plain code in a spoiler with override passes", telegram.ParseModePlain, true, "||a `c`||", nil},
+		{"plain unclear spoilers rejected", telegram.ParseModePlain, false, "a || b ||c|| d || e", ErrPlainLooksLikeMarkdown},
+		{"plain unclear spoilers with override passes", telegram.ParseModePlain, true, "a || b ||c|| d || e", nil},
+		{"plain loose bars pass", telegram.ParseModePlain, false, "a || b || c || d", nil},
 		{"plain override passes", telegram.ParseModePlain, true, "a **b** c", nil},
 		{"commonmark markdown passes", telegram.ParseModeCommonMark, false, "a **b** c", nil},
 		{
@@ -164,6 +167,12 @@ func TestTextTools_CommonmarkRefusesALinkToAnEmailAddress(t *testing.T) {
 func TestTextTools_CommonmarkRefusesCodeInASpoiler(t *testing.T) {
 	assertTextToolsRefuse(t, "commonmark", "||a `c`||", func(err error) bool {
 		return errors.Is(err, errMarkupRefused) && strings.Contains(err.Error(), "would not hide it")
+	})
+}
+
+func TestTextTools_CommonmarkRefusesBarsThatDoNotPairForCertain(t *testing.T) {
+	assertTextToolsRefuse(t, "commonmark", "a || b ||secret|| c || d", func(err error) bool {
+		return errors.Is(err, errMarkupRefused) && strings.Contains(err.Error(), "it is not certain which || of")
 	})
 }
 

@@ -146,6 +146,10 @@ commonmark: Code in a spoiler, which would show it
   ||a⏎```⏎c⏎```⏎b|| => refused: the code "c" cannot stand inside a spoiler
   a || run `c` || b => refused: the code "c" cannot stand inside a spoiler, which would not hide it: write the one without the other, and a || that hides nothing as \|\|
   `a ||b|| c` ||d|| `e` => a ||b|| c d e [code "a ||b|| c", spoiler "d", code "e"]
+commonmark: Three or more || that do not pair in one way
+  a || b ||c|| d || e => refused: it is not certain which || of "|| b ||c|| d ||" hide text
+  ||a ||, b|| => refused: it is not certain which ||
+  a || b `||` c => a || b || c [code "||"]
 commonmark: An address with an @ before its first / ? or #
   [a](b@example.com?c) => refused: the link target "b@example.com?c" is not usable: a link of a text
   [a](https://a@example.com/) => a [text_url "a" https://a@example.com/]
@@ -245,7 +249,8 @@ commonmark: Inline code or a link that opens before a spoiler and closes inside 
 commonmark: and so does a code block that begins or ends inside one
   ||a ```b|| c``` => ||a b|| c [pre "b|| c"]
   ```a ||b``` c|| => a ||b c|| [pre "a ||b"]
-commonmark: Two loose || pair as a spoiler too, and other marks beside them are read anew
+commonmark: Two || pair even if both are loose
+  a || b || c => a  b  c [spoiler " b "]
   **a || b** and **c || d** => a  b and c  d [bold "a  b and c  d", spoiler " b and c ", bold " and "]
   *a || b* or c || d => *a  b* or c  d [spoiler " b* or c "]
 commonmark: Escape every || that hides nothing as \|\|
@@ -255,15 +260,21 @@ commonmark: Escape every || that hides nothing as \|\|
   `a || b` ||c|| => a || b c [code "a || b", spoiler "c"]
 commonmark: Backticks alone do only if no other || stands before them: never in a spoiler
   run `a || b` || exit => run a || b || exit [code "a || b"]
-  ||use `x||y` b||c => use `xy` b||c [spoiler "use `x"]
+  ||use `x||y` b||c => refused: it is not certain which || of "||use `x||y` b||" hide text
   ||use x\|\|y b||c => use x||y bc [spoiler "use x||y b"]
   a || use `b || c` => a  use `b  c` [spoiler " use `b "]
   a \|\| use `b || c` => a || use b || c [code "b || c"]
-commonmark: A loose || can pair with the wrong one, and text meant to be hidden is sent readable
-  a || b || SECRET || c => a  b  SECRET || c [spoiler " b "]
-  a || b ||c|| d || e => a  b c d  e [spoiler " b ", spoiler " d "]
+commonmark: Three or more are read only if they pair in one way, as ||text|| with no blank inside and no word right outside, unless its script has no blanks
   a || b ||c|| => a || b c [spoiler "c"]
-  **a || b** || c || d => a || b  c  d [bold "a || b", spoiler " c "]
+  ||a|| (||b||) ||c|| => a (b) c [spoiler "a", spoiler "b", spoiler "c"]
+  a || b || c || d => refused: it is not certain which || of "|| b || c ||" hide text: write a spoiler as ||text|| with no blank inside the bars and no word right outside, every other || as \|\|, or use parseMode html or markdownv2
+  ||a || b|| => refused: it is not certain which ||
+  a||b||c||d => refused: it is not certain which ||
+  是||a||和||b||。 => 是a和b。 [spoiler "a", spoiler "b"]
+  ||a||와||b|| => refused: it is not certain which ||
+commonmark: A loose || next to a word can still pair with the wrong one and show what was to be hidden
+  a ||b (||"c"||) d|| => a b ("c") d [spoiler "b (", spoiler ") d"]
+  a || b ||c|| => a || b c [spoiler "c"]
 commonmark, markdownv2, html: Call this tool without mode for the length limit, what a checklist takes, and what entitiesParsed tells
   @ TestFormattingHelp_StatesTheSourceCap
   @ TestFormattingHelp_ChecklistKindsHold

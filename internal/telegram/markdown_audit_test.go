@@ -273,9 +273,6 @@ func TestAudit_BackslashHardBreakStable(t *testing.T) {
 // out, not what should.
 func TestAudit_LooseBarsKnownLimitation(t *testing.T) {
 	checkMarkerCases(t, []markerCase{
-		{"loose bars between two spaced ones", "a || b || SECRET || c", "a  b  SECRET || c", []string{"spoiler[ b ]"}},
-		{"loose ones around a spoiler", "a || b ||SECRET|| c || d", "a  b SECRET c  d", []string{"spoiler[ b ]", "spoiler[ c ]"}},
-		{"code in a spoiler before a word", "||use `x||y` b||c", "use `xy` b||c", []string{"spoiler[use `x]"}},
 		{"inline code behind a loose one", "a || use `b || c`", "a  use `b  c`", []string{"spoiler[ use `b ]"}},
 		{
 			"bold around loose ones", "**a || b** and **c || d**", "a  b and c  d",

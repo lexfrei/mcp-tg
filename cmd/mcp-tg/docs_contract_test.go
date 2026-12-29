@@ -2448,7 +2448,7 @@ func guideLimitations() map[string]string {
 		"Hard line breaks via two trailing spaces":     "Two spaces at the end of a line add no line break",
 		"Inline code and autolinks inside a link text": "A link text takes styles but no code",
 		"Blanks to fill in":                            "A blank to fill in can be read as marks",
-		"A loose `||` beside a spoiler":                "A loose || can pair with the wrong one",
+		"A loose `||` beside a spoiler":                "A loose || next to a word can still pair with the wrong one",
 		"An unpaired `*` before another list item":     "An unpaired * can pair with a later one",
 		"Underscores next to a letter or digit":        "_ and __ inside a word are no marks",
 	}

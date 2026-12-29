@@ -94,11 +94,12 @@ var ErrMarkdownTooLong = errors.New(
 )
 
 // ValidateMarkdown reports markup ParseMarkdown recognises but cannot
-// turn into an entity, code inside a spoiler, which Telegram would show, and
-// [text](url) links with an "@" before the first "/", "?" or "#" of their
-// target; an autolink is not checked for one. ParseMarkdown itself never fails,
-// so a caller that wants the mistake named instead of a quietly unformatted
-// message checks here first. It also refuses a source too long to parse in
+// turn into an entity, code inside a spoiler, which Telegram would show,
+// spoiler markers that do not pair for certain, and [text](url) links with an
+// "@" before the first "/", "?" or "#" of their target; an autolink is not
+// checked for one. ParseMarkdown itself never fails and leaves what it cannot
+// read as text, a spoiler with markers that do not pair included, so a caller
+// checks here before it sends. It also refuses a source too long to parse in
 // reasonable time.
 func ValidateMarkdown(text string) error {
 	err := checkSourceLength(text)
@@ -125,6 +126,10 @@ func checkEntities(plain string, entities []rawEntity) error {
 			return errors.Wrapf(ErrCustomEmojiInLink, "link to %s", ent.extra)
 		case kindCustomEmojiNotImage:
 			return errors.Wrap(ErrCustomEmojiNotImage, ent.extra)
+		case kindUnclearBars:
+			return errors.Errorf("it is not certain which || of %.100q hide text: write a spoiler as ||text|| with no blank inside "+
+				`the bars and no word right outside, every other || as \|\|, or use parseMode html or markdownv2, `+
+				"where the marks cannot be mistaken", ent.extra)
 		}
 	}
 

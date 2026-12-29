@@ -23,9 +23,10 @@ func LooksLikeMarkdown(text string) bool {
 	runes := []rune(text)
 	plain, entities := parseMarkdown(string(runes[:min(len(runes), MaxMarkdownSource)]))
 	units := utf16.Encode([]rune(plain))
+	manyBars := strings.Count(text, markerSpoiler) > 2
 
 	return slices.ContainsFunc(entities, func(ent rawEntity) bool {
-		return needsCommonMark(units, ent)
+		return needsCommonMark(units, ent) || (manyBars && isDoubledOrLink(ent))
 	})
 }
 
@@ -45,7 +46,8 @@ func LooksLikeMarkdown(text string) bool {
 func needsCommonMark(units []uint16, ent rawEntity) bool {
 	switch ent.kind {
 	case EntityTypeCode, kindAutolink, EntityTypeCustomEmoji,
-		kindCustomEmojiBadID, kindCustomEmojiBadAlt, kindCustomEmojiInLink, kindCustomEmojiNotImage:
+		kindCustomEmojiBadID, kindCustomEmojiBadAlt, kindCustomEmojiInLink, kindCustomEmojiNotImage,
+		kindSpoilerMarks:
 		return true
 	case EntityTypeTextURL:
 		return beginsWord(units, ent.start) ||
@@ -53,6 +55,18 @@ func needsCommonMark(units []uint16, ent rawEntity) bool {
 	case EntityTypeBold, EntityTypeUnderline, EntityTypeStrike, EntityTypeSpoiler:
 		return ent.length > 0 && beginsWord(units, ent.start) &&
 			!unicode.IsSpace(rune(units[ent.start])) && !unicode.IsSpace(rune(units[ent.start+ent.length-1]))
+	default:
+		return false
+	}
+}
+
+// isDoubledOrLink reports whether the entity is a link or comes from a doubled
+// marker. Beside three or more "||" one of those can stand right before it as
+// text, so where it begins tells nothing.
+func isDoubledOrLink(ent rawEntity) bool {
+	switch ent.kind {
+	case EntityTypeTextURL, EntityTypeBold, EntityTypeUnderline, EntityTypeStrike:
+		return true
 	default:
 		return false
 	}

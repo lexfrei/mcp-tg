@@ -48,13 +48,20 @@ func extractInlineEntities(
 	text string, existing []rawEntity,
 ) (string, []rawEntity) {
 	text = holdBullets(text)
-	plain, ents := parseInline(text, newReading(text, false))
+	plain, ents := parseWhole(text, newReading(text, false))
 
 	for idx := range ents {
 		ents[idx].extra = releaseBullets(ents[idx].extra)
 	}
 
 	return releaseBullets(plain), append(append([]rawEntity{}, existing...), ents...)
+}
+
+// parseWhole is parseInline for all of the text that read was made for.
+func parseWhole(text string, read *reading) (string, []rawEntity) {
+	plain, entities := parseInline(text, read)
+
+	return plain, append(entities, read.notes...)
 }
 
 // parseInline processes text character by character for inline markers.
@@ -210,6 +217,9 @@ type reading struct {
 	// spoilers has the length of each spoiler, markers included.
 	spoilers map[int]int
 
+	// notes has what findSpoilers found out about the text as a whole.
+	notes []rawEntity
+
 	// literal has the positions of the code spans, links and autolinks that
 	// are none, because a spoiler ends in them.
 	literal map[int]bool
@@ -254,7 +264,7 @@ func parseLinkText(text string) (string, []rawEntity) {
 		text = first + "\n" + holdBullets(rest)
 	}
 
-	plain, entities := parseInline(text, newReading(text, true))
+	plain, entities := parseWhole(text, newReading(text, true))
 
 	return releaseBullets(plain), entities
 }

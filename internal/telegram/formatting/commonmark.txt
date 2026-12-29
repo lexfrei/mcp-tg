@@ -32,7 +32,6 @@ Expandable quotes, mentions by ID and dates need markdownv2 or html.
 ESCAPING
 In text a backslash sends the character behind it as it is and is dropped itself, so write \\ for one.
   \*b\* and C:\\dir => *b* and C:\dir [none]
-  C:\dir => C:dir [none]
   ||C:\\|| => C:\ [spoiler "C:\"]
 Three backticks or ~ in a row need a backslash each.
   \`\`\`x\`\`\` => ```x``` [none]
@@ -45,9 +44,10 @@ Do not escape in an address: the backslash can stay in it. Write %28 and %29 for
 REFUSED
 Code in a spoiler, which would show it:
   ||a `c`|| => refused: would not hide it
+Three or more || that do not pair in one way:
+  a || b ||c|| d || e => refused: not certain which ||
 An address with an @ before its first / ? or #, and tg://emoji? with a wrong ID, on text like letters or digits, without ! or in a link text:
   [mail](mailto:a@example.com) => refused: is not usable
-  [Ann](@ann) => refused: is not usable
   ![x](tg://emoji?id=5368324170671202286) => refused: placeholder must be exactly one emoji
   ![👍](tg://emoji?id=abc) => refused: custom emoji id must be a positive
   [👍](tg://emoji?id=5368324170671202286) => refused: needs the image form
@@ -60,8 +60,6 @@ A link text takes styles but no code.
   [**a** `b`](https://example.com) => a `b` [text_url "a `b`" https://example.com, bold "a"]
 Where marks of the same character meet, a style can be lost: write _italic_ at the edge of bold and *italic* at the edge of underline.
   **a *b*** => a *b* [bold "a *b"]
-  ***a*** => *a* [bold "*a"]
-  _**a**_ => a [bold "a", italic "a"]
 A quote inside a quote keeps its mark.
   > > a => > a [blockquote "> a"]
 _ and __ inside a word are no marks, and _italic_ around such a word can be lost: write *italic*. * and ** are marks there.
@@ -80,13 +78,14 @@ Spoilers are paired first. A * _ ~ mark that opens on one side of a spoiler's ed
   *a ||b* c|| => *a b* c [spoiler "b* c"]
   *a ||b _c_|| d* => a b c d [italic "a b c d", spoiler "b c", italic "c"]
 Inline code around a whole spoiler shows it as code. Inline code or a link that opens before a spoiler and closes inside it opens it up, and so does a code block that begins or ends inside one.
-  a ` b ||c ` d|| => a  b ||c  d|| [code " b ||c "]
   ||a ```b|| c``` => ||a b|| c [pre "b|| c"]
-Two loose || pair as a spoiler too, and other marks beside them are read anew. Escape every || that hides nothing as \|\|. Backticks alone do only if no other || stands before them: never in a spoiler.
-  **a || b** and **c || d** => a  b and c  d [bold "a  b and c  d", spoiler " b and c ", bold " and "]
+Two || pair even if both are loose. Escape every || that hides nothing as \|\|. Backticks alone do only if no other || stands before them: never in a spoiler.
+  a || b || c => a  b  c [spoiler " b "]
   **a \|\| b** and **c `||` d** => a || b and c || d [bold "a || b", bold "c || d", code "||"]
-  a || use `b || c` => a  use `b  c` [spoiler " use `b "]
-A loose || can pair with the wrong one, and text meant to be hidden is sent readable.
-  a || b || SECRET || c => a  b  SECRET || c [spoiler " b "]
+Three or more are read only if they pair in one way, as ||text|| with no blank inside and no word right outside, unless its script has no blanks.
+  a || b ||c|| => a || b c [spoiler "c"]
+  是||a||和||b|| => 是a和b [spoiler "a", spoiler "b"]
+A loose || next to a word can still pair with the wrong one and show what was to be hidden.
+  a ||b (||"c"||) d|| => a b ("c") d [spoiler "b (", spoiler ") d"]
 
 Call this tool without mode for the length limit, what a checklist takes, and what entitiesParsed tells.

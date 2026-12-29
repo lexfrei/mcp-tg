@@ -24,7 +24,6 @@ func TestParseMarkdown_ASpoilerWinsOverWhatCrossesItsEdge(t *testing.T) {
 		{"backtick inside, code behind", "||it`s SECRET|| use `ls`", "it`s SECRET use ls", []string{"spoiler[it`s SECRET]", "code[ls]"}},
 		{"spaced, backtick inside", "|| it`s SECRET || it`s", " it`s SECRET  it`s", []string{"spoiler[ it`s SECRET ]"}},
 		{"behind a word, backtick inside", "パスは||pa`ss||です。`ls`", "パスはpa`ssです。ls", []string{"spoiler[pa`ss]", "code[ls]"}},
-		{"two of them", "а||b`c||д||e`f||", "аb`cдe`f", []string{"spoiler[b`c]", "spoiler[e`f]"}},
 		{"behind a word, link inside", "は||a [b|| c](https://a.b)", "はa [b c](https://a.b)", []string{"spoiler[a [b]"}},
 		{"two backticks opened inside", "||SECRET `` x|| y ``", "SECRET `` x y ``", []string{"spoiler[SECRET `` x]"}},
 		{"backtick inside, bars in code behind", "||it`s c|| `a || b`", "it`s c a || b", []string{"spoiler[it`s c]", "code[a || b]"}},
@@ -82,9 +81,6 @@ func TestParseMarkdown_BarsThatAreNoSpoilerEdge(t *testing.T) {
 		{"a pair in code", "`||a||` ||b||", "||a|| b", []string{"code[||a||]", "spoiler[b]"}},
 		{"in a target", "[a](https://example.com/b||c) ||d||", "a d", []string{"url[a]https://example.com/b||c", "spoiler[d]"}},
 		{"loose before a spoiler", "a || b ||SECRET||", "a || b SECRET", []string{"spoiler[SECRET]"}},
-		{"loose before a spaced spoiler", "a || b || SECRET ||", "a || b  SECRET ", []string{"spoiler[ SECRET ]"}},
-		{"loose after a spaced spoiler", "|| SECRET || and a || b", " SECRET  and a || b", []string{"spoiler[ SECRET ]"}},
-		{"loose inside a spoiler", "||a || SECRET||", "a || SECRET", []string{"spoiler[a || SECRET]"}},
 		{"tight before a spoiler", "a||b ||SECRET||", "a||b SECRET", []string{"spoiler[SECRET]"}},
 		{
 			"in code before, loose behind parentheses", "use `a || b` (||SECRET||), then c || d", "use a || b (SECRET), then c || d",
@@ -94,20 +90,15 @@ func TestParseMarkdown_BarsThatAreNoSpoilerEdge(t *testing.T) {
 			"in code before, loose behind a comma", "use `a || b` ||SECRET!||, then c || d", "use a || b SECRET!, then c || d",
 			[]string{"code[a || b]", "spoiler[SECRET!]"},
 		},
-		{"in quotes between two loose ones", `a || b "||SECRET||", c || d`, `a || b "SECRET", c || d`, []string{"spoiler[SECRET]"}},
-		{"before a comma between two loose ones", "a || b ||SECRET||, c || d", "a || b SECRET, c || d", []string{"spoiler[SECRET]"}},
 		{
 			"in code before, in quotes", "cmd `x || y`: \"||SECRET||\", c || d", "cmd x || y: \"SECRET\", c || d",
 			[]string{"code[x || y]", "spoiler[SECRET]"},
 		},
-		{"a full stop and a loose one behind", "||SECRET!||. a|| b", "SECRET!. a|| b", []string{"spoiler[SECRET!]"}},
-		{"spaced, a full stop and a loose one behind", "t || SECRET ||. a||b", "t  SECRET . a||b", []string{"spoiler[ SECRET ]"}},
 		{"an escaped one behind", `|| SECRET ||x\|| y`, " SECRET x|| y", []string{"spoiler[ SECRET ]"}},
 		{"in code behind a spaced spoiler", "|| SECRET ||`x|| y`", " SECRET x|| y", []string{"spoiler[ SECRET ]", "code[x|| y]"}},
 		{"escaped", `\|| a ||SECRET||`, "|| a SECRET", []string{"spoiler[SECRET]"}},
 		{"nothing between", "a |||| b", "a |||| b", nil},
 		{"only blanks between", "a || || b", "a || || b", nil},
-		{"more bars around", "||||SECRET||||", "||SECRET||", []string{"spoiler[SECRET]"}},
 		{"in a word", "a||b||c", "abc", []string{"spoiler[b]"}},
 		{"spaced pair", "a || b || c", "a  b  c", []string{"spoiler[ b ]"}},
 		{"in a link text", "[a || b || c](https://example.com)", "a || b || c", []string{"url[a || b || c]https://example.com"}},
@@ -115,41 +106,24 @@ func TestParseMarkdown_BarsThatAreNoSpoilerEdge(t *testing.T) {
 	})
 }
 
-// Where the markers pair equally well in two ways, a spoiler that would tear a
-// line or a pair of other markers apart is not the one that was meant.
-func TestParseMarkdown_ALooseBarBeforeASpacedSpoiler(t *testing.T) {
+func TestParseMarkdown_ASpoilerOfManyLines(t *testing.T) {
 	lines := "a" + strings.Repeat("\nb", 200)
 
 	checkMarkerCases(t, []markerCase{
-		{"on the line before", "* a || b\n* || SECRET || c", "* a || b\n*  SECRET  c", []string{"spoiler[ SECRET ]"}},
-		{"in bold", "**a || b** || SECRET || c", "a || b  SECRET  c", []string{"bold[a || b]", "spoiler[ SECRET ]"}},
-		{"in bold, cyrillic", "**б || в** || SECRET || г", "б || в  SECRET  г", []string{"bold[б || в]", "spoiler[ SECRET ]"}},
-		{"in italic", "_a || b_ || SECRET || c", "a || b  SECRET  c", []string{"italic[a || b]", "spoiler[ SECRET ]"}},
-		{"between two words", "a||b || SECRET || c", "a||b  SECRET  c", []string{"spoiler[ SECRET ]"}},
-		{"behind the spoiler", "a || SECRET || **b || c**", "a  SECRET  b || c", []string{"spoiler[ SECRET ]", "bold[b || c]"}},
 		{"a spoiler of many lines", "||" + lines + "||", lines, []string{"spoiler[" + lines + "]"}},
 	})
 }
 
-func TestParseMarkdown_SpoilersThatPairInOrder(t *testing.T) {
+func TestParseMarkdown_ASpoilerBesideCodeThatHoldsBars(t *testing.T) {
 	checkMarkerCases(t, []markerCase{
 		{"spaced, between code", "`||` || SECRET || `||`", "||  SECRET  ||", []string{"code[||]", "spoiler[ SECRET ]", "code[||]"}},
-		{
-			"two spaced, between code", "`||`: || a || and || b || `|| c`", "||:  a  and  b  || c",
-			[]string{"code[||]", "spoiler[ a ]", "spoiler[ b ]", "code[|| c]"},
-		},
-		{"a word right between", "Name || a ||Age|| b ||", "Name  a Age b ", []string{"spoiler[ a ]", "spoiler[ b ]"}},
-		{"a word right between, more around", "x || a ||and|| b || y", "x  a and b  y", []string{"spoiler[ a ]", "spoiler[ b ]"}},
 		{"punctuation in front", "`||a||` ||...b|| `c`", "||a|| ...b c", []string{"code[||a||]", "spoiler[...b]", "code[c]"}},
-		{"behind an address", "<https://a.b/x||y> ||*c*||and||!d||", "https://a.b/x||y cand!d", []string{
-			"url[https://a.b/x||y]https://a.b/x||y", "italic[c]", "spoiler[c]", "spoiler[!d]",
-		}},
 	})
 }
 
 // Every "||" in these texts is one half of a spoiler or part of code or an
 // address, so each SECRET has to be hidden, and not by a spoiler with code
-// over it.
+// over it, unless the text is refused.
 func TestParseMarkdown_SpoilersAmongCodeAreHidden(t *testing.T) {
 	whole := []string{
 		"word", "и он", "`||`", "`a || b`", "`a||b`", "`||a||`", "`|| a`", "`a ||`", "``a||b``", "`code`", "<https://e.x/a||b>",
@@ -179,6 +153,8 @@ func TestParseMarkdown_SpoilersAmongCodeAreHidden(t *testing.T) {
 			pick := func(from []string) string { return from[random.IntN(len(from))] }
 			sep := func() string { return pick([]string{" ", ", ", ". ", "\n", "\n* "}) }
 
+			read := 0
+
 			for range 20_000 {
 				text := pick(whole)
 				for range 1 + random.IntN(texts.perText) {
@@ -194,7 +170,17 @@ func TestParseMarkdown_SpoilersAmongCodeAreHidden(t *testing.T) {
 					text += sep() + pick(texts.after)
 				}
 
+				if isUnclear(text) {
+					continue
+				}
+
+				read++
+
 				checkSecretsHidden(t, text)
+			}
+
+			if read < 10_000 {
+				t.Errorf("only %d texts are read, too few to tell anything", read)
 			}
 		})
 	}
@@ -238,7 +224,6 @@ func TestValidateMarkdown_RefusesCodeInASpoiler(t *testing.T) {
 		"||a\n~~~\nc\n~~~\nb||":     "c",
 		"||a\n\n    c\n\nb||":       "c",
 		"\\|\\| `x` ||a `c`||":      "c",
-		"|| S || `x`||`y`":          "x",
 		"||a `` ` `` b||":           "`",
 	} {
 		want := fmt.Sprintf("the code %q cannot stand inside a spoiler, which would not hide it", code)

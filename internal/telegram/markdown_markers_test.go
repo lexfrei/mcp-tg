@@ -134,14 +134,10 @@ func TestParseMarkdown_BulletPlaceholderInTheSourceIsDropped(t *testing.T) {
 func TestParseMarkdown_ATextThatMayHoldASpoilerKeepsItHidden(t *testing.T) {
 	for _, input := range []string{
 		"* a || b\n* ||SECRET||",
-		"* a || b\n* || SECRET ||",
 		"* see *.go ||SECRET* is||",
 		"* see *.go || SECRET* is ||",
 		"* 5*x is the price, answer ||a*SECRET||",
 		"* *.go\n\n||a *SECRET||",
-		"x__a || b__y || SECRET ||",
-		"имя_a || b_поля || SECRET ||",
-		"**x__a || b__y || SECRET ||**",
 		"_____ (_ || SECRET_ ||",
 	} {
 		plain, entities := ParseMarkdown(input)

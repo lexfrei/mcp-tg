@@ -27,6 +27,7 @@ import (
 	"github.com/lexfrei/mcp-tg/v2/internal/telegram"
 	"github.com/lexfrei/mcp-tg/v2/internal/testutil"
 	"github.com/lexfrei/mcp-tg/v2/internal/tools"
+	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"golang.org/x/text/unicode/norm"
 	"gopkg.in/yaml.v3"
@@ -789,8 +790,9 @@ func TestDocsAccessControlNumbers_MatchTheCode(t *testing.T) {
 	}
 }
 
-// The peers page tells a caller how long a failed dialog scan holds the next
-// one off, and how long a list has to be for the scan to stop short.
+// The peers page tells a caller how often the contacts and the dialogs are
+// read, how long a failed dialog scan holds the next one off, and how long a
+// list has to be for the scan to stop short.
 func TestDocsDialogScanNumbers_MatchTheCode(t *testing.T) {
 	const pagePath = "../../docs/guides/peers.md"
 
@@ -815,6 +817,16 @@ func TestDocsDialogScanNumbers_MatchTheCode(t *testing.T) {
 
 	if throttle := number(`warmDialogsThrottle = (\d+) \* time\.Second$`); throttle != 60 {
 		t.Errorf("%s says a minute, warmDialogsThrottle is %ds", pagePath, throttle)
+	}
+
+	lookup := readDocsPage(t, "../../internal/telegram/user_lookup.go")
+	if !strings.Contains(lookup, "contactsInterval = time.Minute\n") || !strings.Contains(page, "contact list, at most once a minute") {
+		t.Errorf("%s and contactsInterval disagree on how often the contacts are read", pagePath)
+	}
+
+	if !regexp.MustCompile(`(?m)^\s*warmScanInterval\s+= time\.Hour$`).MatchString(source) ||
+		!strings.Contains(page, "is not repeated for an hour") {
+		t.Errorf("%s and warmScanInterval disagree on how long a scan stands", pagePath)
 	}
 
 	scanCap := number(`warmDialogsPageLimit = (\d+)$`) * number(`warmDialogsMaxPages = (\d+)$`)
@@ -2101,6 +2113,11 @@ func checkDocumentedPolling(t *testing.T, body string, session *mcp.ClientSessio
 		t.Errorf("%s and peerTTL disagree on how long a username lookup is reused", docsEventsPage)
 	}
 
+	unresolved := regexp.MustCompile(`(?m)^\s*unresolvedPollMs = (\d+)$`).FindSubmatch(source)
+	if unresolved == nil {
+		t.Fatal("poll.go no longer declares unresolvedPollMs")
+	}
+
 	cursor := "7:8"
 
 	result, err := pollEvents(session, events.MethodPoll, &cursor)
@@ -2112,6 +2129,8 @@ func checkDocumentedPolling(t *testing.T, body string, session *mcp.ClientSessio
 
 	for _, claim := range []string{
 		fmt.Sprintf("`nextPollMs` suggests %d milliseconds", result.NextPollMs),
+		fmt.Sprintf("A first poll for them fails with `%d`", jsonrpc.CodeInternalError),
+		fmt.Sprintf("returns the same cursor and suggests %s milliseconds in `nextPollMs`", unresolved[1]),
 		fmt.Sprintf("The first %d characters", utf8.RuneCountInString(strings.TrimSuffix(text, "…"))),
 		fmt.Sprintf("the newest %d messages", telegram.DefaultLimit),
 		fmt.Sprintf("the next %d messages", telegram.PageAfterLimit),

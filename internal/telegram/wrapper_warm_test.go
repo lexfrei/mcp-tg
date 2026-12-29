@@ -159,7 +159,7 @@ func TestWarmDialogsCache_SuccessResetsTheRetryWait(t *testing.T) {
 			t.Fatalf("retry: %v", err)
 		}
 
-		time.Sleep(warmDialogsThrottle)
+		time.Sleep(warmScanInterval)
 
 		invoker.err = errTestBoom
 		_ = wrap.warmDialogsCache(t.Context())
@@ -190,7 +190,8 @@ func TestWarmDialogsCache_CancellationIsNotHeld(t *testing.T) {
 }
 
 // Every lookup of an unknown user on an account over the scan cap used to
-// cost a full capped scan. Alternating IDs must not get around the hold.
+// cost a full capped scan. Alternating IDs must not get around the hold, and
+// each lookup still reads the newest page.
 func TestResolvePeer_CappedWarmIsHeldForTheThrottle(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		invoker := &mainCapArchiveHitInvoker{archivedID: 1, archivedHash: 1}
@@ -212,14 +213,14 @@ func TestResolvePeer_CappedWarmIsHeldForTheThrottle(t *testing.T) {
 		time.Sleep(warmDialogsThrottle - time.Second)
 		resolve(777001)
 
-		if got := invoker.mainPage.Load(); got != warmDialogsMaxPages {
-			t.Fatalf("main pages inside the throttle = %d, want one capped scan of %d", got, warmDialogsMaxPages)
+		if got := invoker.mainPage.Load(); got != warmDialogsMaxPages+6 {
+			t.Fatalf("main pages inside the throttle = %d, want one capped scan of %d and 6 newest pages", got, warmDialogsMaxPages)
 		}
 
 		time.Sleep(time.Second)
 		resolve(777001)
 
-		if got := invoker.mainPage.Load(); got != 2*warmDialogsMaxPages {
+		if got := invoker.mainPage.Load(); got != 2*warmDialogsMaxPages+7 {
 			t.Errorf("main pages after the throttle = %d, want a second scan", got)
 		}
 	})
@@ -675,9 +676,9 @@ func TestShared_DoesNotRetryAMissedResponseDeadline(t *testing.T) {
 
 func TestResolvePeer_UnknownUserDoesNotRescanOnEveryCall(t *testing.T) {
 	// A scan that RAN and still missed is the best answer the dialog list
-	// can give. Unlatching the throttle there would make every repeat of
-	// the same unknown ID pay for another full scan — two attempts at ~14 s
-	// each on a large account, for an answer that will not change.
+	// can give for a while. Scanning again on every repeat of the same
+	// unknown ID would cost ~14 s each on a large account, so a repeat reads
+	// only what is new.
 	invoker := &fakeInvoker{response: &tg.MessagesDialogs{}}
 	wrap := newWrapperWithInvoker(invoker)
 
@@ -694,9 +695,10 @@ func TestResolvePeer_UnknownUserDoesNotRescanOnEveryCall(t *testing.T) {
 		}
 	}
 
-	// One warm, both folders. The second resolve rides the throttle.
-	if got := invoker.calls.Load(); got != 2 {
-		t.Errorf("expected a single warm across both resolves (2 pages), got %d", got)
+	// Each resolve reads the newest page of both folders, the first one scans
+	// both as well.
+	if got := invoker.calls.Load(); got != 6 {
+		t.Errorf("dialog requests = %d, want 6", got)
 	}
 }
 
@@ -1011,43 +1013,19 @@ func userWithHash(userID, accessHash int64) *tg.User {
 	return usr
 }
 
-func TestResolvePeer_ThrottledUserMissRescansOnRetry(t *testing.T) {
-	// A completed warm latches the throttle, so a later cold user resolve
-	// within the window skips the scan and misses against a cache up to a
-	// minute stale — a user first messaged on another device since would
-	// stay unresolvable for the whole window. The miss must unlatch the
-	// throttle so the immediate retry rescans and finds them.
+func TestResolvePeer_FindsAUserWhoAppearedAfterTheScan(t *testing.T) {
+	// A completed warm holds the next one off, so a user first messaged on
+	// another device since is not in the cache. The lookup must find them
+	// itself rather than answer from the old scan.
 	invoker := &appearingUserInvoker{userID: 424242, userHash: 0x5151ABCD}
 	wrap := newWrapperWithInvoker(invoker)
 
-	// The first warm completes on an empty dialog set and latches the throttle.
+	// The first warm completes on an empty dialog set.
 	_ = wrap.warmDialogsCache(t.Context())
 
-	if wrap.warmedAt.Load() == 0 {
-		t.Fatal("expected a completed warm to latch the throttle")
-	}
-
-	// The user now exists, but this resolve is throttled out of rescanning.
 	peer, err := wrap.ResolvePeer(t.Context(), int64ToString(invoker.userID))
-	if err != nil {
-		t.Fatalf("a throttled miss must fall back, not error: %v", err)
-	}
-
-	if peer.AccessHash != 0 {
-		t.Fatalf("expected the throttled resolve to miss, got hash %x", peer.AccessHash)
-	}
-
-	if wrap.warmedAt.Load() != 0 {
-		t.Fatalf("a throttled miss must unlatch the throttle, got %d", wrap.warmedAt.Load())
-	}
-
-	retry, err := wrap.ResolvePeer(t.Context(), int64ToString(invoker.userID))
-	if err != nil {
-		t.Fatalf("retry: %v", err)
-	}
-
-	if retry.AccessHash != invoker.userHash {
-		t.Errorf("retry should rescan and resolve, got %+v", retry)
+	if err != nil || peer.AccessHash != invoker.userHash {
+		t.Errorf("ResolvePeer = %+v, %v; want the user found at once", peer, err)
 	}
 }
 
@@ -1184,7 +1162,7 @@ func warmSlice(id int64) *tg.MessagesDialogsSlice {
 			&tg.Dialog{Peer: &tg.PeerChannel{ChannelID: id}, TopMessage: int(id)},
 		},
 		Messages: []tg.MessageClass{
-			&tg.Message{ID: int(id), Date: 1700000000 + int(id), PeerID: &tg.PeerChannel{ChannelID: id}},
+			&tg.Message{ID: int(id), Date: int(time.Now().Add(-24 * time.Hour).Unix()), PeerID: &tg.PeerChannel{ChannelID: id}},
 		},
 		Chats: []tg.ChatClass{channelWithHash(id, id*7+1, "Ch")},
 	}

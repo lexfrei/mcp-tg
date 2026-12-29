@@ -2,6 +2,8 @@ package telegram
 
 import (
 	"context"
+	"maps"
+	"slices"
 
 	"github.com/cockroachdb/errors"
 	"github.com/gotd/td/tg"
@@ -153,14 +155,19 @@ func defaultSendAsFrom(
 // cachePeersOf remembers every access-hash-bearing peer an MTProto
 // response mentions.
 func (w *Wrapper) cachePeersOf(chats []tg.ChatClass, users []tg.UserClass) {
-	indexed := inputPeersByKey(chats, users)
+	w.cache.StoreSeen(slices.Collect(maps.Values(inputPeersByKey(chats, users))))
+}
 
-	peers := make([]InputPeer, 0, len(indexed))
-	for _, peer := range indexed {
-		peers = append(peers, peer)
+// cacheReply is cachePeersOf for a reply that carries messages.
+func (w *Wrapper) cacheReply(result tg.MessagesMessagesClass) {
+	if reply, ok := result.AsModified(); ok {
+		w.cachePeersOf(reply.GetChats(), reply.GetUsers())
 	}
+}
 
-	w.cache.StoreAll(peers)
+// cacheContacts remembers contacts among the peers that StoreSeen cannot evict.
+func (w *Wrapper) cacheContacts(users []tg.UserClass) {
+	w.cache.StoreAll(slices.Collect(maps.Values(inputPeersByKey(nil, users))))
 }
 
 // inputPeersByKey indexes the peers of an MTProto response by the key

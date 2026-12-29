@@ -126,7 +126,7 @@ func TestWarmFolder_ReachesPastAPageOfPinnedDialogs(t *testing.T) {
 		for folderID, archived := range map[int]bool{0: false, warmArchiveFolderID: true} {
 			wrapper := newWrapperWithInvoker(&dialogServer{total: 250, pinned: pinned, archived: archived})
 
-			err := wrapper.warmFolder(t.Context(), folderID)
+			err := wrapper.warmFolder(t.Context(), folderID, time.Time{})
 			if err != nil {
 				t.Fatalf("%d pinned, folder %d: %v", pinned, folderID, err)
 			}
@@ -160,7 +160,7 @@ func TestWarmFolder_ReachesPastUndatedDialogs(t *testing.T) {
 			server.archived = archived
 			wrapper := newWrapperWithInvoker(server)
 
-			err := wrapper.warmFolder(t.Context(), folderID)
+			err := wrapper.warmFolder(t.Context(), folderID, time.Time{})
 			if err != nil {
 				t.Errorf("%s, folder %d: %v", name, folderID, err)
 			}

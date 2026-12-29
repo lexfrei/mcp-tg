@@ -30,6 +30,9 @@ const (
 	// account cannot spin forever; a normal folder exhausts (the server
 	// returns a complete *tg.MessagesDialogs) long before this cap.
 	warmDialogsMaxPages = 50
+	// warmScanInterval is how long a completed warm stands. Dialogs that
+	// appear meanwhile are found by readRecentDialogs.
+	warmScanInterval    = time.Hour
 	warmDialogsThrottle = 60 * time.Second
 	// warmRetryFirst is how long a failed warm waits before the next one.
 	// Each further failure doubles the wait, up to warmDialogsThrottle.
@@ -59,6 +62,9 @@ type Wrapper struct {
 	transcriptions *TranscriptionBroker
 	warmedAt       atomic.Int64
 	warmFailure    atomic.Pointer[heldFailure]
+	contacts       atomic.Pointer[heldFailure] // the last contact lookup, its err nil if it was answered
+	dialogsRead    atomic.Int64                // when the last complete read of the dialogs down to its floor began
+	recentFailure  atomic.Pointer[heldFailure]
 	warmSF         singleflight.Group
 	cfg            atomic.Pointer[cachedServerConfig]
 	cfgSF          singleflight.Group
@@ -107,12 +113,12 @@ func cryptoRandIDs(count int) ([]int64, error) {
 
 // NewWrapper creates a new Wrapper around gotd/td client primitives.
 func NewWrapper(api *tg.Client) *Wrapper {
-	return NewWrapperWithTranscriptionBroker(api, NewTranscriptionBroker())
+	return NewWrapperOnUpdates(api, NewTranscriptionBroker(), NewPeerCache())
 }
 
-// NewWrapperWithTranscriptionBroker creates a Wrapper sharing the same
-// transcription broker as the gotd update dispatcher.
-func NewWrapperWithTranscriptionBroker(api *tg.Client, broker *TranscriptionBroker) *Wrapper {
+// NewWrapperOnUpdates creates a Wrapper sharing the transcription broker and the
+// peer cache that the gotd update dispatcher feeds.
+func NewWrapperOnUpdates(api *tg.Client, broker *TranscriptionBroker, cache *PeerCache) *Wrapper {
 	if broker == nil {
 		broker = NewTranscriptionBroker()
 	}
@@ -121,7 +127,7 @@ func NewWrapperWithTranscriptionBroker(api *tg.Client, broker *TranscriptionBrok
 		api:            api,
 		up:             uploader.NewUploader(api),
 		down:           downloader.NewDownloader(),
-		cache:          NewPeerCache(),
+		cache:          cache,
 		stickers:       NewStickerCache(),
 		transcriptions: broker,
 	}
@@ -174,11 +180,7 @@ func (w *Wrapper) ResolvePeer(
 		return peer, nil
 	}
 
-	if cached, hit := w.cache.Lookup(peer.Type, peer.ID); hit {
-		return cached, nil
-	}
-
-	resolved, ok, err := w.resolveByID(ctx, peer)
+	resolved, ok, err := w.lookupByID(ctx, peer)
 	if err != nil {
 		return InputPeer{}, err
 	}
@@ -429,7 +431,7 @@ func (w *Wrapper) GetPeerInfo(ctx context.Context, peer InputPeer) (*PeerInfo, e
 //
 //nolint:gocritic // unnamedResult: a named (msgs, total, hasMore, err) tuple adds no clarity.
 func (w *Wrapper) GetHistory(ctx context.Context, peer InputPeer, opts HistoryOpts) ([]Message, int, bool, error) {
-	return pageHistory(ctx, opts, historyPages(w.api, peer, 0))
+	return pageHistory(ctx, opts, historyPages(w, peer, 0))
 }
 
 // GetTopicMessages retrieves messages from a specific forum topic. It
@@ -440,13 +442,13 @@ func (w *Wrapper) GetHistory(ctx context.Context, peer InputPeer, opts HistoryOp
 func (w *Wrapper) GetTopicMessages(
 	ctx context.Context, peer InputPeer, topicID int, opts HistoryOpts,
 ) ([]Message, int, bool, error) {
-	return pageHistory(ctx, opts, threadPages(w.api, peer, topicID, 0))
+	return pageHistory(ctx, opts, threadPages(w, peer, topicID, 0))
 }
 
 // GetNewestPage reads the newest page of a chat, or of one forum topic or
 // reply thread when topicID is not 0.
 func (w *Wrapper) GetNewestPage(ctx context.Context, peer InputPeer, topicID int) (NewestPage, error) {
-	data, err := chatOrThreadPages(w.api, peer, topicID, 0)(ctx, 0, 0, maxHistoryPage)
+	data, err := chatOrThreadPages(w, peer, topicID, 0)(ctx, 0, 0, maxHistoryPage)
 	if err != nil {
 		return NewestPage{}, err
 	}
@@ -459,19 +461,19 @@ func (w *Wrapper) GetNewestPage(ctx context.Context, peer InputPeer, topicID int
 	}, nil
 }
 
-func chatOrThreadPages(api *tg.Client, peer InputPeer, topicID, addOffset int) historyPageFunc {
+func chatOrThreadPages(w *Wrapper, peer InputPeer, topicID, addOffset int) historyPageFunc {
 	if topicID != 0 {
-		return threadPages(api, peer, topicID, addOffset)
+		return threadPages(w, peer, topicID, addOffset)
 	}
 
-	return historyPages(api, peer, addOffset)
+	return historyPages(w, peer, addOffset)
 }
 
-func historyPages(api *tg.Client, peer InputPeer, addOffset int) historyPageFunc {
+func historyPages(w *Wrapper, peer InputPeer, addOffset int) historyPageFunc {
 	return func(
 		ctx context.Context, offsetID, offsetDate, limit int,
 	) (historyPageData, error) {
-		result, err := api.MessagesGetHistory(ctx, &tg.MessagesGetHistoryRequest{
+		result, err := w.api.MessagesGetHistory(ctx, &tg.MessagesGetHistoryRequest{
 			Peer:       InputPeerToTG(peer),
 			Limit:      limit,
 			OffsetID:   offsetID,
@@ -479,15 +481,15 @@ func historyPages(api *tg.Client, peer InputPeer, addOffset int) historyPageFunc
 			AddOffset:  addOffset,
 		})
 
-		return historyPageResult(result, err, peer, "getting history")
+		return historyPageResult(w, result, err, peer, "getting history")
 	}
 }
 
-func threadPages(api *tg.Client, peer InputPeer, topicID, addOffset int) historyPageFunc {
+func threadPages(w *Wrapper, peer InputPeer, topicID, addOffset int) historyPageFunc {
 	return func(
 		ctx context.Context, offsetID, offsetDate, limit int,
 	) (historyPageData, error) {
-		result, err := api.MessagesGetReplies(ctx, &tg.MessagesGetRepliesRequest{
+		result, err := w.api.MessagesGetReplies(ctx, &tg.MessagesGetRepliesRequest{
 			Peer:       InputPeerToTG(peer),
 			MsgID:      topicID,
 			Limit:      limit,
@@ -499,7 +501,7 @@ func threadPages(api *tg.Client, peer InputPeer, topicID, addOffset int) history
 			err = refuseForeignPage(result, peer)
 		}
 
-		return historyPageResult(result, err, peer, "getting topic messages")
+		return historyPageResult(w, result, err, peer, "getting topic messages")
 	}
 }
 
@@ -518,13 +520,16 @@ type historyPageData struct {
 }
 
 // historyPageResult converts one raw history RPC reply into the shape
-// pageHistory consumes, wrapping a fetch error with what.
+// pageHistory consumes, wrapping a fetch error with what. The peers the reply
+// names are cached.
 func historyPageResult(
-	result tg.MessagesMessagesClass, err error, peer InputPeer, what string,
+	w *Wrapper, result tg.MessagesMessagesClass, err error, peer InputPeer, what string,
 ) (historyPageData, error) {
 	if err != nil {
 		return historyPageData{}, errors.Wrap(err, what)
 	}
+
+	w.cacheReply(result)
 
 	msgs, total := extractMessages(result, peer)
 	raw := rawHistoryMessages(result)
@@ -776,6 +781,8 @@ func (w *Wrapper) GetMessages(ctx context.Context, peer InputPeer, ids []int) ([
 		return nil, errors.Wrap(err, "getting messages")
 	}
 
+	w.cacheReply(result)
+
 	msgs, _ := extractMessages(result, peer)
 
 	return slices.DeleteFunc(msgs, func(msg Message) bool { return !isPeer(msg.PeerID, peer) }), nil
@@ -803,6 +810,8 @@ func (w *Wrapper) SearchMessages(
 			return nil, 0, err
 		}
 	}
+
+	w.cacheReply(result)
 
 	msgs, total := extractMessages(result, peer)
 
@@ -1430,7 +1439,7 @@ func (w *Wrapper) SearchContacts(ctx context.Context, query string, limit int) (
 	truncated := len(contacts) > limit
 	contacts = contacts[:min(len(contacts), limit)]
 
-	w.cachePeersOf(nil, contacts)
+	w.cacheContacts(contacts)
 
 	// An own list exactly at the limit may have been cut by it; a longer one
 	// shows the server did not cut it.
@@ -1551,6 +1560,8 @@ func (w *Wrapper) GetCommonChats(ctx context.Context, peer InputPeer) ([]PeerInf
 	if err != nil {
 		return nil, errors.Wrap(err, "getting common chats")
 	}
+
+	w.cachePeersOf(result.GetChats(), nil)
 
 	return peerInfosFromChats(result), nil
 }
@@ -1858,6 +1869,8 @@ func (w *Wrapper) GetForumTopics(ctx context.Context, peer InputPeer, opts Topic
 		return nil, errors.Wrap(err, "getting forum topics")
 	}
 
+	w.cachePeersOf(result.Chats, result.Users)
+
 	return extractForumTopics(result), nil
 }
 
@@ -2113,6 +2126,8 @@ func (w *Wrapper) GetScheduledMessages(
 		return nil, errors.Wrap(err, "getting scheduled messages")
 	}
 
+	w.cacheReply(result)
+
 	msgs, _ := extractMessages(result, peer)
 
 	return msgs, nil
@@ -2196,6 +2211,8 @@ func (w *Wrapper) GetBlockedContacts(
 		return ContactPage{}, errors.Wrap(err, "getting blocked contacts")
 	}
 
+	w.cachePeersOf(result.GetChats(), result.GetUsers())
+
 	return blockedContactPage(result, offset), nil
 }
 
@@ -2223,6 +2240,8 @@ func (w *Wrapper) GetReactions(
 	if err != nil {
 		return nil, errors.Wrap(err, "getting reactions")
 	}
+
+	w.cachePeersOf(result.Chats, result.Users)
 
 	return extractReactionUsers(result), nil
 }
@@ -2568,6 +2587,8 @@ func (w *Wrapper) pinnedDialogs(ctx context.Context, archived bool) ([]Dialog, e
 		folderID = warmArchiveFolderID
 	}
 
+	countRequest(ctx)
+
 	result, err := w.api.MessagesGetPinnedDialogs(ctx, folderID)
 	if err != nil {
 		return nil, errors.Wrap(err, "getting pinned dialogs")
@@ -2804,22 +2825,24 @@ func (w *Wrapper) serverConfig(ctx context.Context) (*cachedServerConfig, error)
 //
 // Users other than the account itself have none. users.getUsers rejects a
 // zero access hash (PEER_ID_INVALID) even for a user this account has an
-// open dialog with, and so does messages.getPeerDialogs, so the dialog list
-// is the only client-side source of their hash. It costs a full paginated scan,
-// hence the throttle inside warmDialogsCache; a miss unlatches it so the
-// next call rescans rather than answering from a stale scan.
+// open dialog with, and so does messages.getPeerDialogs, so resolveUserByID
+// looks in the lists that carry one.
 //
 // A lookup failure normally reads as "no hash for this ID" and leaves the
 // caller with the hash-0 fallback, but an operational failure must NOT: a
 // cancelled context or an exhausted FLOOD_WAIT says nothing about the peer,
 // and swallowing it would hide the actionable error behind a second doomed
 // request. Those propagate.
-func (w *Wrapper) resolveByID(ctx context.Context, peer InputPeer) (InputPeer, bool, error) {
+func (w *Wrapper) resolveByID(ctx context.Context, peer InputPeer) (InputPeer, lookupStep, error) {
 	switch peer.Type {
 	case PeerChannel:
 		err := w.fetchChannelByID(ctx, peer.ID)
 		if err != nil {
-			return InputPeer{}, false, err
+			return InputPeer{}, stepNone, err
+		}
+
+		if cached, hit := w.cache.Lookup(PeerChannel, peer.ID); hit {
+			return cached, stepChannel, nil
 		}
 
 	case PeerUser:
@@ -2827,47 +2850,9 @@ func (w *Wrapper) resolveByID(ctx context.Context, peer InputPeer) (InputPeer, b
 
 	case PeerChat:
 		// Basic groups carry no access hash by design.
-		return InputPeer{}, false, nil
 	}
 
-	cached, hit := w.cache.Lookup(peer.Type, peer.ID)
-
-	return cached, hit, nil
-}
-
-func (w *Wrapper) resolveUserByID(ctx context.Context, userID int64) (InputPeer, bool, error) {
-	self, err := w.selfPeer(ctx)
-	if err != nil {
-		return InputPeer{}, false, err
-	}
-
-	if self.ID == userID && self.AccessHash != 0 {
-		return self, true, nil
-	}
-
-	// Whether the answer below rests on a scan this call did NOT run.
-	stale := w.warmThrottled()
-
-	// Whatever pages did land are cached, so a failed scan matters only when
-	// the user is not among them.
-	err = w.warmDialogsCache(ctx)
-	if _, hit := w.cache.Lookup(PeerUser, userID); !hit && operational(ctx, err) {
-		return InputPeer{}, false, err
-	}
-
-	cached, hit := w.cache.Lookup(PeerUser, userID)
-
-	// A miss drawn from a scan the throttle skipped proves nothing — a user
-	// first messaged on another device since would stay unresolvable for the
-	// rest of the window — so unlatch and let the retry rescan. A miss from
-	// a scan that DID run this call is as good an answer as the dialog list
-	// can give, and unlatching there would make every repeat of the same
-	// unknown ID pay for a full scan.
-	if !hit && stale {
-		w.warmedAt.Store(0)
-	}
-
-	return cached, hit, nil
+	return InputPeer{}, stepNone, nil
 }
 
 // selfPeer returns the account's own user, keeping the first answer that
@@ -2878,6 +2863,8 @@ func (w *Wrapper) selfPeer(ctx context.Context) (InputPeer, error) {
 	if self := w.self.Load(); self != nil {
 		return *self, nil
 	}
+
+	countRequest(ctx)
 
 	users, err := w.api.UsersGetUsers(ctx, []tg.InputUserClass{&tg.InputUserSelf{}})
 	if operational(ctx, err) {
@@ -2908,6 +2895,8 @@ func (w *Wrapper) fetchChannelByID(ctx context.Context, channelID int64) error {
 		if _, hit := w.cache.Lookup(PeerChannel, channelID); hit {
 			return nil
 		}
+
+		countRequest(ctx)
 
 		chats, err := w.api.ChannelsGetChannels(ctx, []tg.InputChannelClass{
 			&tg.InputChannel{ChannelID: channelID},
@@ -3003,12 +2992,12 @@ func operational(ctx context.Context, err error) bool {
 	return flood
 }
 
-// warmDialogsCache paginates the full dialog list once per throttle window
-// to populate the peer cache with access hashes for all joined chats. It is
-// the only client-side source of a USER's access hash, so a cold numeric
-// user lookup goes through it. Peers cached by pages that did succeed still
-// help — ResolvePeer consults the cache afterwards either way, so a partial
-// scan never loses ground and a failed one needs no report.
+// warmDialogsCache paginates the full dialog list, at most once per
+// warmScanInterval, to populate the peer cache with access hashes for all
+// joined chats. It is the last place a cold numeric user is looked for. Peers
+// cached by pages that did succeed still help — ResolvePeer consults the cache
+// afterwards either way, so a partial scan never loses ground and a failed one
+// needs no report.
 //
 // Concurrency: `shared` collapses racing callers onto ONE warm, so a caller
 // that arrives while a warm is in flight WAITS for it and then observes the
@@ -3028,7 +3017,13 @@ func (w *Wrapper) warmDialogsCache(ctx context.Context) error {
 			return err
 		}
 
-		capped, err := w.paginateWarmDialogs(ctx)
+		started := time.Now()
+
+		capped, err := w.paginateWarmDialogs(ctx, time.Time{})
+		if err == nil {
+			w.dialogsRead.Store(started.UnixNano())
+		}
+
 		w.recordWarm(ctx, capped, err)
 
 		return err
@@ -3038,7 +3033,7 @@ func (w *Wrapper) warmDialogsCache(ctx context.Context) error {
 }
 
 // warmSettled reports whether no scan is due: the last one completed within
-// the throttle window, or it failed and its retry is not due, in which case
+// warmScanInterval, or it failed and its retry is not due, in which case
 // the error is that failure.
 func (w *Wrapper) warmSettled() (bool, error) {
 	if w.warmThrottled() {
@@ -3054,11 +3049,7 @@ func (w *Wrapper) warmSettled() (bool, error) {
 }
 
 // recordWarm stamps a completed warm or schedules the retry of a failed one.
-// Its hold is separate from warmedAt because resolveUserByID clears that stamp
-// on a throttled miss, which would let every second lookup repeat a scan that
-// fails each time. A capped scan waits the whole throttle window at once: the
-// next one stops at the same cap. A cancellation schedules nothing, since it
-// says nothing about the dialog list.
+// A cancellation schedules nothing, since it says nothing about the dialog list.
 func (w *Wrapper) recordWarm(ctx context.Context, capped bool, err error) {
 	if err == nil {
 		w.warmedAt.Store(time.Now().UnixNano())
@@ -3071,8 +3062,15 @@ func (w *Wrapper) recordWarm(ctx context.Context, capped bool, err error) {
 		return
 	}
 
+	w.warmFailure.Store(holdDialogsFailure(w.warmFailure.Load(), capped, err))
+}
+
+// holdDialogsFailure holds a failed read of the dialog list for longer than the
+// last one was held. One that met the page cap waits the whole throttle window
+// at once: the next one stops at the same cap.
+func holdDialogsFailure(last *heldFailure, capped bool, err error) *heldFailure {
 	wait := warmRetryFirst
-	if last := w.warmFailure.Load(); last != nil {
+	if last != nil {
 		wait = min(2*last.wait, warmDialogsThrottle)
 	}
 
@@ -3081,21 +3079,22 @@ func (w *Wrapper) recordWarm(ctx context.Context, capped bool, err error) {
 	}
 
 	failure := holdFailure(err, wait)
-	w.warmFailure.Store(&failure)
+
+	return &failure
 }
 
-// warmThrottled reports whether a warm completed within the throttle
-// window. The stamp is set only on success, so a set-and-recent stamp
-// always follows a warm that finished.
+// warmThrottled reports whether a warm completed within warmScanInterval.
+// The stamp is set only on success, so a set-and-recent stamp always follows a
+// warm that finished.
 func (w *Wrapper) warmThrottled() bool {
 	prev := w.warmedAt.Load()
 
-	return prev != 0 && time.Now().UnixNano()-prev < int64(warmDialogsThrottle)
+	return prev != 0 && time.Now().UnixNano()-prev < int64(warmScanInterval)
 }
 
-// paginateWarmDialogs scans both folders. It reports whether either hit the
-// scan cap apart from the error, which may be the other folder's.
-func (w *Wrapper) paginateWarmDialogs(ctx context.Context) (bool, error) {
+// paginateWarmDialogs scans both folders down to floor. It reports whether
+// either hit the scan cap apart from the error, which may be the other folder's.
+func (w *Wrapper) paginateWarmDialogs(ctx context.Context, floor time.Time) (bool, error) {
 	// Scan the main list (folder 0, left implicit: the cache wants whatever
 	// the server returns, archived or not) AND the archive — always both,
 	// even if one fails. Only folder 1 is sure to list the archive, so a
@@ -3106,27 +3105,23 @@ func (w *Wrapper) paginateWarmDialogs(ctx context.Context) (bool, error) {
 	// the next scan has to wait out.
 	var (
 		warmErr error
-		longest time.Duration
 		capped  bool
 	)
 
 	for _, folderID := range []int{0, warmArchiveFolderID} {
-		err := w.warmFolder(ctx, folderID)
+		err := w.warmFolder(ctx, folderID, floor)
 		capped = capped || errors.Is(err, ErrDialogScanLimit)
-
-		flood, _ := tgerr.AsFloodWait(err)
-		if warmErr == nil || flood > longest {
-			warmErr, longest = err, flood
-		}
+		warmErr = longerFlood(warmErr, err)
 	}
 
 	return capped, warmErr
 }
 
-// warmFolder paginates one peer folder into the cache. It succeeds (nil)
-// only when the folder is scanned to exhaustion — the server returns a
-// complete *tg.MessagesDialogs, or a page shorter than asked for with no
-// place to go on from. Every other exit is an error: a page fetch that
+// warmFolder paginates one peer folder into the cache, newest dialogs first.
+// It succeeds (nil) only when it has passed floor, which a zero one never is,
+// or scanned the folder to exhaustion — the server returns a complete
+// *tg.MessagesDialogs, or a page shorter than asked for with no place to go
+// on from. Every other exit is an error: a page fetch that
 // fails, a full page with no such place (ErrDialogScanStalled), or the
 // safety bound reached with the folder still not exhausted
 // (ErrDialogScanLimit) leaves the scan incomplete, and only a completed
@@ -3134,11 +3129,13 @@ func (w *Wrapper) paginateWarmDialogs(ctx context.Context) (bool, error) {
 // list would be treated as the whole one for the rest of the window. Peers
 // cached by earlier pages still help; ResolvePeer consults the cache either
 // way.
-func (w *Wrapper) warmFolder(ctx context.Context, folderID int) error {
+func (w *Wrapper) warmFolder(ctx context.Context, folderID int, floor time.Time) error {
 	archived := folderID == warmArchiveFolderID
 	cursor := dialogOffset{peer: &tg.InputPeerEmpty{}}
 
 	for range warmDialogsMaxPages {
+		countRequest(ctx)
+
 		result, err := w.api.MessagesGetDialogs(ctx, dialogsRequest(cursor, warmDialogsPageLimit, archived))
 		if err != nil {
 			return errors.Wrap(err, "fetching dialog page")
@@ -3151,30 +3148,43 @@ func (w *Wrapper) warmFolder(ctx context.Context, folderID int) error {
 			return nil
 		}
 
-		next := w.lastDialogPlace(slice)
-		if next.pinned && cursor.date == 0 {
-			_, err = w.pinnedDialogs(ctx, archived)
-			if err != nil {
-				return err
+		next, err := w.nextWarmPlace(ctx, slice, cursor, archived)
+		if err != nil {
+			return err
+		}
+
+		if !next.advancesFrom(cursor) {
+			if len(slice.Dialogs) < warmDialogsPageLimit {
+				return nil
 			}
 
-			next = afterPinned()
+			return errors.Wrapf(ErrDialogScanStalled, "folder %d", folderID)
 		}
 
-		if next.advancesFrom(cursor) {
-			cursor = next
-
-			continue
-		}
-
-		if len(slice.Dialogs) < warmDialogsPageLimit {
+		if int64(next.date) < floor.Unix() {
 			return nil
 		}
 
-		return errors.Wrapf(ErrDialogScanStalled, "folder %d", folderID)
+		cursor = next
 	}
 
 	return errors.Wrapf(ErrDialogScanLimit, "folder %d", folderID)
+}
+
+// nextWarmPlace returns where the page after slice starts. A first page that
+// ends among the pinned dialogs may not hold all of them, so the pinned list
+// is cached whole and the scan goes on after it.
+func (w *Wrapper) nextWarmPlace(
+	ctx context.Context, slice *tg.MessagesDialogsSlice, cursor dialogOffset, archived bool,
+) (dialogOffset, error) {
+	next := w.lastDialogPlace(slice)
+	if !next.pinned || cursor.date != 0 {
+		return next, nil
+	}
+
+	_, err := w.pinnedDialogs(ctx, archived)
+
+	return afterPinned(), err
 }
 
 // lastDialogPlace returns the offset of the last dialog on the page that is
@@ -3288,8 +3298,7 @@ func (w *Wrapper) searchGlobalPage(result tg.MessagesMessagesClass) SearchGlobal
 	msgs, total := extractMessages(result, InputPeer{})
 	page := SearchGlobalPage{Messages: msgs, Total: total}
 
-	switch res := result.(type) {
-	case *tg.MessagesMessagesSlice:
+	if res, ok := result.(*tg.MessagesMessagesSlice); ok {
 		// The documented cursor contract: when the slice carries no
 		// next_rate, the next call's offset_rate is the date of the
 		// last returned message.
@@ -3299,16 +3308,9 @@ func (w *Wrapper) searchGlobalPage(result tg.MessagesMessagesClass) SearchGlobal
 		}
 
 		page.NextRate = rate
-
-		w.cachePeersOf(res.Chats, res.Users)
-	case *tg.MessagesMessages:
-		w.cachePeersOf(res.Chats, res.Users)
-	case *tg.MessagesChannelMessages:
-		// The schema reserves this constructor for peer-scoped
-		// requests, but seeding the cache keeps the symmetry with
-		// extractMessages should the server ever answer with it.
-		w.cachePeersOf(res.Chats, res.Users)
 	}
+
+	w.cacheReply(result)
 
 	return page
 }
@@ -3415,6 +3417,8 @@ func (w *Wrapper) getAnyMessage(ctx context.Context, peer InputPeer, msgID int) 
 	if err != nil {
 		return nil, errors.Wrap(err, "fetching message")
 	}
+
+	w.cacheReply(result)
 
 	return firstRawMessage(result, peer)
 }

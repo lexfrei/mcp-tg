@@ -3,6 +3,7 @@ package telegram
 import (
 	"slices"
 	"testing"
+	"time"
 )
 
 func mainDialogIDs(server *dialogServer) []int64 {
@@ -82,7 +83,7 @@ func TestDialogRequests_OnlyAListingNamesTheMainFolder(t *testing.T) {
 
 	listed := len(server.requests)
 
-	err = wrapper.warmFolder(t.Context(), 0)
+	err = wrapper.warmFolder(t.Context(), 0, time.Time{})
 	if err != nil {
 		t.Fatalf("warmFolder: %v", err)
 	}

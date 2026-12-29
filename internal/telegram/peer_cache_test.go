@@ -231,3 +231,47 @@ func TestPeerCacheEviction_DroppedAfterTwoRotations(t *testing.T) {
 		t.Error("target should be dropped after two rotations (cache stays bounded)")
 	}
 }
+
+func TestPeerCache_SeenPeersNeverEvictFoundOnes(t *testing.T) {
+	cache := NewPeerCache()
+	early := InputPeer{Type: PeerUser, ID: 42, AccessHash: 999}
+	late := InputPeer{Type: PeerUser, ID: 43, AccessHash: 998}
+
+	cache.Store(early)
+
+	// early sits in the older generation from here on.
+	filler := make([]InputPeer, maxCacheEntries)
+	for idx := range filler {
+		filler[idx] = InputPeer{Type: PeerChannel, ID: int64(idx + 1), AccessHash: 1}
+	}
+
+	cache.StoreAll(filler)
+	cache.Store(late)
+
+	// Every peer found before is seen again, among far more strangers.
+	cache.StoreSeen(filler)
+
+	for idx := range 3 * maxCacheEntries {
+		cache.StoreSeen([]InputPeer{{Type: PeerUser, ID: int64(1_000_000 + idx), AccessHash: 1}})
+	}
+
+	for _, want := range []InputPeer{early, late, filler[0]} {
+		if got, _ := cache.Lookup(want.Type, want.ID); got != want {
+			t.Errorf("Lookup(%d) = %+v, want %+v", want.ID, got, want)
+		}
+	}
+
+	if _, found := cache.Lookup(PeerUser, 1_000_000); found {
+		t.Error("seen peers must stay bounded")
+	}
+}
+
+func TestPeerCache_SeenPeerUpdatesAFoundOne(t *testing.T) {
+	cache := NewPeerCache()
+	cache.Store(InputPeer{Type: PeerUser, ID: 42, AccessHash: 1})
+	cache.StoreSeen([]InputPeer{{Type: PeerUser, ID: 42, AccessHash: 2}, {Type: PeerUser, ID: 42}})
+
+	if got, _ := cache.Lookup(PeerUser, 42); got.AccessHash != 2 {
+		t.Errorf("AccessHash = %d, want the newer one, 2", got.AccessHash)
+	}
+}

@@ -144,6 +144,8 @@ func (w *Wrapper) GetAllDrafts(ctx context.Context) ([]Draft, error) {
 		return nil, errors.Wrapf(ErrUnexpectedDraftsReply, "%T", result)
 	}
 
+	w.cachePeersOf(chats, users)
+
 	return draftsFromUpdates(updates, users, chats), nil
 }
 

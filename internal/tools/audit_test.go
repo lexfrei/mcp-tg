@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/gotd/td/tgerr"
 	"github.com/lexfrei/mcp-tg/v2/internal/telegram"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -22,13 +23,37 @@ import (
 // itself stays neutral — it's reached on different code paths where the
 // @username hint would be wrong.)
 func TestAudit_PeerNotFoundHintsUsername(t *testing.T) {
-	got := explainMTProtoCode("rpc error code 400: PEER_ID_INVALID")
-	if got == "" {
-		t.Fatal("PEER_ID_INVALID has no human-readable explanation")
+	// A request about a user answers USER_ID_INVALID, one about a chat with them
+	// PEER_ID_INVALID.
+	for _, code := range []string{"PEER_ID_INVALID", "USER_ID_INVALID"} {
+		got := explainMTProtoCode("rpc error code 400: " + code)
+
+		// Somebody without a username has no other way out, so the text has to
+		// say when their ID works.
+		for _, want := range []string{"@username", "a chat with", "contact", "has seen since it started"} {
+			if !strings.Contains(got, want) {
+				t.Errorf("%s explanation = %q, want it to name %q", code, got, want)
+			}
+		}
+	}
+}
+
+func TestUserTools_ExplainAnUnresolvedNumericID(t *testing.T) {
+	client := &mockClient{
+		err: tgerr.New(400, "USER_ID_INVALID"),
+		resolvePeerFn: func(string) (telegram.InputPeer, error) {
+			return telegram.InputPeer{Type: telegram.PeerUser, ID: 42}, nil
+		},
 	}
 
-	if !strings.Contains(got, "@username") {
-		t.Errorf("PEER_ID_INVALID explanation = %q, want hint about @username", got)
+	_, _, err := NewUsersGetHandler(client)(t.Context(), nil, UsersGetParams{Peer: "42"})
+	if err == nil || !strings.Contains(err.Error(), UnresolvedUserHint) || !tgerr.Is(err, "USER_ID_INVALID") {
+		t.Errorf("tg_users_get error = %v, want the hint and the code", err)
+	}
+
+	_, _, err = NewDialogsGetInfoHandler(client)(t.Context(), nil, DialogsGetInfoParams{Peer: "42"})
+	if err == nil || !strings.Contains(err.Error(), UnresolvedUserHint) || !tgerr.Is(err, "USER_ID_INVALID") {
+		t.Errorf("tg_dialogs_get_info error = %v, want the hint and the code", err)
 	}
 }
 

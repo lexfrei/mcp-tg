@@ -211,7 +211,7 @@ func (w *Wrapper) ListContacts(ctx context.Context) ([]User, error) {
 
 	// Contact IDs are the only handle these tools return, so the access
 	// hashes the reply carries are cached for the next call to address them.
-	w.cachePeersOf(nil, contacts.Users)
+	w.cacheContacts(contacts.Users)
 
 	return convertUsers(contacts.Users), nil
 }
@@ -233,7 +233,7 @@ func (w *Wrapper) ImportContacts(ctx context.Context, contacts []PhoneContact) (
 		return nil, errors.Wrap(err, "importing contacts")
 	}
 
-	w.cachePeersOf(nil, result.Users)
+	w.cacheContacts(result.Users)
 
 	return importResult(contacts, result), nil
 }

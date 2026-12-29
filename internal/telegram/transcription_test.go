@@ -117,7 +117,7 @@ func TestTranscribeAudio_AllowsVideoNote(t *testing.T) {
 			Text:            "video note text",
 		},
 	}
-	wrap := NewWrapperWithTranscriptionBroker(tg.NewClient(invoker), nil)
+	wrap := NewWrapperOnUpdates(tg.NewClient(invoker), nil, NewPeerCache())
 
 	got, err := wrap.TranscribeAudio(t.Context(), InputPeer{Type: PeerUser, ID: 42}, msgID, 0)
 	if err != nil {
@@ -149,7 +149,7 @@ func TestTranscribeAudio_PreservesVideoNoteTypeAfterPendingUpdate(t *testing.T) 
 			TranscriptionID: transcriptionID,
 		},
 	}
-	wrap := NewWrapperWithTranscriptionBroker(tg.NewClient(invoker), broker)
+	wrap := NewWrapperOnUpdates(tg.NewClient(invoker), broker, NewPeerCache())
 	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 	defer cancel()
 
@@ -215,7 +215,7 @@ func TestTranscribeAudio_DeliversUpdateArrivingBeforeRPCResponse(t *testing.T) {
 			})
 		},
 	}
-	wrap := NewWrapperWithTranscriptionBroker(tg.NewClient(invoker), broker)
+	wrap := NewWrapperOnUpdates(tg.NewClient(invoker), broker, NewPeerCache())
 
 	got, err := wrap.TranscribeAudio(t.Context(), InputPeer{Type: PeerUser, ID: 42}, msgID, 10*time.Millisecond)
 	if err != nil {
@@ -245,7 +245,7 @@ func TestTranscribeAudio_DoesNotCallTelegramForPlainVideo(t *testing.T) {
 			Text:            "should not be used",
 		},
 	}
-	wrap := NewWrapperWithTranscriptionBroker(tg.NewClient(invoker), nil)
+	wrap := NewWrapperOnUpdates(tg.NewClient(invoker), nil, NewPeerCache())
 
 	got, err := wrap.TranscribeAudio(t.Context(), InputPeer{Type: PeerUser, ID: 42}, msgID, 0)
 	if err != nil {

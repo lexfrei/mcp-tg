@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"sync"
 
 	"github.com/cockroachdb/errors"
@@ -26,6 +27,29 @@ var errKeychainUnavailable = errors.New(
 	"secure keychain storage unavailable — pass --insecure-storage (login) or " +
 		"set TELEGRAM_SESSION_INSECURE=true (server) to use a plaintext session file",
 )
+
+// errSessionUnreadable is returned when the session item is there but does not
+// decode, as with an item a newer mcp-tg stored in a form this build does not
+// know. It must not point at plaintext storage: the keychain answered.
+var errSessionUnreadable = errors.New(
+	"the session item in the keychain is in a form this build cannot decode; the keychain itself " +
+		"answered, so a plaintext session file is not the fix: if another mcp-tg version wrote the item, " +
+		"run that version or a newer one here",
+)
+
+// keychainReadError sorts a failed Get by what the caller can do about it. The
+// library stores a value as base64 and wraps the decoder's error, so a corrupt
+// input is the one failure that proves an item was read. Everything else may
+// be a backend that is missing or locked, which not every backend marks, and
+// keeps the plaintext opt-out.
+func keychainReadError(err error) error {
+	var undecodable base64.CorruptInputError
+	if errors.As(err, &undecodable) {
+		return errors.Wrap(errSessionUnreadable, err.Error())
+	}
+
+	return errors.Wrap(errKeychainUnavailable, err.Error())
+}
 
 // secretStore is the subset of *keychain.Keychain used here, injectable so the
 // storage is testable without a real OS keychain.
@@ -52,7 +76,7 @@ func (k *keychainStorage) LoadSession(_ context.Context) ([]byte, error) {
 	}
 
 	if err != nil {
-		return nil, errors.Wrap(err, "keychain load")
+		return nil, keychainReadError(err)
 	}
 
 	return data, nil
@@ -68,7 +92,7 @@ func (k *keychainStorage) StoreSession(_ context.Context, data []byte) error {
 // backend works but no session exists yet — the normal pre-login state.
 func newKeychainStorage(store secretStore, service, account string) (session.Storage, error) {
 	if _, err := store.Get(service, account); err != nil && !errors.Is(err, keychain.ErrNotFound) {
-		return nil, errors.Wrap(errKeychainUnavailable, err.Error())
+		return nil, keychainReadError(err)
 	}
 
 	return &keychainStorage{store: store, service: service, account: account}, nil

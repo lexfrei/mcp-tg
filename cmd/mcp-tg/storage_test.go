@@ -1,6 +1,10 @@
 package main
 
 import (
+	"context"
+	"encoding/base64"
+	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/cockroachdb/errors"
@@ -188,5 +192,89 @@ func TestNewKeychainStorage_NotFoundMeansAvailable(t *testing.T) {
 
 	if _, ok := store.(*keychainStorage); !ok {
 		t.Errorf("storage = %T, want *keychainStorage", store)
+	}
+}
+
+// undecodableItem is the error the library returns for a stored value that is
+// not base64, such as the header of an item in a form it does not know.
+func undecodableItem(t *testing.T) error {
+	t.Helper()
+
+	_, err := base64.StdEncoding.DecodeString("keychain-split:v1:abc:2")
+	if err == nil {
+		t.Fatal("the split header decoded as base64")
+	}
+
+	return fmt.Errorf("keychain: darwin cli: decode stored value: %w", err)
+}
+
+// An item the library cannot decode is not a missing keychain: the advice to
+// move to a plaintext file would be wrong, so the error must not carry it.
+func TestNewKeychainStorage_UndecodableItemIsNotAnUnavailableKeychain(t *testing.T) {
+	cause := undecodableItem(t)
+
+	_, err := newKeychainStorage(&fakeStore{getErr: cause}, "svc", "acct")
+	if !errors.Is(err, errSessionUnreadable) {
+		t.Fatalf("undecodable item = %v, want errSessionUnreadable", err)
+	}
+
+	if errors.Is(err, errKeychainUnavailable) {
+		t.Error("an undecodable item must not be reported as an unavailable keychain")
+	}
+
+	if !strings.Contains(err.Error(), cause.Error()) {
+		t.Errorf("the error %q dropped the cause", err)
+	}
+}
+
+// Not every backend marks itself unavailable: a session bus with no secret
+// service fails the first call with a plain error. Only a decode failure
+// proves an item was read, so anything else keeps the plaintext opt-out.
+func TestNewKeychainStorage_UnmarkedBackendFailureIsUnavailable(t *testing.T) {
+	causes := []error{
+		keychain.ErrLocked,
+		keychain.ErrUnsupported,
+		keychain.ErrUnavailable,
+		errors.New("keychain: secret service: open session: " +
+			"The name org.freedesktop.secrets was not provided by any .service files"),
+	}
+
+	for _, cause := range causes {
+		_, err := newKeychainStorage(&fakeStore{getErr: cause}, "svc", "acct")
+		if !errors.Is(err, errKeychainUnavailable) {
+			t.Errorf("%v = %v, want errKeychainUnavailable", cause, err)
+		}
+	}
+}
+
+// A running server meets the same item through LoadSession, when another
+// binary rewrote it after the start.
+func TestKeychainStorage_LoadOfAnUndecodableItemSaysSo(t *testing.T) {
+	backing := newFakeStore()
+
+	store, err := newKeychainStorage(backing, "svc", "acct")
+	if err != nil {
+		t.Fatalf("newKeychainStorage: %v", err)
+	}
+
+	backing.getErr = undecodableItem(t)
+
+	_, err = store.LoadSession(context.Background())
+	if !errors.Is(err, errSessionUnreadable) {
+		t.Errorf("load of an undecodable item = %v, want errSessionUnreadable", err)
+	}
+}
+
+// The old error sent people to plaintext storage, so the new one has to say
+// outright that it is not the remedy, without naming the switches for it.
+func TestSessionUnreadable_SaysPlaintextIsNotTheFix(t *testing.T) {
+	message := errSessionUnreadable.Error()
+
+	if !strings.Contains(message, "a plaintext session file is not the fix") {
+		t.Errorf("%q does not rule out plaintext storage", message)
+	}
+
+	if strings.Contains(message, "--insecure-storage") || strings.Contains(message, "TELEGRAM_SESSION_INSECURE") {
+		t.Errorf("%q names the plaintext switches", message)
 	}
 }
